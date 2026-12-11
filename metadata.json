@@ -1,0 +1,6 @@
+{
+  "name": "MICA",
+  "description": "Unified Music Streaming PWA and Windows 10/11 Desktop architecture with 10-band EQ, synced lyrics, real-time Jam Sync rooms, and TOTP-gated Gemini AI discovery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

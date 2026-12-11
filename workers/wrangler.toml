@@ -1,0 +1,18 @@
+name = "mica-gateway"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[durable_objects]
+bindings = [
+  { name = "JAM_ROOMS", class_name = "JamSyncRoom" }
+]
+
+[[migrations]]
+tag = "v1"
+new_classes = ["JamSyncRoom"]
+
+# Configure production secrets via `wrangler secret put`:
+#   wrangler secret put GEMINI_API_KEY
+#   wrangler secret put MICA_AI_TOTP_SECRET
+#   wrangler secret put MICA_SESSION_SECRET
+#   wrangler secret put OPENSUBTITLES_API_KEY

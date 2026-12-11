@@ -1,0 +1,301 @@
+import React, { useState } from 'react';
+import {
+  Compass,
+  Home,
+  Library,
+  ListMusic,
+  Plus,
+  Radio,
+  Search,
+  Settings,
+} from 'lucide-react';
+import { MicaProvider, useMica, type ActiveView } from './context/MicaContext';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { PlayerDock } from './components/PlayerDock';
+import { PlayerDrawers } from './components/PlayerDrawers';
+import { HomeView } from './views/HomeView';
+import { SearchView } from './views/SearchView';
+import { LibraryView } from './views/LibraryView';
+import { JamSyncView } from './views/JamSyncView';
+import { SettingsView } from './views/SettingsView';
+
+const NAV_ITEMS: Array<{ id: ActiveView; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'home', label: 'Home', icon: Home },
+  { id: 'search', label: 'Search', icon: Search },
+  { id: 'library', label: 'Library', icon: Library },
+  { id: 'jam', label: 'Jam Sync', icon: Radio },
+  { id: 'settings', label: 'Settings', icon: Settings },
+];
+
+const MicaShell: React.FC = () => {
+  const {
+    activeView,
+    setActiveView,
+    playlists,
+    selectedPlaylistId,
+    setSelectedPlaylistId,
+    createPlaylist,
+    jamRoom,
+    toast,
+  } = useMica();
+
+  const [quickSearchQuery, setQuickSearchQuery] = useState('');
+  const [sidebarPlOpen, setSidebarPlOpen] = useState(false);
+  const [sidebarPlName, setSidebarPlName] = useState('');
+
+  const handleQuickSearch = (query: string) => {
+    setQuickSearchQuery(query);
+    setActiveView('search');
+  };
+
+  const handleSidebarPlaylistCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sidebarPlName.trim()) return;
+    const pl = await createPlaylist(sidebarPlName.trim());
+    setSidebarPlName('');
+    setSidebarPlOpen(false);
+    setSelectedPlaylistId(pl.id);
+    setActiveView('library');
+  };
+
+  return (
+    <div className="h-screen w-screen overflow-hidden mica-canvas-bg flex flex-col">
+      {/* Main Row: 248px Left Sidebar + Workspace */}
+      <div className="flex-1 min-h-0 flex">
+        {/* 248px Desktop Sidebar */}
+        <aside className="mica-sidebar hidden lg:flex w-[248px] shrink-0 flex-col justify-between p-4">
+          <div className="space-y-6 min-h-0 flex flex-col">
+            {/* Brand mark */}
+            <button
+              type="button"
+              onClick={() => setActiveView('home')}
+              className="flex items-center gap-2.5 px-2.5 py-1.5 text-left cursor-pointer"
+            >
+              <img src="/icon.svg" alt="MICA" className="w-7 h-7 rounded-lg" />
+              <span className="font-display text-lg font-bold tracking-tight text-[var(--mica-text)] whitespace-nowrap">
+                MICA
+              </span>
+            </button>
+
+            {/* Primary Navigation */}
+            <nav aria-label="Sidebar navigation" className="space-y-1">
+              {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+                const active = activeView === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveView(id)}
+                    className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)]'
+                        : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      {label}
+                    </span>
+                    {id === 'jam' && jamRoom ? (
+                      <span className="font-tabular text-[11px] text-[var(--mica-accent)]">
+                        {jamRoom.roomCode}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Custom Playlists */}
+            <div className="pt-4 border-t border-[var(--mica-border)] flex-1 min-h-0 flex flex-col">
+              <div className="flex items-center justify-between px-3 mb-2">
+                <span className="text-xs font-medium text-[var(--mica-text-muted)]">Playlists</span>
+                <button
+                  type="button"
+                  onClick={() => setSidebarPlOpen((v) => !v)}
+                  aria-label="Create playlist"
+                  className="w-7 h-7 flex items-center justify-center rounded-lg text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {sidebarPlOpen ? (
+                <form onSubmit={handleSidebarPlaylistCreate} className="px-2 mb-2 flex gap-1.5">
+                  <input
+                    type="text"
+                    value={sidebarPlName}
+                    onChange={(e) => setSidebarPlName(e.target.value)}
+                    placeholder="Playlist name…"
+                    autoFocus
+                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-xs text-[var(--mica-text)] focus:outline-none focus:border-[var(--mica-accent)]"
+                  />
+                  <button
+                    type="submit"
+                    className="px-2.5 py-1.5 rounded-lg bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold cursor-pointer"
+                  >
+                    Add
+                  </button>
+                </form>
+              ) : null}
+
+              <div className="flex-1 overflow-y-auto space-y-0.5 pr-1">
+                {playlists.length === 0 ? (
+                  <p className="px-3 py-2 text-xs text-[var(--mica-text-muted)]">
+                    No playlists yet
+                  </p>
+                ) : (
+                  playlists.map((pl) => (
+                    <button
+                      key={pl.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedPlaylistId(pl.id);
+                        setActiveView('library');
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors truncate cursor-pointer ${
+                        activeView === 'library' && selectedPlaylistId === pl.id
+                          ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] font-medium'
+                          : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
+                      }`}
+                    >
+                      <ListMusic className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{pl.name}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-[var(--mica-border)] flex items-center justify-between px-2">
+            <PWAInstallButton compact />
+            <span className="text-[11px] text-[var(--mica-text-muted)]">Web PWA</span>
+          </div>
+        </aside>
+
+        {/* Right Workspace Column */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          {/* Clean 3-Zone Top Bar */}
+          <header className="h-14 lg:h-16 px-4 lg:px-8 border-b border-[var(--mica-border)] flex items-center justify-between gap-8 shrink-0">
+            {/* Zone 1: Single-line Wordmark */}
+            <button
+              type="button"
+              onClick={() => setActiveView('home')}
+              className="font-display text-base font-bold tracking-tight text-[var(--mica-text)] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              MICA
+            </button>
+
+            {/* Zone 2: 5 Concise Single-Line Navigation Links */}
+            <nav
+              aria-label="Primary navigation"
+              className="hidden md:flex items-center gap-6 text-sm font-medium text-[var(--mica-text-secondary)]"
+            >
+              {NAV_ITEMS.map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveView(id)}
+                  className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    activeView === id
+                      ? 'text-[var(--mica-text)] font-semibold'
+                      : 'hover:text-[var(--mica-text)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </nav>
+
+            {/* Zone 3: 1 Primary Action */}
+            <div className="flex items-center shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveView(activeView === 'jam' ? 'search' : 'jam')}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {activeView === 'jam' ? (
+                  <>
+                    <Compass className="w-3.5 h-3.5" />
+                    Browse Music
+                  </>
+                ) : (
+                  <>
+                    <Radio className="w-3.5 h-3.5" />
+                    {jamRoom ? `Jam ${jamRoom.roomCode}` : 'Jam Sync'}
+                  </>
+                )}
+              </button>
+            </div>
+          </header>
+
+          {/* Main Scrollable Viewport */}
+          <main className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 pt-6">
+            <div className="max-w-[1180px] mx-auto">
+              {activeView === 'home' && <HomeView onQuickSearch={handleQuickSearch} />}
+              {activeView === 'search' && <SearchView initialQuery={quickSearchQuery} />}
+              {activeView === 'library' && <LibraryView />}
+              {activeView === 'jam' && <JamSyncView />}
+              {activeView === 'settings' && <SettingsView />}
+            </div>
+          </main>
+        </div>
+      </div>
+
+      {/* Slide-over Drawers (10-Band EQ, Synced Lyrics, Queue) */}
+      <PlayerDrawers />
+
+      {/* Persistent 80px Bottom Player Dock */}
+      <PlayerDock />
+
+      {/* Mobile Bottom Navigation Bar (< lg) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="lg:hidden mica-dock border-t border-[var(--mica-border)] grid grid-cols-5 h-14 shrink-0 z-30"
+      >
+        {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+          const active = activeView === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveView(id)}
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                active ? 'text-[var(--mica-accent)]' : 'text-[var(--mica-text-muted)]'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span className="truncate">{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Offline & Toast Notifications */}
+      <OfflineIndicator />
+      {toast ? (
+        <div
+          role="status"
+          className={`fixed bottom-24 right-5 z-50 px-4 py-2.5 rounded-xl text-xs font-medium shadow-lg border ${
+            toast.tone === 'error'
+              ? 'bg-rose-950/90 border-rose-500/40 text-rose-100'
+              : toast.tone === 'accent'
+                ? 'bg-[var(--mica-accent)] border-transparent text-[var(--mica-accent-contrast)]'
+                : 'mica-surface-elevated text-[var(--mica-text)]'
+          }`}
+        >
+          {toast.text}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+export default function App() {
+  return (
+    <MicaProvider>
+      <MicaShell />
+    </MicaProvider>
+  );
+}
