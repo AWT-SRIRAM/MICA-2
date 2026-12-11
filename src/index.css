@@ -8,85 +8,106 @@
 }
 
 /* ============================================================================
-   MICA 4 SIGNATURE THEMES
-   1. Dark Liquid Glass (default): #03060C canvas, frosted slate glass, #38BDF8
-   2. Dark:                        #070A0F canvas, solid slate,         #00A8FF
-   3. White Liquid Glass:          #F4F8FF canvas, frosted porcelain,   #0284C7
-   4. Light:                       #F3F6FA canvas, solid crisp white,   #0284C7
+   MICA 4 SIGNATURE THEMES — Ported Directly from MICA Android LiquidGlassTheme.kt
+   1. Dark Liquid Glass (default): #03060C canvas, specular glass, #38BDF8 / #0A66FF
+   2. Dark:                        #070A0F canvas, solid slate,    #00A8FF / #66D8F3
+   3. White Liquid Glass:          #F4F8FF canvas, frosted glass,  #0284C7 / #0EA5E9
+   4. Light:                       #F3F6FA canvas, crisp white,    #0284C7
    ============================================================================ */
 
 :root,
 [data-theme="dark-liquid-glass"] {
+  --mica-mood-primary: 56, 189, 248;
+  --mica-mood-secondary: 10, 102, 255;
   --mica-canvas: #03060C;
-  --mica-canvas-gradient: radial-gradient(1200px 640px at 14% -8%, rgba(56, 189, 248, 0.14), transparent 62%),
-    radial-gradient(900px 540px at 88% 12%, rgba(14, 116, 144, 0.12), transparent 60%),
+  --mica-canvas-gradient: radial-gradient(1240px 660px at 14% -8%, rgba(var(--mica-mood-primary), 0.19), transparent 62%),
+    radial-gradient(920px 560px at 88% 12%, rgba(var(--mica-mood-secondary), 0.16), transparent 60%),
     linear-gradient(180deg, #03060C 0%, #050A14 100%);
-  --mica-surface: rgba(13, 21, 36, 0.62);
-  --mica-surface-elevated: rgba(18, 29, 48, 0.76);
-  --mica-surface-hover: rgba(30, 44, 68, 0.66);
-  --mica-sidebar: rgba(7, 12, 22, 0.72);
-  --mica-dock: rgba(7, 13, 24, 0.82);
-  --mica-border: rgba(148, 163, 184, 0.15);
-  --mica-border-strong: rgba(148, 163, 184, 0.28);
-  --mica-text: #F1F5F9;
-  --mica-text-secondary: #94A3B8;
-  --mica-text-muted: #64748B;
+  --mica-surface: rgba(14, 22, 36, 0.73);
+  --mica-surface-elevated: rgba(16, 26, 44, 0.84);
+  --mica-surface-hover: rgba(28, 43, 68, 0.72);
+  --mica-sidebar: rgba(7, 12, 22, 0.76);
+  --mica-dock: rgba(7, 13, 24, 0.86);
+  --mica-border: rgba(255, 255, 255, 0.17);
+  --mica-border-strong: rgba(255, 255, 255, 0.30);
+  --mica-specular-top: rgba(255, 255, 255, 0.42);
+  --mica-selected-bg: linear-gradient(180deg, rgba(11, 53, 90, 0.52), rgba(8, 34, 59, 0.38), rgba(12, 45, 78, 0.48));
+  --mica-selected-border: rgba(56, 189, 248, 0.45);
+  --mica-cobalt-gradient: linear-gradient(135deg, #0A66FF 0%, #38BDF8 58%, #7DD3FC 100%);
+  --mica-text: #F8FAFC;
+  --mica-text-secondary: #C8D6E8;
+  --mica-text-muted: #7C92B0;
   --mica-accent: #38BDF8;
   --mica-accent-hover: #7DD3FC;
-  --mica-accent-soft: rgba(56, 189, 248, 0.14);
-  --mica-accent-contrast: #03060C;
-  --mica-glass-blur: blur(22px) saturate(145%);
-  --mica-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.75);
+  --mica-accent-soft: rgba(56, 189, 248, 0.15);
+  --mica-accent-contrast: #031525;
+  --mica-glass-blur: blur(24px) saturate(155%);
+  --mica-shadow: 0 20px 44px -24px rgba(0, 0, 0, 0.82), inset 0 1px 0 0 rgba(255, 255, 255, 0.16);
   color-scheme: dark;
 }
 
 [data-theme="dark"] {
+  --mica-mood-primary: 0, 168, 255;
+  --mica-mood-secondary: 102, 216, 243;
   --mica-canvas: #070A0F;
-  --mica-canvas-gradient: linear-gradient(180deg, #070A0F 0%, #070A0F 100%);
-  --mica-surface: #0F141D;
-  --mica-surface-elevated: #141B27;
-  --mica-surface-hover: #1B2434;
-  --mica-sidebar: #0A0E15;
-  --mica-dock: #0B1018;
-  --mica-border: rgba(148, 163, 184, 0.13);
-  --mica-border-strong: rgba(148, 163, 184, 0.24);
-  --mica-text: #F1F5F9;
-  --mica-text-secondary: #9CA3AF;
-  --mica-text-muted: #6B7280;
+  --mica-canvas-gradient: radial-gradient(960px 460px at 14% -10%, rgba(var(--mica-mood-primary), 0.08), transparent 60%),
+    linear-gradient(180deg, #070A0F 0%, #070A0F 100%);
+  --mica-surface: #121721;
+  --mica-surface-elevated: #161D2A;
+  --mica-surface-hover: #1C2536;
+  --mica-sidebar: #0E131B;
+  --mica-dock: #0E131B;
+  --mica-border: rgba(255, 255, 255, 0.12);
+  --mica-border-strong: rgba(255, 255, 255, 0.22);
+  --mica-specular-top: rgba(255, 255, 255, 0.08);
+  --mica-selected-bg: rgba(0, 168, 255, 0.16);
+  --mica-selected-border: rgba(0, 168, 255, 0.38);
+  --mica-cobalt-gradient: linear-gradient(135deg, #00A8FF 0%, #66D8F3 100%);
+  --mica-text: #FFFFFF;
+  --mica-text-secondary: #9FB0C4;
+  --mica-text-muted: #6B7B90;
   --mica-accent: #00A8FF;
-  --mica-accent-hover: #38BDF8;
+  --mica-accent-hover: #66D8F3;
   --mica-accent-soft: rgba(0, 168, 255, 0.14);
-  --mica-accent-contrast: #041019;
+  --mica-accent-contrast: #000000;
   --mica-glass-blur: none;
-  --mica-shadow: 0 12px 28px -18px rgba(0, 0, 0, 0.65);
+  --mica-shadow: 0 12px 28px -18px rgba(0, 0, 0, 0.72);
   color-scheme: dark;
 }
 
 [data-theme="white-liquid-glass"] {
+  --mica-mood-primary: 2, 132, 199;
+  --mica-mood-secondary: 14, 165, 233;
   --mica-canvas: #F4F8FF;
-  --mica-canvas-gradient: radial-gradient(1100px 600px at 12% -6%, rgba(2, 132, 199, 0.11), transparent 58%),
-    radial-gradient(900px 500px at 88% 8%, rgba(56, 189, 248, 0.09), transparent 56%),
+  --mica-canvas-gradient: radial-gradient(1100px 600px at 12% -6%, rgba(var(--mica-mood-primary), 0.13), transparent 58%),
+    radial-gradient(900px 500px at 88% 8%, rgba(var(--mica-mood-secondary), 0.11), transparent 56%),
     linear-gradient(180deg, #F4F8FF 0%, #EDF3FC 100%);
-  --mica-surface: rgba(255, 255, 255, 0.72);
+  --mica-surface: rgba(255, 255, 255, 0.76);
   --mica-surface-elevated: rgba(255, 255, 255, 0.88);
-  --mica-surface-hover: rgba(241, 245, 249, 0.9);
-  --mica-sidebar: rgba(248, 251, 255, 0.78);
-  --mica-dock: rgba(255, 255, 255, 0.86);
-  --mica-border: rgba(15, 23, 42, 0.09);
-  --mica-border-strong: rgba(15, 23, 42, 0.18);
+  --mica-surface-hover: rgba(241, 245, 249, 0.92);
+  --mica-sidebar: rgba(248, 251, 255, 0.80);
+  --mica-dock: rgba(255, 255, 255, 0.88);
+  --mica-border: rgba(15, 23, 42, 0.10);
+  --mica-border-strong: rgba(15, 23, 42, 0.20);
+  --mica-specular-top: rgba(255, 255, 255, 0.95);
+  --mica-selected-bg: linear-gradient(180deg, rgba(2, 132, 199, 0.16), rgba(14, 165, 233, 0.10));
+  --mica-selected-border: rgba(2, 132, 199, 0.36);
+  --mica-cobalt-gradient: linear-gradient(135deg, #0284C7 0%, #0EA5E9 100%);
   --mica-text: #0F172A;
   --mica-text-secondary: #475569;
   --mica-text-muted: #64748B;
   --mica-accent: #0284C7;
-  --mica-accent-hover: #0369A1;
-  --mica-accent-soft: rgba(2, 132, 199, 0.11);
+  --mica-accent-hover: #0EA5E9;
+  --mica-accent-soft: rgba(2, 132, 199, 0.12);
   --mica-accent-contrast: #FFFFFF;
-  --mica-glass-blur: blur(22px) saturate(140%);
-  --mica-shadow: 0 16px 36px -22px rgba(15, 23, 42, 0.18);
+  --mica-glass-blur: blur(24px) saturate(145%);
+  --mica-shadow: 0 18px 38px -22px rgba(15, 23, 42, 0.18), inset 0 1px 0 0 rgba(255, 255, 255, 0.92);
   color-scheme: light;
 }
 
 [data-theme="light"] {
+  --mica-mood-primary: 2, 132, 199;
+  --mica-mood-secondary: 14, 165, 233;
   --mica-canvas: #F3F6FA;
   --mica-canvas-gradient: linear-gradient(180deg, #F3F6FA 0%, #F3F6FA 100%);
   --mica-surface: #FFFFFF;
@@ -94,14 +115,18 @@
   --mica-surface-hover: #EAF0F6;
   --mica-sidebar: #F8FAFC;
   --mica-dock: #FFFFFF;
-  --mica-border: rgba(15, 23, 42, 0.09);
-  --mica-border-strong: rgba(15, 23, 42, 0.18);
+  --mica-border: #E2E8F0;
+  --mica-border-strong: #CBD5E1;
+  --mica-specular-top: rgba(255, 255, 255, 0.9);
+  --mica-selected-bg: rgba(2, 132, 199, 0.10);
+  --mica-selected-border: rgba(2, 132, 199, 0.30);
+  --mica-cobalt-gradient: linear-gradient(135deg, #0284C7 0%, #0EA5E9 100%);
   --mica-text: #0F172A;
   --mica-text-secondary: #475569;
   --mica-text-muted: #64748B;
   --mica-accent: #0284C7;
   --mica-accent-hover: #0369A1;
-  --mica-accent-soft: rgba(2, 132, 199, 0.1);
+  --mica-accent-soft: rgba(2, 132, 199, 0.10);
   --mica-accent-contrast: #FFFFFF;
   --mica-glass-blur: none;
   --mica-shadow: 0 10px 24px -18px rgba(15, 23, 42, 0.16);
@@ -121,6 +146,7 @@ body,
 
 .mica-canvas-bg {
   background: var(--mica-canvas-gradient);
+  transition: background 600ms ease;
 }
 
 .mica-surface {
@@ -128,14 +154,21 @@ body,
   backdrop-filter: var(--mica-glass-blur);
   -webkit-backdrop-filter: var(--mica-glass-blur);
   border: 1px solid var(--mica-border);
+  box-shadow: inset 0 1px 0 0 var(--mica-specular-top);
 }
 
 .mica-surface-elevated {
   background-color: var(--mica-surface-elevated);
   backdrop-filter: var(--mica-glass-blur);
   -webkit-backdrop-filter: var(--mica-glass-blur);
-  border: 1px solid var(--mica-border);
+  border: 1px solid var(--mica-border-strong);
   box-shadow: var(--mica-shadow);
+}
+
+.mica-selected-glass {
+  background: var(--mica-selected-bg);
+  border: 1px solid var(--mica-selected-border);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.22);
 }
 
 .mica-sidebar {
@@ -150,6 +183,7 @@ body,
   backdrop-filter: var(--mica-glass-blur);
   -webkit-backdrop-filter: var(--mica-glass-blur);
   border-top: 1px solid var(--mica-border);
+  box-shadow: inset 0 1px 0 0 var(--mica-specular-top);
 }
 
 .font-display {
@@ -159,6 +193,60 @@ body,
 .font-tabular {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================================
+   MICA Android PlayingAudioWaveBars (OnlineMusicScreen.kt)
+   Compositor-only transform: scaleY() for zero layout thrash
+   ============================================================================ */
+@keyframes mica-wave-bar-1 {
+  0% { transform: scaleY(0.22); }
+  100% { transform: scaleY(0.95); }
+}
+
+@keyframes mica-wave-bar-2 {
+  0% { transform: scaleY(0.28); }
+  100% { transform: scaleY(0.62); }
+}
+
+@keyframes mica-wave-bar-3 {
+  0% { transform: scaleY(0.18); }
+  100% { transform: scaleY(1.0); }
+}
+
+@keyframes mica-wave-bar-4 {
+  0% { transform: scaleY(0.26); }
+  100% { transform: scaleY(0.76); }
+}
+
+.mica-wave-bar {
+  width: 2.5px;
+  height: 100%;
+  border-radius: 9999px;
+  transform-origin: bottom center;
+  background: var(--mica-cobalt-gradient);
+  will-change: transform;
+}
+
+.mica-wave-bar-paused {
+  transform: scaleY(0.25);
+  transition: transform 180ms ease;
+}
+
+.mica-wave-bar-1 {
+  animation: mica-wave-bar-1 550ms ease-in-out infinite alternate;
+}
+
+.mica-wave-bar-2 {
+  animation: mica-wave-bar-2 680ms ease-in-out infinite alternate;
+}
+
+.mica-wave-bar-3 {
+  animation: mica-wave-bar-3 810ms ease-in-out infinite alternate;
+}
+
+.mica-wave-bar-4 {
+  animation: mica-wave-bar-4 940ms ease-in-out infinite alternate;
 }
 
 /* Custom thin scrollbars */
@@ -204,6 +292,43 @@ input[type="range"].mica-range::-webkit-slider-thumb {
 input[type="range"].mica-range:hover::-webkit-slider-thumb {
   transform: scale(1.2);
 }
+
+/* Interactive Liquid Glass Timeline & Volume Scrubber */
+.mica-timeline-track {
+  background: var(--mica-border);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+.mica-timeline-hover-fill {
+  width: var(--mica-hover-pct, 0%);
+  background: var(--mica-border-strong);
+}
+
+.mica-timeline-fill {
+  width: var(--mica-progress-pct, 0%);
+  background: var(--mica-cobalt-gradient);
+  box-shadow: 0 0 12px rgba(var(--mica-mood-primary), 0.45);
+}
+
+.mica-timeline-fill-active {
+  box-shadow: 0 0 18px rgba(var(--mica-mood-primary), 0.75);
+}
+
+.mica-timeline-thumb {
+  left: var(--mica-progress-pct, 0%);
+  background: #ffffff;
+  border: 2px solid var(--mica-accent);
+  box-shadow: 0 0 0 0 rgba(var(--mica-mood-primary), 0.35), 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.mica-timeline-thumb-active {
+  box-shadow: 0 0 0 5px rgba(var(--mica-mood-primary), 0.28), 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+
+.mica-timeline-tooltip {
+  left: var(--mica-tooltip-pct, 50%);
+}
+
 
 @media (prefers-reduced-motion: reduce) {
   *,

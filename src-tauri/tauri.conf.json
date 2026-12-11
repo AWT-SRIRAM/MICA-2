@@ -31,7 +31,13 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "msi"],
-    "createUpdaterArtifacts": true,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "createUpdaterArtifacts": false,
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
@@ -43,12 +49,11 @@
   },
   "plugins": {
     "updater": {
-      "active": true,
+      "active": false,
       "endpoints": [
-        "https://github.com/AWT-SRIRAM/MICA/releases/latest/download/latest.json"
+        "https://github.com/AWT-SRIRAM/MICA-2/releases/latest/download/latest.json"
       ],
-      "dialog": true,
-      "pubkey": "REPLACE_WITH_TAURI_UPDATER_PUBLIC_KEY"
+      "dialog": true
     }
   }
 }

@@ -93,6 +93,32 @@ export async function createNewPlaylist(name: string, description?: string): Pro
   return playlist;
 }
 
+export async function createPlaylistWithTracks(
+  name: string,
+  tracks: Track[],
+  description?: string
+): Promise<Playlist> {
+  const db = await getDb();
+  const now = Date.now();
+  const seen = new Set<string>();
+  const uniqueTracks: Track[] = [];
+  for (const t of tracks) {
+    if (!t?.id || seen.has(t.id)) continue;
+    seen.add(t.id);
+    uniqueTracks.push(t);
+  }
+  const playlist: Playlist = {
+    id: `pl_${crypto.randomUUID()}`,
+    name: name.trim().slice(0, 60) || 'Imported Playlist',
+    description: description?.trim().slice(0, 140),
+    createdAt: now,
+    updatedAt: now,
+    tracks: uniqueTracks,
+  };
+  await db.put('playlists', playlist);
+  return playlist;
+}
+
 export async function renameExistingPlaylist(id: string, name: string): Promise<Playlist | null> {
   const db = await getDb();
   const pl = await db.get('playlists', id);

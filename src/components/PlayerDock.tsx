@@ -1,21 +1,27 @@
-import React from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   Heart,
-  ListMusic,
   Loader2,
-  Mic2,
   Pause,
   Play,
-  Repeat,
   Repeat1,
-  Shuffle,
-  SkipBack,
-  SkipForward,
   SlidersHorizontal,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
+import {
+  MicaDiceShuffleIcon,
+  MicaDownloadIcon,
+  MicaLoopIcon,
+  MicaLyricsIcon,
+  MicaNextIcon,
+  MicaPrevIcon,
+  MicaQueueIcon,
+  MicaShareIcon,
+  MicaSleepMoonIcon,
+} from './MicaIcons';
+import { PlayingAudioWaveBars } from './PlayingAudioWaveBars';
 import { TrackArtwork } from './TrackArtwork';
 import { formatDuration } from './TrackRow';
 
@@ -43,13 +49,118 @@ export const PlayerDock: React.FC = () => {
     cycleRepeat,
     favoriteIds,
     toggleFavorite,
+    shareTrack,
     jamRoom,
     isJamHost,
   } = useMica();
 
+  const timelineRef = useRef<HTMLDivElement | null>(null);
+  const volumeRef = useRef<HTMLDivElement | null>(null);
+
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const [scrubSec, setScrubSec] = useState(0);
+  const [hoverPct, setHoverPct] = useState<number | null>(null);
+  const [showRemaining, setShowRemaining] = useState(false);
+  const [isDraggingVolume, setIsDraggingVolume] = useState(false);
+
   const effectiveDuration = duration || currentTrack?.durationSec || 0;
   const isFav = currentTrack ? favoriteIds.has(currentTrack.id) : false;
   const listenerLocked = Boolean(jamRoom && !isJamHost);
+  const timelineDisabled = !currentTrack || listenerLocked || effectiveDuration <= 0;
+
+  const displayedTime = isScrubbing ? scrubSec : Math.min(currentTime, effectiveDuration || currentTime);
+  const progressPct =
+    effectiveDuration > 0
+      ? Math.max(0, Math.min(100, (displayedTime / effectiveDuration) * 100))
+      : 0;
+  const previewPct = isScrubbing ? progressPct : hoverPct;
+  const previewSec =
+    previewPct !== null && effectiveDuration > 0 ? (previewPct / 100) * effectiveDuration : null;
+  const clampedTooltipPct =
+    previewPct !== null ? Math.max(6, Math.min(94, previewPct)) : 50;
+
+  const computeRatioFromClientX = useCallback((el: HTMLDivElement | null, clientX: number) => {
+    if (!el) return 0;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  }, []);
+
+  const handleTimelinePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (timelineDisabled) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const ratio = computeRatioFromClientX(timelineRef.current, e.clientX);
+    const nextSec = ratio * effectiveDuration;
+    setIsScrubbing(true);
+    setScrubSec(nextSec);
+    setHoverPct(ratio * 100);
+  };
+
+  const handleTimelinePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (timelineDisabled) return;
+    const ratio = computeRatioFromClientX(timelineRef.current, e.clientX);
+    setHoverPct(ratio * 100);
+    if (isScrubbing) {
+      setScrubSec(ratio * effectiveDuration);
+    }
+  };
+
+  const handleTimelinePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isScrubbing) return;
+    const ratio = computeRatioFromClientX(timelineRef.current, e.clientX);
+    const finalSec = ratio * effectiveDuration;
+    setIsScrubbing(false);
+    seekTo(finalSec);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  const handleTimelineKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (timelineDisabled) return;
+    const step = e.shiftKey ? 15 : 5;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      seekTo(Math.min(effectiveDuration, currentTime + step));
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      seekTo(Math.max(0, currentTime - step));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      seekTo(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      seekTo(effectiveDuration);
+    }
+  };
+
+  const effectiveVolume = muted ? 0 : volume;
+  const volumePct = Math.max(0, Math.min(100, effectiveVolume * 100));
+
+  const handleVolumePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsDraggingVolume(true);
+    const ratio = computeRatioFromClientX(volumeRef.current, e.clientX);
+    setVolume(ratio);
+  };
+
+  const handleVolumePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDraggingVolume) return;
+    const ratio = computeRatioFromClientX(volumeRef.current, e.clientX);
+    setVolume(ratio);
+  };
+
+  const handleVolumePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDraggingVolume) return;
+    setIsDraggingVolume(false);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  const remainingSec = Math.max(0, effectiveDuration - displayedTime);
 
   return (
     <footer
@@ -57,7 +168,7 @@ export const PlayerDock: React.FC = () => {
       className="mica-dock h-20 shrink-0 px-4 lg:px-6 flex items-center justify-between gap-4 z-30"
     >
       {/* Left: Now Playing Track Info */}
-      <div className="flex items-center gap-3 min-w-0 w-[30%] max-w-[320px]">
+      <div className="flex items-center gap-3 min-w-0 w-[30%] max-w-[340px]">
         {currentTrack ? (
           <>
             <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-[var(--mica-border)]">
@@ -68,8 +179,11 @@ export const PlayerDock: React.FC = () => {
               />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium text-[var(--mica-text)] truncate">
-                {currentTrack.title}
+              <div className="flex items-center gap-2 min-w-0">
+                <PlayingAudioWaveBars isPlaying={isPlaying} height={13} />
+                <div className="text-sm font-medium text-[var(--mica-text)] truncate">
+                  {currentTrack.title}
+                </div>
               </div>
               <div className="text-xs text-[var(--mica-text-secondary)] truncate">
                 {currentTrack.artist}
@@ -79,7 +193,7 @@ export const PlayerDock: React.FC = () => {
               type="button"
               onClick={() => void toggleFavorite(currentTrack)}
               aria-label={isFav ? 'Remove from favorites' : 'Save to favorites'}
-              className={`w-9 h-9 shrink-0 hidden sm:flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+              className={`w-8 h-8 shrink-0 hidden sm:flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
                 isFav
                   ? 'text-[var(--mica-accent)]'
                   : 'text-[var(--mica-text-muted)] hover:text-[var(--mica-text)]'
@@ -87,29 +201,49 @@ export const PlayerDock: React.FC = () => {
             >
               <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
             </button>
+            <button
+              type="button"
+              onClick={() => void shareTrack(currentTrack)}
+              aria-label="Share MICA song code"
+              title="Copy MICA:SONG share code"
+              className="w-8 h-8 shrink-0 hidden xl:flex items-center justify-center rounded-lg text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] transition-colors cursor-pointer"
+            >
+              <MicaShareIcon className="w-4 h-4" />
+            </button>
+            <a
+              href={currentTrack.streamUrl}
+              download={`${currentTrack.title}.m4a`}
+              aria-label="Save track audio"
+              title="Save audio stream"
+              className="w-8 h-8 shrink-0 hidden xl:flex items-center justify-center rounded-lg text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] transition-colors"
+            >
+              <MicaDownloadIcon className="w-4 h-4" />
+            </a>
           </>
         ) : (
           <div className="text-xs text-[var(--mica-text-muted)] truncate">
-            Select a track to start streaming
+            Select a track to play
           </div>
         )}
       </div>
 
-      {/* Center: Transport + Scrubber */}
-      <div className="flex-1 max-w-xl flex flex-col items-center gap-1.5">
-        <div className="flex items-center gap-2 sm:gap-3">
+      {/* Center: Transport + Interactive Timeline Scrubber */}
+      <div className="flex-1 max-w-xl flex flex-col items-center gap-1">
+        <div className="flex items-center justify-center gap-2 sm:gap-3">
           <button
             type="button"
             onClick={toggleShuffle}
             disabled={listenerLocked}
-            aria-label="Toggle shuffle"
-            className={`hidden sm:flex w-8 h-8 items-center justify-center rounded-lg transition-colors cursor-pointer disabled:opacity-40 ${
+            aria-label={shuffle ? 'Disable random shuffle' : 'Enable random shuffle'}
+            aria-pressed={shuffle}
+            title={shuffle ? 'Random / Shuffle ON' : 'Random / Shuffle OFF'}
+            className={`flex w-8 h-8 items-center justify-center rounded-lg transition-colors cursor-pointer disabled:opacity-40 ${
               shuffle
-                ? 'text-[var(--mica-accent)]'
-                : 'text-[var(--mica-text-muted)] hover:text-[var(--mica-text)]'
+                ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)]'
+                : 'text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
             }`}
           >
-            <Shuffle className="w-4 h-4" />
+            <MicaDiceShuffleIcon className="w-4 h-4 shrink-0" />
           </button>
 
           <button
@@ -117,9 +251,10 @@ export const PlayerDock: React.FC = () => {
             onClick={playPrev}
             disabled={!currentTrack || listenerLocked}
             aria-label="Previous track"
+            title="Previous track"
             className="w-9 h-9 flex items-center justify-center rounded-lg text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] disabled:opacity-40 transition-colors cursor-pointer"
           >
-            <SkipBack className="w-4 h-4 fill-current" />
+            <MicaPrevIcon className="w-4 h-4 shrink-0" />
           </button>
 
           <button
@@ -127,7 +262,7 @@ export const PlayerDock: React.FC = () => {
             onClick={togglePlay}
             disabled={!currentTrack || listenerLocked}
             aria-label={isPlaying ? 'Pause' : 'Play'}
-            className="w-10 h-10 flex items-center justify-center rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] hover:bg-[var(--mica-accent-hover)] disabled:opacity-40 transition-transform active:scale-95 cursor-pointer"
+            className="w-10 h-10 flex items-center justify-center rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] hover:bg-[var(--mica-accent-hover)] disabled:opacity-40 transition-transform active:scale-95 cursor-pointer shadow-md"
           >
             {isBuffering ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -143,9 +278,10 @@ export const PlayerDock: React.FC = () => {
             onClick={playNext}
             disabled={!currentTrack || listenerLocked}
             aria-label="Next track"
+            title="Next track"
             className="w-9 h-9 flex items-center justify-center rounded-lg text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] disabled:opacity-40 transition-colors cursor-pointer"
           >
-            <SkipForward className="w-4 h-4 fill-current" />
+            <MicaNextIcon className="w-4 h-4 shrink-0" />
           </button>
 
           <button
@@ -153,42 +289,116 @@ export const PlayerDock: React.FC = () => {
             onClick={cycleRepeat}
             disabled={listenerLocked}
             aria-label={`Repeat mode: ${repeat}`}
+            title={`Repeat: ${repeat}`}
             className={`hidden sm:flex w-8 h-8 items-center justify-center rounded-lg transition-colors cursor-pointer disabled:opacity-40 ${
               repeat !== 'off'
-                ? 'text-[var(--mica-accent)]'
-                : 'text-[var(--mica-text-muted)] hover:text-[var(--mica-text)]'
+                ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)]'
+                : 'text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
             }`}
           >
-            {repeat === 'one' ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
+            {repeat === 'one' ? (
+              <Repeat1 className="w-4 h-4 shrink-0" />
+            ) : (
+              <MicaLoopIcon className="w-4 h-4 shrink-0" />
+            )}
           </button>
         </div>
 
-        {/* Scrubber row with tabular timestamps */}
-        <div className="w-full flex items-center gap-2.5">
-          <span className="font-tabular text-[11px] text-[var(--mica-text-muted)] w-10 text-right shrink-0">
-            {formatDuration(currentTime)}
+        {/* Interactive Liquid Glass Timeline */}
+        <div className="w-full flex items-center gap-2.5 select-none">
+          <span
+            className={`font-tabular text-[11px] w-10 text-right shrink-0 transition-colors ${
+              isScrubbing ? 'text-[var(--mica-accent)] font-semibold' : 'text-[var(--mica-text-muted)]'
+            }`}
+          >
+            {formatDuration(displayedTime)}
           </span>
-          <input
-            type="range"
+
+          <div
+            ref={timelineRef}
+            role="slider"
+            tabIndex={timelineDisabled ? -1 : 0}
             aria-label="Seek track position"
-            min={0}
-            max={Math.max(1, effectiveDuration)}
-            step={0.5}
-            value={Math.min(currentTime, Math.max(1, effectiveDuration))}
-            disabled={!currentTrack || listenerLocked}
-            onChange={(e) => seekTo(Number(e.target.value))}
-            className="mica-range flex-1 disabled:opacity-40"
-          />
-          <span className="font-tabular text-[11px] text-[var(--mica-text-muted)] w-10 shrink-0">
-            {formatDuration(effectiveDuration)}
-          </span>
+            aria-valuemin={0}
+            aria-valuemax={Math.round(effectiveDuration)}
+            aria-valuenow={Math.round(displayedTime)}
+            aria-valuetext={`${formatDuration(displayedTime)} of ${formatDuration(effectiveDuration)}`}
+            aria-disabled={timelineDisabled}
+            onPointerDown={handleTimelinePointerDown}
+            onPointerMove={handleTimelinePointerMove}
+            onPointerUp={handleTimelinePointerUp}
+            onPointerCancel={() => setIsScrubbing(false)}
+            onPointerLeave={() => {
+              if (!isScrubbing) setHoverPct(null);
+            }}
+            onKeyDown={handleTimelineKeyDown}
+            style={
+              {
+                '--mica-progress-pct': `${progressPct}%`,
+                '--mica-hover-pct': `${hoverPct ?? 0}%`,
+                '--mica-tooltip-pct': `${clampedTooltipPct}%`,
+              } as React.CSSProperties
+            }
+            className={`group relative flex-1 h-6 flex items-center touch-none focus:outline-none ${
+              timelineDisabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+            }`}
+          >
+            {/* Floating Hover / Scrub Preview Timestamp */}
+            {!timelineDisabled && previewSec !== null ? (
+              <div className="mica-timeline-tooltip pointer-events-none absolute -top-8 -translate-x-1/2 z-40 px-2 py-0.5 rounded-lg mica-surface-elevated font-tabular text-[11px] font-semibold text-[var(--mica-text)] whitespace-nowrap shadow-lg">
+                {formatDuration(previewSec)}
+              </div>
+            ) : null}
+
+            {/* Track Rail (smoothly expands on hover / scrub) */}
+            <div
+              className={`mica-timeline-track relative w-full rounded-full overflow-hidden transition-all duration-150 ${
+                isScrubbing ? 'h-2' : 'h-1.5 group-hover:h-2'
+              }`}
+            >
+              {/* Hover Preview Ghost Fill */}
+              {!timelineDisabled && hoverPct !== null ? (
+                <div className="mica-timeline-hover-fill absolute inset-y-0 left-0 rounded-full pointer-events-none" />
+              ) : null}
+
+              {/* Active Crystal-Cobalt Progress Fill */}
+              <div
+                className={`mica-timeline-fill absolute inset-y-0 left-0 rounded-full pointer-events-none transition-shadow duration-150 ${
+                  isScrubbing || isPlaying ? 'mica-timeline-fill-active' : ''
+                }`}
+              />
+            </div>
+
+            {/* Interactive Playhead Handle */}
+            {!timelineDisabled ? (
+              <div
+                className={`mica-timeline-thumb pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-transform duration-150 ${
+                  isScrubbing
+                    ? 'w-4 h-4 scale-110 mica-timeline-thumb-active'
+                    : 'w-3.5 h-3.5 scale-75 opacity-80 group-hover:scale-105 group-hover:opacity-100 group-focus-visible:scale-105 group-focus-visible:opacity-100'
+                }`}
+              />
+            ) : null}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowRemaining((v) => !v)}
+            title={showRemaining ? 'Show total duration' : 'Show remaining time'}
+            className="font-tabular text-[11px] text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] w-11 text-left shrink-0 transition-colors cursor-pointer"
+          >
+            {showRemaining && effectiveDuration > 0
+              ? `-${formatDuration(remainingSec)}`
+              : formatDuration(effectiveDuration)}
+          </button>
         </div>
       </div>
 
-      {/* Right: Lyrics, 10-Band EQ, Queue & Volume */}
+      {/* Right: Lyrics, 10-Band EQ, Queue & Interactive Volume */}
       <div className="flex items-center justify-end gap-1.5 w-[28%] max-w-[300px]">
         {sleepTimerSec !== null ? (
-          <span className="hidden xl:inline font-tabular text-[11px] text-[var(--mica-accent)] mr-1 whitespace-nowrap">
+          <span className="hidden xl:inline-flex items-center gap-1 font-tabular text-[11px] text-[var(--mica-accent)] mr-1 whitespace-nowrap">
+            <MicaSleepMoonIcon className="w-3.5 h-3.5" />
             {formatDuration(sleepTimerSec)}
           </span>
         ) : null}
@@ -204,14 +414,14 @@ export const PlayerDock: React.FC = () => {
               : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
           }`}
         >
-          <Mic2 className="w-4 h-4" />
+          <MicaLyricsIcon className="w-4 h-4" />
         </button>
 
         <button
           type="button"
           onClick={() => toggleDrawer('eq')}
-          aria-label="Toggle 10-band equalizer"
-          title="10-Band EQ & DSP"
+          aria-label="Toggle equalizer"
+          title="Equalizer"
           className={`w-9 h-9 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
             activeDrawer === 'eq'
               ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)]'
@@ -232,7 +442,7 @@ export const PlayerDock: React.FC = () => {
               : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
           }`}
         >
-          <ListMusic className="w-4 h-4" />
+          <MicaQueueIcon className="w-4 h-4" />
         </button>
 
         <div className="hidden md:flex items-center gap-2 ml-2 pl-2 border-l border-[var(--mica-border)]">
@@ -248,18 +458,44 @@ export const PlayerDock: React.FC = () => {
               <Volume2 className="w-4 h-4" />
             )}
           </button>
-          <input
-            type="range"
+          <div
+            ref={volumeRef}
+            role="slider"
+            tabIndex={0}
             aria-label="Volume"
-            min={0}
-            max={1}
-            step={0.01}
-            value={muted ? 0 : volume}
-            onChange={(e) => setVolume(Number(e.target.value))}
-            className="mica-range w-20"
-          />
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(volumePct)}
+            onPointerDown={handleVolumePointerDown}
+            onPointerMove={handleVolumePointerMove}
+            onPointerUp={handleVolumePointerUp}
+            onPointerCancel={() => setIsDraggingVolume(false)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                setVolume(Math.min(1, effectiveVolume + 0.05));
+              } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+                e.preventDefault();
+                setVolume(Math.max(0, effectiveVolume - 0.05));
+              }
+            }}
+            style={{ '--mica-progress-pct': `${volumePct}%` } as React.CSSProperties}
+            className="group relative w-20 h-6 flex items-center touch-none cursor-pointer focus:outline-none"
+          >
+            <div className="mica-timeline-track relative w-full h-1.5 group-hover:h-2 rounded-full overflow-hidden transition-all duration-150">
+              <div className="mica-timeline-fill absolute inset-y-0 left-0 rounded-full pointer-events-none" />
+            </div>
+            <div
+              className={`mica-timeline-thumb pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-full transition-transform duration-150 ${
+                isDraggingVolume
+                  ? 'scale-115 mica-timeline-thumb-active'
+                  : 'scale-0 group-hover:scale-100 group-focus-visible:scale-100'
+              }`}
+            />
+          </div>
         </div>
       </div>
     </footer>
   );
 };
+

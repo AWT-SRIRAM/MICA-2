@@ -1,11 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Compass, Loader2, Lock, Play, Sparkles } from 'lucide-react';
+import { ArrowRight, Compass, Loader2, Lock, Play, Shield, Sparkles } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import type { AiDiscoverySection, Track } from '../shared/types';
 import { TrackArtwork } from '../components/TrackArtwork';
 import { TrackRow } from '../components/TrackRow';
 
 const HERO_IMAGE = '/src/assets/images/mica_hero_backdrop_1796992071413.jpg';
+
+const MICA_CATEGORIES = [
+  { label: 'Top Hits', query: 'Top Tamil English Hindi Hits 2025' },
+  { label: 'Kollywood', query: 'Anirudh AR Rahman Kollywood hits' },
+  { label: 'Feel Good', query: 'Feel good acoustic chill melody' },
+  { label: 'Workout', query: 'High energy workout bass hits' },
+  { label: 'Relax', query: 'Late night acoustic slow melody' },
+  { label: 'Focus', query: 'Deep focus instrumental piano lofi' },
+  { label: 'BGM / OST', query: 'Tamil movie BGM orchestral OST' },
+];
 
 const EDITORIAL_COLLECTIONS = [
   {
@@ -52,7 +62,7 @@ interface HomeViewProps {
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
-  const { playTrack, history, aiStatus, setActiveView, notify } = useMica();
+  const { playTrack, history, topArtists, aiStatus, setActiveView, notify } = useMica();
 
   const [shelves, setShelves] = useState<{
     tamil: Track[];
@@ -147,30 +157,30 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
 
   return (
     <div className="space-y-10 pb-10">
-      {/* Hero Banner */}
-      <section className="relative rounded-2xl overflow-hidden border border-[var(--mica-border)] min-h-[240px] flex items-end">
+      {/* Compact MICA Quick-Launch Banner */}
+      <section className="relative rounded-2xl overflow-hidden border border-[var(--mica-border)] min-h-[168px] flex items-end">
         <img
           src={HERO_IMAGE}
-          alt="Layered acoustic glass refraction"
+          alt="MICA acoustic glass backdrop"
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#03060C]/92 via-[#03060C]/55 to-[#03060C]/20" />
-        <div className="relative z-10 p-6 sm:p-8 max-w-2xl space-y-3">
-          <div className="text-xs font-medium text-sky-300/90">
-            Lossless-grade DSP · Synced Lyrics · Real-Time Jam Rooms
+        <div className="absolute inset-0 bg-gradient-to-t from-[#03060C]/92 via-[#03060C]/55 to-[#03060C]/25" />
+        <div className="relative z-10 w-full p-5 sm:p-7 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-[#03060C]/90 border border-white/20 shadow-xl shrink-0">
+              <img
+                src="/mica-logo.png"
+                alt="MICA"
+                className="w-full h-full object-cover scale-110"
+              />
+            </div>
+            <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-white leading-tight">
+              MICA
+            </h1>
           </div>
-          <h1
-            className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight"
-            style={{ textWrap: 'balance' }}
-          >
-            Pure music streaming shaped for calm, focused listening.
-          </h1>
-          <p className="text-sm text-slate-300 max-w-xl leading-relaxed">
-            Stream Tamil, English, and Hindi catalogs through a unified CORS-safe gateway with a
-            10-band Web Audio equalizer and sub-250ms synchronized rooms across devices.
-          </p>
-          <div className="pt-2 flex flex-wrap items-center gap-3">
+
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => {
@@ -180,34 +190,89 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
                   setActiveView('search');
                 }
               }}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#38BDF8] text-[#03060C] text-sm font-semibold hover:bg-[#7DD3FC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#38BDF8] text-[#03060C] text-sm font-semibold hover:bg-[#7DD3FC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />
               Start Listening
             </button>
             <button
               type="button"
+              onClick={() => setActiveView('shield')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/15 text-white text-sm font-medium hover:bg-white/15 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Shield className="w-4 h-4 text-sky-300" />
+              YouTube Shield
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveView('jam')}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/15 text-white text-sm font-medium hover:bg-white/15 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Open Jam Sync
+              Jam Sync
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
         </div>
       </section>
 
+      {/* MICA Android Category Filter Chips (OnlineMusicScreen.kt) */}
+      <section className="flex items-center gap-2 overflow-x-auto pb-1">
+        {MICA_CATEGORIES.map((cat) => (
+          <button
+            key={cat.label}
+            type="button"
+            onClick={() => void handlePlayCollection(cat.query)}
+            className="px-3.5 py-2 rounded-xl mica-surface text-xs font-medium text-[var(--mica-text)] hover:border-[var(--mica-accent)] hover:text-[var(--mica-accent)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {cat.label}
+          </button>
+        ))}
+      </section>
+
+      {/* Auto-tracked Top Played Artists (OnlineMusicScreen.kt) */}
+      {topArtists.length > 0 ? (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
+              Your Top Artists
+            </h2>
+          </div>
+          <div className="flex items-center gap-3 overflow-x-auto pb-1">
+            {topArtists.slice(0, 8).map((artist) => (
+              <button
+                key={artist.name}
+                type="button"
+                onClick={() => onQuickSearch(artist.name)}
+                className="flex items-center gap-3 px-3 py-2 rounded-2xl mica-surface hover:bg-[var(--mica-surface-hover)] transition-colors shrink-0 cursor-pointer"
+              >
+                <div className="w-10 h-10 rounded-full overflow-hidden shrink-0 border border-[var(--mica-border)]">
+                  <TrackArtwork
+                    src={artist.artworkUrl || ''}
+                    alt={artist.name}
+                    className="w-full h-full"
+                    size="sm"
+                  />
+                </div>
+                <div className="text-left pr-1">
+                  <div className="text-xs font-semibold text-[var(--mica-text)] whitespace-nowrap">
+                    {artist.name}
+                  </div>
+                  <div className="text-[11px] text-[var(--mica-text-muted)] font-tabular">
+                    {artist.count} {artist.count === 1 ? 'play' : 'plays'}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {/* Editorial Collections Grid */}
       <section className="space-y-4">
         <div className="flex items-end justify-between gap-4">
-          <div>
-            <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
-              Curated Sessions
-            </h2>
-            <p className="text-xs text-[var(--mica-text-secondary)] mt-0.5">
-              One-click multilingual listening mixes powered by JioSaavn and global fallbacks
-            </p>
-          </div>
+          <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
+            Curated Sessions
+          </h2>
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -242,19 +307,13 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
       </section>
 
       {/* AI Discovery (Strictly Gated Behind Settings -> AI Access TOTP) */}
-      <section className="rounded-2xl mica-surface p-6 space-y-5">
+      <section className="rounded-2xl mica-surface p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[var(--mica-accent)]" />
-              <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
-                AI Mood & Language Discovery
-              </h2>
-            </div>
-            <p className="text-xs text-[var(--mica-text-secondary)]">
-              Personalized multilingual sessions curated server-side ·{' '}
-              {aiStatus.unlocked ? 'Unlocked for this session' : 'Locked via Authenticator TOTP'}
-            </p>
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-[var(--mica-accent)]" />
+            <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
+              AI Discovery
+            </h2>
           </div>
 
           {!aiStatus.unlocked ? (
@@ -264,7 +323,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Lock className="w-3.5 h-3.5" />
-              Unlock in Settings → AI Access
+              Unlock in Settings
             </button>
           ) : (
             <button
@@ -405,13 +464,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
               </div>
             ) : null}
           </div>
-        ) : (
-          <div className="text-sm text-[var(--mica-text-secondary)] leading-relaxed max-w-2xl">
-            Cloud AI features stay locked by default on every visit. Verify a 6- or 8-digit
-            Authenticator code in Settings → AI Access to unlock tailored Tamil, English, and Hindi
-            mood sessions.
-          </div>
-        )}
+        ) : null}
       </section>
 
       {/* Recently Played (Offline-First IndexedDB Resume) */}
@@ -467,14 +520,9 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
       {/* Multilingual Streaming Shelves */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
-              Stream Now
-            </h2>
-            <p className="text-xs text-[var(--mica-text-secondary)] mt-0.5">
-              Live server-proxied catalog across Tamil, English, and Hindi
-            </p>
-          </div>
+          <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
+            Stream Now
+          </h2>
 
           <div className="inline-flex items-center gap-1 p-1 rounded-xl mica-surface self-start">
             {(

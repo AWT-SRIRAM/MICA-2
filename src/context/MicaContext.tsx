@@ -9,13 +9,16 @@ import React, {
 } from 'react';
 import { MicaAudioEngine } from '../audio/audioEngine';
 import {
+  computeEffectiveEq,
   EQ_BANDS,
   EQ_PRESETS,
   type AiAccessStatus,
   type EqPresetId,
   type HistoryEntry,
+  type JamBridgeMode,
   type JamRoomState,
   type LyricsPayload,
+  type MicaShareDecodeResult,
   type MicaThemeId,
   type Playlist,
   type Track,
@@ -25,6 +28,7 @@ import {
   appendHistoryTrack,
   clearAllHistory,
   createNewPlaylist,
+  createPlaylistWithTracks,
   deleteExistingPlaylist,
   loadFavorites,
   loadHistory,
@@ -35,9 +39,16 @@ import {
   saveResumeState,
   toggleFavoriteTrack,
 } from '../storage/libraryDb';
+import { applyAdaptiveMoodFromArtwork } from '../utils/moodColor';
 
-export type ActiveView = 'home' | 'search' | 'library' | 'jam' | 'settings';
+export type ActiveView = 'home' | 'search' | 'shield' | 'library' | 'jam' | 'settings';
 export type ActiveDrawer = 'none' | 'eq' | 'lyrics' | 'queue';
+
+export interface TopArtistStat {
+  name: string;
+  count: number;
+  artworkUrl?: string;
+}
 
 interface ToastMessage {
   id: string;
@@ -54,6 +65,9 @@ interface MicaContextValue {
   activeDrawer: ActiveDrawer;
   toggleDrawer: (drawer: Exclude<ActiveDrawer, 'none'>) => void;
   closeDrawer: () => void;
+  pendingShieldUrl: string;
+  clearPendingShieldUrl: () => void;
+  openInShield: (url: string) => void;
 
   // Theme
   theme: MicaThemeId;
@@ -69,13 +83,16 @@ interface MicaContextValue {
   volume: number;
   muted: boolean;
   playbackRate: number;
-  bassBoostDb: number;
+  bassBoostPercent: number;
+  tenBandMode: boolean;
+  preampDb: number;
   eqPreset: EqPresetId;
   eqGains: number[];
   shuffle: boolean;
   repeat: 'off' | 'all' | 'one';
   sleepTimerSec: number | null;
   playTrack: (track: Track, newQueue?: Track[]) => void;
+  pauseAudio: () => void;
   togglePlay: () => void;
   playNext: () => void;
   playPrev: () => void;
@@ -83,9 +100,11 @@ interface MicaContextValue {
   setVolume: (v: number) => void;
   toggleMute: () => void;
   setPlaybackRate: (rate: number) => void;
-  setBassBoostDb: (db: number) => void;
+  setBassBoostPercent: (percent: number) => void;
+  setTenBandMode: (enabled: boolean) => void;
   applyEqPreset: (preset: Exclude<EqPresetId, 'custom'>) => void;
   setEqBandGain: (bandIndex: number, db: number) => void;
+  setFiveBandGain: (fiveBandIndex: number, db: number) => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
   setSleepTimerMinutes: (minutes: number | null) => void;
@@ -97,26 +116,37 @@ interface MicaContextValue {
   lyrics: LyricsPayload | null;
   lyricsLoading: boolean;
 
-  // IndexedDB Library
+  // IndexedDB Library & Personalization
   favorites: Track[];
   favoriteIds: Set<string>;
   playlists: Playlist[];
   history: HistoryEntry[];
+  searchHistory: string[];
+  topArtists: TopArtistStat[];
+  addSearchHistory: (term: string) => void;
+  removeSearchHistory: (term: string) => void;
+  clearSearchHistory: () => void;
   toggleFavorite: (track: Track) => Promise<void>;
   createPlaylist: (name: string, description?: string) => Promise<Playlist>;
+  importPlaylistWithTracks: (name: string, tracks: Track[], description?: string) => Promise<Playlist>;
   renamePlaylist: (id: string, name: string) => Promise<void>;
   deletePlaylist: (id: string) => Promise<void>;
   addToPlaylist: (playlistId: string, track: Track) => Promise<void>;
   removeFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
   clearHistory: () => Promise<void>;
 
-  // Jam Sync Rooms
+  // Exact MICA Android Share Codes (raw-deflate Base64URL TSV)
+  shareTrack: (track: Track) => Promise<void>;
+  sharePlaylist: (playlist: Playlist) => Promise<void>;
+  decodeAndApplyShare: (rawCode: string) => Promise<MicaShareDecodeResult | null>;
+
+  // Jam Sync Rooms (WebSocket + Android JAM-XXXX ntfy.sh Bridge)
   jamConnected: boolean;
   jamClientId: string | null;
   jamRoom: JamRoomState | null;
   jamDriftMs: number;
   isJamHost: boolean;
-  createJamRoom: (displayName: string) => void;
+  createJamRoom: (displayName: string, bridgeMode?: JamBridgeMode) => void;
   joinJamRoom: (roomCode: string, displayName: string) => void;
   leaveJamRoom: () => void;
 
@@ -138,12 +168,47 @@ const THEME_META_COLOR: Record<MicaThemeId, string> = {
   light: '#F3F6FA',
 };
 
+const SEARCH_HISTORY_KEY = 'mica:search-history';
+const TOP_ARTISTS_KEY = 'mica:top-artists';
+
+function loadStoredSearchHistory(): string[] {
+  try {
+    const raw = localStorage.getItem(SEARCH_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 12)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadStoredTopArtists(): TopArtistStat[] {
+  try {
+    const raw = localStorage.getItem(TOP_ARTISTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed
+          .filter(
+            (x): x is TopArtistStat =>
+              Boolean(x && typeof x.name === 'string' && typeof x.count === 'number')
+          )
+          .slice(0, 24)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 const MicaContext = createContext<MicaContextValue | null>(null);
 
 export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeView, setActiveView] = useState<ActiveView>('home');
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>('none');
+  const [pendingShieldUrl, setPendingShieldUrl] = useState('');
 
   // 4 Signature MICA Themes (default: dark-liquid-glass)
   const [theme, setThemeState] = useState<MicaThemeId>(() => {
@@ -169,21 +234,33 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [volume, setVolumeState] = useState(0.85);
   const [muted, setMuted] = useState(false);
   const [playbackRate, setPlaybackRateState] = useState(1);
-  const [bassBoostDb, setBassBoostDbState] = useState(0);
-  const [eqPreset, setEqPreset] = useState<EqPresetId>('flat');
+  const [bassBoostPercent, setBassBoostPercentState] = useState(0);
+  const [tenBandMode, setTenBandMode] = useState(true);
+  const [eqPreset, setEqPreset] = useState<EqPresetId>('original');
   const [eqGains, setEqGains] = useState<number[]>(EQ_BANDS.map(() => 0));
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<'off' | 'all' | 'one'>('off');
   const [sleepTimerSec, setSleepTimerSec] = useState<number | null>(null);
 
+  const { preampDb } = useMemo(
+    () => computeEffectiveEq(eqGains, bassBoostPercent),
+    [eqGains, bassBoostPercent]
+  );
+
   // Synced Lyrics
   const [lyrics, setLyrics] = useState<LyricsPayload | null>(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
 
-  // Offline-first IndexedDB Library
+  // Offline-first IndexedDB Library & Personalization
   const [favorites, setFavorites] = useState<Track[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [searchHistory, setSearchHistory] = useState<string[]>(() =>
+    typeof window !== 'undefined' ? loadStoredSearchHistory() : []
+  );
+  const [topArtists, setTopArtists] = useState<TopArtistStat[]>(() =>
+    typeof window !== 'undefined' ? loadStoredTopArtists() : []
+  );
 
   // Jam Sync
   const [jamConnected, setJamConnected] = useState(false);
@@ -214,6 +291,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const jamRoomRef = useRef<JamRoomState | null>(null);
   const jamClientIdRef = useRef<string | null>(null);
   const pendingRoomRejoinRef = useRef<{ code: string; name: string } | null>(null);
+  const originalQueueRef = useRef<Track[] | null>(null);
+  const playedShuffleIdsRef = useRef<Set<string>>(new Set());
+  const shuffleHistoryRef = useRef<Track[]>([]);
 
   currentTrackRef.current = currentTrack;
   queueRef.current = queue;
@@ -228,6 +308,15 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3600);
   }, []);
 
+  const openInShield = useCallback((url: string) => {
+    setPendingShieldUrl(url);
+    setActiveView('shield');
+  }, []);
+
+  const clearPendingShieldUrl = useCallback(() => {
+    setPendingShieldUrl('');
+  }, []);
+
   // Apply theme to documentElement
   useEffect(() => {
     const root = document.documentElement;
@@ -239,8 +328,77 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (meta) meta.setAttribute('content', THEME_META_COLOR[theme]);
   }, [theme]);
 
+  // Adaptive 24x24 cover-art mood glow (LiquidGlassTheme.kt)
+  useEffect(() => {
+    void applyAdaptiveMoodFromArtwork(currentTrack?.artworkUrl);
+  }, [currentTrack?.artworkUrl]);
+
   const setTheme = useCallback((next: MicaThemeId) => {
     setThemeState(next);
+  }, []);
+
+  const addSearchHistory = useCallback((term: string) => {
+    const clean = term.trim();
+    if (clean.length < 2 || clean.startsWith('http://') || clean.startsWith('https://')) return;
+    setSearchHistory((prev) => {
+      const next = [clean, ...prev.filter((item) => item.toLowerCase() !== clean.toLowerCase())].slice(
+        0,
+        12
+      );
+      try {
+        localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next));
+      } catch {
+        // Storage quota ignored
+      }
+      return next;
+    });
+  }, []);
+
+  const removeSearchHistory = useCallback((term: string) => {
+    setSearchHistory((prev) => {
+      const next = prev.filter((item) => item !== term);
+      try {
+        localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next));
+      } catch {
+        // Ignored
+      }
+      return next;
+    });
+  }, []);
+
+  const clearSearchHistory = useCallback(() => {
+    setSearchHistory([]);
+    try {
+      localStorage.removeItem(SEARCH_HISTORY_KEY);
+    } catch {
+      // Ignored
+    }
+  }, []);
+
+  const recordArtistPlay = useCallback((track: Track) => {
+    const primary = (track.artist || '').split(',')[0]?.trim();
+    if (!primary || primary.toLowerCase() === 'unknown artist') return;
+    setTopArtists((prev) => {
+      const idx = prev.findIndex((a) => a.name.toLowerCase() === primary.toLowerCase());
+      const next = [...prev];
+      if (idx >= 0) {
+        next[idx] = {
+          ...next[idx],
+          count: next[idx].count + 1,
+          artworkUrl: track.artworkUrl || next[idx].artworkUrl,
+        };
+      } else {
+        next.push({ name: primary, count: 1, artworkUrl: track.artworkUrl });
+      }
+      next.sort((a, b) => b.count - a.count);
+      const trimmed = next.slice(0, 24);
+      try {
+        localStorage.setItem(TOP_ARTISTS_KEY, JSON.stringify(trimmed));
+      } catch {
+        // Ignored
+      }
+      return trimmed;
+    });
   }, []);
 
   const broadcastJamPlayback = useCallback(
@@ -327,11 +485,27 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setPlaylists(pls);
         setHistory(hist);
         if (resume) {
+          const legacyResume = resume as typeof resume & { bassBoostDb?: number };
+          const restoredBoost =
+            typeof resume.bassBoostPercent === 'number'
+              ? resume.bassBoostPercent
+              : typeof legacyResume.bassBoostDb === 'number'
+                ? Math.round((legacyResume.bassBoostDb / 12) * 100)
+                : 0;
+          const rawPreset = resume.eqPreset as string | undefined;
+          const validPreset: EqPresetId =
+            rawPreset === 'custom' || (rawPreset && rawPreset in EQ_PRESETS)
+              ? (rawPreset as EqPresetId)
+              : 'original';
+          const restoredGains =
+            resume.eqGains?.length === EQ_BANDS.length ? resume.eqGains : EQ_BANDS.map(() => 0);
+
           setVolumeState(resume.volume ?? 0.85);
           setPlaybackRateState(resume.playbackRate ?? 1);
-          setBassBoostDbState(resume.bassBoostDb ?? 0);
-          setEqPreset(resume.eqPreset ?? 'flat');
-          setEqGains(resume.eqGains?.length === EQ_BANDS.length ? resume.eqGains : EQ_BANDS.map(() => 0));
+          setBassBoostPercentState(restoredBoost);
+          setTenBandMode(resume.tenBandMode ?? true);
+          setEqPreset(validPreset);
+          setEqGains(restoredGains);
           setShuffle(Boolean(resume.shuffle));
           setRepeat(resume.repeat ?? 'off');
           if (resume.queue?.length) setQueue(resume.queue);
@@ -343,10 +517,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
           engineRef.current?.setVolume(resume.volume ?? 0.85);
           engineRef.current?.setPlaybackRate(resume.playbackRate ?? 1);
-          engineRef.current?.setBassBoost(resume.bassBoostDb ?? 0);
-          if (resume.eqGains?.length === EQ_BANDS.length) {
-            engineRef.current?.setEqGains(resume.eqGains);
-          }
+          engineRef.current?.applyEqSettings(restoredGains, restoredBoost);
         }
       } catch {
         // IndexedDB unavailable in private sandbox; continue with memory state
@@ -367,7 +538,8 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         positionSec: engineRef.current?.getCurrentTime() || 0,
         volume,
         playbackRate,
-        bassBoostDb,
+        bassBoostPercent,
+        tenBandMode,
         eqPreset,
         eqGains,
         shuffle,
@@ -376,7 +548,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }).catch(() => {});
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [volume, playbackRate, bassBoostDb, eqPreset, eqGains, shuffle, repeat]);
+  }, [volume, playbackRate, bassBoostPercent, tenBandMode, eqPreset, eqGains, shuffle, repeat]);
 
   // Preload next track in queue for gapless feel
   useEffect(() => {
@@ -508,6 +680,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCurrentTrack(track);
       setDuration(track.durationSec || 0);
       setCurrentTime(0);
+      recordArtistPlay(track);
       void engineRef.current?.loadTrack(track, true, 0);
       void appendHistoryTrack(track)
         .then(() => loadHistory())
@@ -520,17 +693,87 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         queue: ensuredQueue,
       });
     },
-    [broadcastJamPlayback]
+    [broadcastJamPlayback, recordArtistPlay]
   );
+
+  const pauseAudio = useCallback(() => {
+    engineRef.current?.pause();
+    broadcastJamPlayback({ isPlaying: false });
+  }, [broadcastJamPlayback]);
+
+  const fisherYatesShuffle = useCallback(<T,>(items: T[]): T[] => {
+    const arr = [...items];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }, []);
+
+  const fetchRandomCatalogTracks = useCallback(async (): Promise<Track[]> => {
+    const pool: Track[] = [...favorites, ...history.map((h) => h.track)];
+    try {
+      const res = await fetch('/api/music/home');
+      if (res.ok) {
+        const data = (await res.json()) as {
+          tamil?: Track[];
+          english?: Track[];
+          hindi?: Track[];
+        };
+        if (Array.isArray(data.tamil)) pool.push(...data.tamil);
+        if (Array.isArray(data.english)) pool.push(...data.english);
+        if (Array.isArray(data.hindi)) pool.push(...data.hindi);
+      }
+    } catch {
+      // Offline — use local favorites/history pool
+    }
+    const unique = new Map<string, Track>();
+    for (const t of pool) {
+      if (t?.id && t.streamUrl && !unique.has(t.id)) {
+        unique.set(t.id, t);
+      }
+    }
+    return fisherYatesShuffle(Array.from(unique.values()));
+  }, [favorites, fisherYatesShuffle, history]);
 
   const playNext = useCallback(() => {
     const list = queueRef.current;
     const active = currentTrackRef.current;
-    if (list.length === 0) return;
-    if (shuffleRef.current && list.length > 1) {
-      const candidates = list.filter((t) => t.id !== active?.id);
+    if (list.length === 0) {
+      if (shuffleRef.current) {
+        void fetchRandomCatalogTracks().then((mix) => {
+          if (mix.length > 0) playTrack(mix[0], mix);
+        });
+      }
+      return;
+    }
+    if (shuffleRef.current) {
+      if (active) {
+        playedShuffleIdsRef.current.add(active.id);
+        shuffleHistoryRef.current = [...shuffleHistoryRef.current.slice(-30), active];
+      }
+      if (list.length === 1) {
+        void fetchRandomCatalogTracks().then((mix) => {
+          const filtered = mix.filter((t) => t.id !== active?.id);
+          if (filtered.length > 0) {
+            const nextQueue = active ? [active, ...filtered] : filtered;
+            playTrack(filtered[0], nextQueue);
+          }
+        });
+        return;
+      }
+      let candidates = list.filter(
+        (t) => t.id !== active?.id && !playedShuffleIdsRef.current.has(t.id)
+      );
+      if (candidates.length === 0) {
+        playedShuffleIdsRef.current = active ? new Set([active.id]) : new Set();
+        candidates = list.filter((t) => t.id !== active?.id);
+      }
       const randomTrack = candidates[Math.floor(Math.random() * candidates.length)];
-      if (randomTrack) playTrack(randomTrack, list);
+      if (randomTrack) {
+        playedShuffleIdsRef.current.add(randomTrack.id);
+        playTrack(randomTrack, list);
+      }
       return;
     }
     const idx = active ? list.findIndex((t) => t.id === active.id) : -1;
@@ -540,7 +783,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } else if (repeatRef.current === 'all') {
       playTrack(list[0], list);
     }
-  }, [playTrack]);
+  }, [fetchRandomCatalogTracks, playTrack]);
 
   const playPrev = useCallback(() => {
     const pos = engineRef.current?.getCurrentTime() || 0;
@@ -548,6 +791,14 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       engineRef.current?.seek(0);
       broadcastJamPlayback({ positionSec: 0 });
       return;
+    }
+    if (shuffleRef.current && shuffleHistoryRef.current.length > 0) {
+      const prevTrack = shuffleHistoryRef.current[shuffleHistoryRef.current.length - 1];
+      shuffleHistoryRef.current = shuffleHistoryRef.current.slice(0, -1);
+      if (prevTrack) {
+        playTrack(prevTrack, queueRef.current);
+        return;
+      }
     }
     const list = queueRef.current;
     const active = currentTrackRef.current;
@@ -600,29 +851,103 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     engineRef.current?.setPlaybackRate(rate);
   }, []);
 
-  const setBassBoostDb = useCallback((db: number) => {
-    setBassBoostDbState(db);
-    engineRef.current?.setBassBoost(db);
-  }, []);
+  const setBassBoostPercent = useCallback(
+    (percent: number) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+      setBassBoostPercentState(clamped);
+      engineRef.current?.applyEqSettings(eqGains, clamped);
+    },
+    [eqGains]
+  );
 
-  const applyEqPreset = useCallback((preset: Exclude<EqPresetId, 'custom'>) => {
-    const gains = [...EQ_PRESETS[preset].gains];
-    setEqPreset(preset);
-    setEqGains(gains);
-    engineRef.current?.setEqGains(gains);
-  }, []);
+  const applyEqPreset = useCallback(
+    (preset: Exclude<EqPresetId, 'custom'>) => {
+      const gains = [...EQ_PRESETS[preset].gains];
+      setEqPreset(preset);
+      setEqGains(gains);
+      engineRef.current?.applyEqSettings(gains, bassBoostPercent);
+    },
+    [bassBoostPercent]
+  );
 
-  const setEqBandGain = useCallback((bandIndex: number, db: number) => {
-    setEqPreset('custom');
-    setEqGains((prev) => {
-      const next = [...prev];
-      next[bandIndex] = db;
-      engineRef.current?.setEqGains(next);
-      return next;
-    });
-  }, []);
+  const setEqBandGain = useCallback(
+    (bandIndex: number, db: number) => {
+      setEqPreset('custom');
+      setEqGains((prev) => {
+        const next = [...prev];
+        next[bandIndex] = db;
+        engineRef.current?.applyEqSettings(next, bassBoostPercent);
+        return next;
+      });
+    },
+    [bassBoostPercent]
+  );
 
-  const toggleShuffle = useCallback(() => setShuffle((s) => !s), []);
+  const setFiveBandGain = useCallback(
+    (fiveBandIndex: number, db: number) => {
+      const lowIdx = fiveBandIndex * 2;
+      const highIdx = lowIdx + 1;
+      setEqPreset('custom');
+      setEqGains((prev) => {
+        const next = [...prev];
+        if (lowIdx < next.length) next[lowIdx] = db;
+        if (highIdx < next.length) next[highIdx] = db;
+        engineRef.current?.applyEqSettings(next, bassBoostPercent);
+        return next;
+      });
+    },
+    [bassBoostPercent]
+  );
+
+  const toggleShuffle = useCallback(() => {
+    const nextShuffle = !shuffleRef.current;
+    setShuffle(nextShuffle);
+    shuffleRef.current = nextShuffle;
+
+    if (nextShuffle) {
+      const active = currentTrackRef.current;
+      const list = queueRef.current;
+      playedShuffleIdsRef.current = active ? new Set([active.id]) : new Set();
+
+      if (list.length > 1) {
+        originalQueueRef.current = [...list];
+        const rest = fisherYatesShuffle(list.filter((t) => t.id !== active?.id));
+        const randomized = active ? [active, ...rest] : rest;
+        setQueue(randomized);
+        broadcastJamPlayback({ queue: randomized });
+        if (!active && randomized[0]) {
+          playTrack(randomized[0], randomized);
+        }
+        notify('Random Shuffle ON · Queue shuffled.', 'accent');
+      } else {
+        void fetchRandomCatalogTracks().then((mix) => {
+          if (mix.length === 0) {
+            notify('Random Shuffle ON.');
+            return;
+          }
+          const rest = mix.filter((t) => t.id !== active?.id);
+          const randomized = active ? [active, ...rest] : rest;
+          originalQueueRef.current = list.length > 0 ? [...list] : null;
+          setQueue(randomized);
+          broadcastJamPlayback({ queue: randomized });
+          if (!active && randomized[0]) {
+            playTrack(randomized[0], randomized);
+            notify(`Playing random mix (${randomized.length} tracks).`, 'accent');
+          } else {
+            notify(`Random Shuffle ON · ${rest.length} tracks queued.`, 'accent');
+          }
+        });
+      }
+    } else {
+      if (originalQueueRef.current && originalQueueRef.current.length > 0) {
+        setQueue(originalQueueRef.current);
+        broadcastJamPlayback({ queue: originalQueueRef.current });
+        originalQueueRef.current = null;
+      }
+      playedShuffleIdsRef.current.clear();
+      notify('Random Shuffle OFF.');
+    }
+  }, [broadcastJamPlayback, fetchRandomCatalogTracks, fisherYatesShuffle, notify, playTrack]);
   const cycleRepeat = useCallback(
     () => setRepeat((r) => (r === 'off' ? 'all' : r === 'all' ? 'one' : 'off')),
     []
@@ -671,15 +996,183 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     broadcastJamPlayback({ queue: next });
   }, [broadcastJamPlayback]);
 
+  // IndexedDB Library Actions
+  const favoriteIds = useMemo(() => new Set(favorites.map((t) => t.id)), [favorites]);
+
+  const toggleFavorite = useCallback(
+    async (track: Track) => {
+      const nowFav = await toggleFavoriteTrack(track);
+      const updated = await loadFavorites();
+      setFavorites(updated);
+      notify(nowFav ? `Saved "${track.title}" to Favorites.` : `Removed "${track.title}" from Favorites.`);
+    },
+    [notify]
+  );
+
+  const createPlaylist = useCallback(
+    async (name: string, description?: string) => {
+      const pl = await createNewPlaylist(name, description);
+      setPlaylists(await loadPlaylists());
+      notify(`Created playlist "${pl.name}".`, 'accent');
+      return pl;
+    },
+    [notify]
+  );
+
+  const importPlaylistWithTracks = useCallback(
+    async (name: string, tracks: Track[], description?: string) => {
+      const pl = await createPlaylistWithTracks(name, tracks, description);
+      setPlaylists(await loadPlaylists());
+      notify(`Imported "${pl.name}" (${pl.tracks.length} tracks).`, 'accent');
+      return pl;
+    },
+    [notify]
+  );
+
+  const renamePlaylist = useCallback(async (id: string, name: string) => {
+    await renameExistingPlaylist(id, name);
+    setPlaylists(await loadPlaylists());
+  }, []);
+
+  const deletePlaylist = useCallback(
+    async (id: string) => {
+      await deleteExistingPlaylist(id);
+      setPlaylists(await loadPlaylists());
+      if (selectedPlaylistId === id) setSelectedPlaylistId(null);
+      notify('Playlist deleted.');
+    },
+    [notify, selectedPlaylistId]
+  );
+
+  const addToPlaylist = useCallback(
+    async (playlistId: string, track: Track) => {
+      const pl = await addTrackToExistingPlaylist(playlistId, track);
+      setPlaylists(await loadPlaylists());
+      if (pl) notify(`Added "${track.title}" to ${pl.name}.`);
+    },
+    [notify]
+  );
+
+  const removeFromPlaylist = useCallback(async (playlistId: string, trackId: string) => {
+    await removeTrackFromExistingPlaylist(playlistId, trackId);
+    setPlaylists(await loadPlaylists());
+  }, []);
+
+  const clearHistory = useCallback(async () => {
+    await clearAllHistory();
+    setHistory([]);
+    notify('Listening history cleared.');
+  }, [notify]);
+
+  // Exact MICA Android raw-deflate Share Codec (MICA:SONG: & MICA:PLAYLIST:)
+  const shareTrack = useCallback(
+    async (track: Track) => {
+      try {
+        const res = await fetch('/api/share/encode', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'MICA',
+          },
+          body: JSON.stringify({ kind: 'song', track }),
+        });
+        if (!res.ok) throw new Error('Share encode failed');
+        const data = (await res.json()) as { fullShareText: string };
+        await navigator.clipboard.writeText(data.fullShareText);
+        notify(`Copied MICA Android song share code for "${track.title}".`, 'accent');
+      } catch {
+        notify('Unable to copy song share code.', 'error');
+      }
+    },
+    [notify]
+  );
+
+  const sharePlaylist = useCallback(
+    async (playlist: Playlist) => {
+      try {
+        const res = await fetch('/api/share/encode', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'MICA',
+          },
+          body: JSON.stringify({ kind: 'playlist', playlist }),
+        });
+        if (!res.ok) throw new Error('Share encode failed');
+        const data = (await res.json()) as { fullShareText: string };
+        await navigator.clipboard.writeText(data.fullShareText);
+        notify(`Copied MICA Android playlist code for "${playlist.name}".`, 'accent');
+      } catch {
+        notify('Unable to copy playlist share code.', 'error');
+      }
+    },
+    [notify]
+  );
+
+  const decodeAndApplyShare = useCallback(
+    async (rawCode: string): Promise<MicaShareDecodeResult | null> => {
+      try {
+        const res = await fetch('/api/share/decode', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'MICA',
+          },
+          body: JSON.stringify({ code: rawCode }),
+        });
+        const data = (await res.json()) as MicaShareDecodeResult & { error?: string };
+        if (!res.ok) {
+          notify(data.error || 'Invalid MICA share code.', 'error');
+          return null;
+        }
+        if (data.kind === 'song' && data.song) {
+          playTrack(data.song, [data.song]);
+          notify(`Playing shared song "${data.song.title}".`, 'accent');
+          return data;
+        }
+        if (data.kind === 'playlist' && data.tracks.length > 0) {
+          const pl = await importPlaylistWithTracks(
+            data.name || 'Shared MICA Playlist',
+            data.tracks,
+            'Imported from MICA share code'
+          );
+          setSelectedPlaylistId(pl.id);
+          setActiveView('library');
+          return data;
+        }
+        notify('No playable tracks could be matched from that share code.', 'error');
+        return null;
+      } catch {
+        notify('Network error decoding MICA share code.', 'error');
+        return null;
+      }
+    },
+    [importPlaylistWithTracks, notify, playTrack]
+  );
+
+  // Auto-resolve deep-linked MICA share hash (#s=... or #p=...) on initial load
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!hash) return;
+    if (hash.startsWith('#s=') || hash.startsWith('#p=')) {
+      const fullHref = window.location.href;
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      void decodeAndApplyShare(fullHref);
+    }
+  }, [decodeAndApplyShare]);
+
   // WebSocket Jam Sync connection with auto-reconnect & sub-250ms drift reconciliation
   useEffect(() => {
     let closed = false;
     let reconnectTimer: number | null = null;
     let pingInterval: number | null = null;
 
-    const applyRemoteRoomState = (roomState: JamRoomState, serverTimeMs: number, myId: string | null) => {
+    const applyRemoteRoomState = (
+      roomState: JamRoomState,
+      serverTimeMs: number,
+      myId: string | null
+    ) => {
       setJamRoom(roomState);
-      // Listeners synchronize strictly to server-authoritative clock
       if (myId && roomState.hostId === myId) {
         setJamDriftMs(0);
         return;
@@ -687,7 +1180,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       isRemoteSyncRef.current = true;
       try {
-        if (roomState.queue) setQueue(roomState.queue);
+        if (roomState.queue && roomState.queue.length > 0) setQueue(roomState.queue);
 
         const estimatedServerNow = Date.now() + clockOffsetMsRef.current;
         const elapsedSinceAnchor = roomState.isPlaying
@@ -722,7 +1215,6 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } else {
           engineRef.current?.pause();
         }
-        // Keep serverTimeMs referenced cleanly
         void serverTimeMs;
       } finally {
         window.setTimeout(() => {
@@ -781,7 +1273,10 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           } else if (msg.type === 'sync:tick' && typeof msg.expectedPositionSec === 'number') {
             const room = jamRoomRef.current;
             if (!room || room.hostId === jamClientIdRef.current) return;
-            if (!msg.isPlaying) return;
+            if (!msg.isPlaying) {
+              engineRef.current?.pause();
+              return;
+            }
             const localPos = engineRef.current?.getCurrentTime() || 0;
             const driftMs = Math.round((localPos - msg.expectedPositionSec) * 1000);
             setJamDriftMs(Math.abs(driftMs));
@@ -825,7 +1320,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [notify]);
 
   const createJamRoom = useCallback(
-    (displayName: string) => {
+    (displayName: string, bridgeMode: JamBridgeMode = 'ws') => {
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         notify('Connecting to Jam Sync server… try again in a moment.', 'error');
@@ -835,13 +1330,19 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         JSON.stringify({
           type: 'room:create',
           name: displayName || 'Host',
+          bridgeMode,
           currentTrack: currentTrackRef.current,
           queue: queueRef.current,
           isPlaying,
           positionSec: engineRef.current?.getCurrentTime() || 0,
         })
       );
-      notify('Created Jam Sync room.', 'accent');
+      notify(
+        bridgeMode === 'android-ntfy'
+          ? 'Created MICA Android JAM-XXXX Bridge room.'
+          : 'Created Jam Sync room.',
+        'accent'
+      );
     },
     [isPlaying, notify]
   );
@@ -877,64 +1378,6 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     notify('Left Jam Sync room.');
   }, [notify]);
 
-  // IndexedDB Library Actions
-  const favoriteIds = useMemo(() => new Set(favorites.map((t) => t.id)), [favorites]);
-
-  const toggleFavorite = useCallback(
-    async (track: Track) => {
-      const nowFav = await toggleFavoriteTrack(track);
-      const updated = await loadFavorites();
-      setFavorites(updated);
-      notify(nowFav ? `Saved "${track.title}" to Favorites.` : `Removed "${track.title}" from Favorites.`);
-    },
-    [notify]
-  );
-
-  const createPlaylist = useCallback(
-    async (name: string, description?: string) => {
-      const pl = await createNewPlaylist(name, description);
-      setPlaylists(await loadPlaylists());
-      notify(`Created playlist "${pl.name}".`, 'accent');
-      return pl;
-    },
-    [notify]
-  );
-
-  const renamePlaylist = useCallback(async (id: string, name: string) => {
-    await renameExistingPlaylist(id, name);
-    setPlaylists(await loadPlaylists());
-  }, []);
-
-  const deletePlaylist = useCallback(
-    async (id: string) => {
-      await deleteExistingPlaylist(id);
-      setPlaylists(await loadPlaylists());
-      if (selectedPlaylistId === id) setSelectedPlaylistId(null);
-      notify('Playlist deleted.');
-    },
-    [notify, selectedPlaylistId]
-  );
-
-  const addToPlaylist = useCallback(
-    async (playlistId: string, track: Track) => {
-      const pl = await addTrackToExistingPlaylist(playlistId, track);
-      setPlaylists(await loadPlaylists());
-      if (pl) notify(`Added "${track.title}" to ${pl.name}.`);
-    },
-    [notify]
-  );
-
-  const removeFromPlaylist = useCallback(async (playlistId: string, trackId: string) => {
-    await removeTrackFromExistingPlaylist(playlistId, trackId);
-    setPlaylists(await loadPlaylists());
-  }, []);
-
-  const clearHistory = useCallback(async () => {
-    await clearAllHistory();
-    setHistory([]);
-    notify('Listening history cleared.');
-  }, [notify]);
-
   const toggleDrawer = useCallback((drawer: Exclude<ActiveDrawer, 'none'>) => {
     setActiveDrawer((prev) => (prev === drawer ? 'none' : drawer));
   }, []);
@@ -951,6 +1394,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     activeDrawer,
     toggleDrawer,
     closeDrawer,
+    pendingShieldUrl,
+    clearPendingShieldUrl,
+    openInShield,
     theme,
     setTheme,
     currentTrack,
@@ -962,13 +1408,16 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     volume,
     muted,
     playbackRate,
-    bassBoostDb,
+    bassBoostPercent,
+    tenBandMode,
+    preampDb,
     eqPreset,
     eqGains,
     shuffle,
     repeat,
     sleepTimerSec,
     playTrack,
+    pauseAudio,
     togglePlay,
     playNext,
     playPrev,
@@ -976,9 +1425,11 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setVolume,
     toggleMute,
     setPlaybackRate,
-    setBassBoostDb,
+    setBassBoostPercent,
+    setTenBandMode,
     applyEqPreset,
     setEqBandGain,
+    setFiveBandGain,
     toggleShuffle,
     cycleRepeat,
     setSleepTimerMinutes,
@@ -991,13 +1442,22 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     favoriteIds,
     playlists,
     history,
+    searchHistory,
+    topArtists,
+    addSearchHistory,
+    removeSearchHistory,
+    clearSearchHistory,
     toggleFavorite,
     createPlaylist,
+    importPlaylistWithTracks,
     renamePlaylist,
     deletePlaylist,
     addToPlaylist,
     removeFromPlaylist,
     clearHistory,
+    shareTrack,
+    sharePlaylist,
+    decodeAndApplyShare,
     jamConnected,
     jamClientId,
     jamRoom,

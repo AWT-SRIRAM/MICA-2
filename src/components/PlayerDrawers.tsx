@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Clock, ListMusic, Mic2, RotateCcw, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { RotateCcw, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
-import { EQ_BANDS, EQ_PRESETS, type EqPresetId } from '../shared/types';
+import { EQ_BANDS, EQ_PRESETS, FIVE_BAND_LABELS, type EqPresetId } from '../shared/types';
+import { MicaLyricsIcon, MicaQueueIcon, MicaSleepMoonIcon } from './MicaIcons';
+import { PlayingAudioWaveBars } from './PlayingAudioWaveBars';
 import { TrackArtwork } from './TrackArtwork';
 import { formatDuration } from './TrackRow';
 
@@ -14,6 +16,7 @@ export const PlayerDrawers: React.FC = () => {
     activeDrawer,
     closeDrawer,
     currentTrack,
+    isPlaying,
     currentTime,
     seekTo,
     queue,
@@ -24,10 +27,14 @@ export const PlayerDrawers: React.FC = () => {
     lyricsLoading,
     eqPreset,
     eqGains,
+    tenBandMode,
+    setTenBandMode,
+    preampDb,
     applyEqPreset,
     setEqBandGain,
-    bassBoostDb,
-    setBassBoostDb,
+    setFiveBandGain,
+    bassBoostPercent,
+    setBassBoostPercent,
     playbackRate,
     setPlaybackRate,
     sleepTimerSec,
@@ -66,10 +73,10 @@ export const PlayerDrawers: React.FC = () => {
       <div className="h-16 px-5 border-b border-[var(--mica-border)] flex items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-2.5">
           {activeDrawer === 'eq' && <SlidersHorizontal className="w-4 h-4 text-[var(--mica-accent)]" />}
-          {activeDrawer === 'lyrics' && <Mic2 className="w-4 h-4 text-[var(--mica-accent)]" />}
-          {activeDrawer === 'queue' && <ListMusic className="w-4 h-4 text-[var(--mica-accent)]" />}
+          {activeDrawer === 'lyrics' && <MicaLyricsIcon className="w-4 h-4 text-[var(--mica-accent)]" />}
+          {activeDrawer === 'queue' && <MicaQueueIcon className="w-4 h-4 text-[var(--mica-accent)]" />}
           <h2 className="font-display text-sm font-semibold text-[var(--mica-text)]">
-            {activeDrawer === 'eq' && '10-Band Equalizer & DSP'}
+            {activeDrawer === 'eq' && `${tenBandMode ? '10-Band' : '5-Band'} Equalizer & DSP`}
             {activeDrawer === 'lyrics' && 'Synced Lyrics'}
             {activeDrawer === 'queue' && `Playback Queue (${queue.length})`}
           </h2>
@@ -88,17 +95,17 @@ export const PlayerDrawers: React.FC = () => {
       <div className="flex-1 overflow-y-auto p-5">
         {activeDrawer === 'eq' && (
           <div className="space-y-6">
-            {/* Presets */}
+            {/* 14 MICA Android Acoustic Presets */}
             <div>
               <div className="flex items-center justify-between mb-2.5">
                 <span className="text-xs font-medium text-[var(--mica-text-secondary)]">
-                  Acoustic Presets
+                  Acoustic Presets · 14 Profiles
                 </span>
                 <button
                   type="button"
                   onClick={() => {
-                    applyEqPreset('flat');
-                    setBassBoostDb(0);
+                    applyEqPreset('original');
+                    setBassBoostPercent(0);
                     setPlaybackRate(1);
                   }}
                   className="inline-flex items-center gap-1 text-xs text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
@@ -107,7 +114,7 @@ export const PlayerDrawers: React.FC = () => {
                   Reset
                 </button>
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                 {(Object.keys(EQ_PRESETS) as Array<Exclude<EqPresetId, 'custom'>>).map((key) => {
                   const active = eqPreset === key;
                   return (
@@ -128,61 +135,113 @@ export const PlayerDrawers: React.FC = () => {
               </div>
             </div>
 
-            {/* 10-Band BiquadFilter Sliders */}
+            {/* 5-Band / 10-Band Mode + Auto Anti-Clipping Preamp */}
             <div>
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-medium text-[var(--mica-text-secondary)]">
-                  10-Band Frequency Curve
-                </span>
-                <span className="font-tabular text-xs text-[var(--mica-text-muted)]">
-                  -12 dB to +12 dB
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[var(--mica-surface)] border border-[var(--mica-border)]">
+                  <button
+                    type="button"
+                    onClick={() => setTenBandMode(false)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      !tenBandMode
+                        ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)]'
+                        : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                    }`}
+                  >
+                    5-Band
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTenBandMode(true)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      tenBandMode
+                        ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)]'
+                        : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                    }`}
+                  >
+                    10-Band
+                  </button>
+                </div>
+                <span className="font-tabular text-[11px] text-[var(--mica-text-muted)]">
+                  Preamp {preampDb.toFixed(1)} dB
                 </span>
               </div>
-              <div className="space-y-2.5">
-                {EQ_BANDS.map((freq, index) => {
-                  const val = eqGains[index] ?? 0;
-                  return (
-                    <div key={freq} className="flex items-center gap-3">
-                      <span className="font-tabular text-xs text-[var(--mica-text-secondary)] w-11 text-right shrink-0">
-                        {formatFreq(freq)} Hz
-                      </span>
-                      <input
-                        type="range"
-                        aria-label={`${freq} Hz band`}
-                        min={-12}
-                        max={12}
-                        step={0.5}
-                        value={val}
-                        onChange={(e) => setEqBandGain(index, Number(e.target.value))}
-                        className="mica-range flex-1"
-                      />
-                      <span className="font-tabular text-xs text-[var(--mica-text)] w-14 text-right shrink-0">
-                        {val > 0 ? `+${val.toFixed(1)}` : val.toFixed(1)} dB
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
+
+              {tenBandMode ? (
+                <div className="space-y-2.5">
+                  {EQ_BANDS.map((freq, index) => {
+                    const val = eqGains[index] ?? 0;
+                    return (
+                      <div key={freq} className="flex items-center gap-3">
+                        <span className="font-tabular text-xs text-[var(--mica-text-secondary)] w-11 text-right shrink-0">
+                          {formatFreq(freq)} Hz
+                        </span>
+                        <input
+                          type="range"
+                          aria-label={`${freq} Hz band`}
+                          min={-12}
+                          max={12}
+                          step={0.5}
+                          value={val}
+                          onChange={(e) => setEqBandGain(index, Number(e.target.value))}
+                          className="mica-range flex-1"
+                        />
+                        <span className="font-tabular text-xs text-[var(--mica-text)] w-14 text-right shrink-0">
+                          {val > 0 ? `+${val.toFixed(1)}` : val.toFixed(1)} dB
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {FIVE_BAND_LABELS.map((label, fiveIdx) => {
+                    const avgVal = Number(
+                      (((eqGains[fiveIdx * 2] ?? 0) + (eqGains[fiveIdx * 2 + 1] ?? 0)) / 2).toFixed(1)
+                    );
+                    return (
+                      <div key={label} className="flex items-center gap-3">
+                        <span className="font-tabular text-xs text-[var(--mica-text-secondary)] w-12 text-right shrink-0">
+                          {label}
+                        </span>
+                        <input
+                          type="range"
+                          aria-label={`${label} band`}
+                          min={-12}
+                          max={12}
+                          step={0.5}
+                          value={avgVal}
+                          onChange={(e) => setFiveBandGain(fiveIdx, Number(e.target.value))}
+                          className="mica-range flex-1"
+                        />
+                        <span className="font-tabular text-xs text-[var(--mica-text)] w-14 text-right shrink-0">
+                          {avgVal > 0 ? `+${avgVal.toFixed(1)}` : avgVal.toFixed(1)} dB
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            {/* Bass Boost */}
+            {/* Proportional Bass Boost (0–100%, auto-headroom) */}
             <div className="pt-4 border-t border-[var(--mica-border)]">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-medium text-[var(--mica-text-secondary)]">
-                  Bass Boost (75 Hz Low-Shelf)
+                  Bass Boost (Auto Anti-Clip)
                 </span>
                 <span className="font-tabular text-xs text-[var(--mica-accent)]">
-                  +{bassBoostDb.toFixed(1)} dB
+                  {bassBoostPercent}%
                 </span>
               </div>
               <input
                 type="range"
-                aria-label="Bass Boost"
+                aria-label="Bass Boost percentage"
                 min={0}
-                max={12}
-                step={0.5}
-                value={bassBoostDb}
-                onChange={(e) => setBassBoostDb(Number(e.target.value))}
+                max={100}
+                step={5}
+                value={bassBoostPercent}
+                onChange={(e) => setBassBoostPercent(Number(e.target.value))}
                 className="mica-range w-full"
               />
             </div>
@@ -219,7 +278,7 @@ export const PlayerDrawers: React.FC = () => {
             <div className="pt-4 border-t border-[var(--mica-border)]">
               <div className="flex items-center justify-between mb-2.5">
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--mica-text-secondary)]">
-                  <Clock className="w-3.5 h-3.5" />
+                  <MicaSleepMoonIcon className="w-3.5 h-3.5" />
                   Sleep Timer
                 </span>
                 <span className="font-tabular text-xs text-[var(--mica-accent)]">
@@ -346,8 +405,8 @@ export const PlayerDrawers: React.FC = () => {
                       key={track.id}
                       className={`flex items-center gap-3 px-2.5 py-2 rounded-xl transition-colors ${
                         active
-                          ? 'bg-[var(--mica-accent-soft)]'
-                          : 'hover:bg-[var(--mica-surface-hover)]'
+                          ? 'mica-selected-glass'
+                          : 'hover:bg-[var(--mica-surface-hover)] border border-transparent'
                       }`}
                     >
                       <button
@@ -378,7 +437,11 @@ export const PlayerDrawers: React.FC = () => {
                           {track.artist} · {formatDuration(track.durationSec)}
                         </div>
                       </button>
-                      {!active && (
+                      {active ? (
+                        <div className="px-2 shrink-0">
+                          <PlayingAudioWaveBars isPlaying={isPlaying} height={14} />
+                        </div>
+                      ) : (
                         <button
                           type="button"
                           onClick={() => removeFromQueue(track.id)}

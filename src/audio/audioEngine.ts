@@ -1,5 +1,5 @@
 import Hls from 'hls.js';
-import { EQ_BANDS, type Track } from '../shared/types';
+import { computeEffectiveEq, EQ_BANDS, type Track } from '../shared/types';
 
 export interface AudioEngineCallbacks {
   onTimeUpdate: (currentTime: number, duration: number) => void;
@@ -17,12 +17,12 @@ export class MicaAudioEngine {
   private hls: Hls | null = null;
   private ctx: AudioContext | null = null;
   private sourceNode: MediaElementAudioSourceNode | null = null;
-  private bassFilter: BiquadFilterNode | null = null;
+  private preampGain: GainNode | null = null;
   private eqFilters: BiquadFilterNode[] = [];
   private masterGain: GainNode | null = null;
   private callbacks: AudioEngineCallbacks;
-  private currentEqGains: number[] = EQ_BANDS.map(() => 0);
-  private currentBassBoostDb = 0;
+  private currentBaseEqGains: number[] = EQ_BANDS.map(() => 0);
+  private currentBassBoostPercent = 0;
   private currentVolume = 0.85;
   private isMuted = false;
 
@@ -130,11 +130,14 @@ export class MicaAudioEngine {
       this.ctx = new AudioCtx();
       this.sourceNode = this.ctx.createMediaElementSource(this.audio);
 
-      // Dedicated Bass Boost LowShelf filter at 75Hz
-      this.bassFilter = this.ctx.createBiquadFilter();
-      this.bassFilter.type = 'lowshelf';
-      this.bassFilter.frequency.value = 75;
-      this.bassFilter.gain.value = this.currentBassBoostDb;
+      const { effectiveGains, preampDb } = computeEffectiveEq(
+        this.currentBaseEqGains,
+        this.currentBassBoostPercent
+      );
+
+      // Automatic anti-clipping preamp attenuation (matches MICA Android AudioEffects.kt)
+      this.preampGain = this.ctx.createGain();
+      this.preampGain.gain.value = Math.pow(10, preampDb / 20);
 
       // 10-Band Graphic Equalizer (32Hz -> 16kHz)
       this.eqFilters = EQ_BANDS.map((freq, index) => {
@@ -143,17 +146,17 @@ export class MicaAudioEngine {
           index === 0 ? 'lowshelf' : index === EQ_BANDS.length - 1 ? 'highshelf' : 'peaking';
         filter.frequency.value = freq;
         filter.Q.value = 1.4;
-        filter.gain.value = this.currentEqGains[index] ?? 0;
+        filter.gain.value = effectiveGains[index] ?? 0;
         return filter;
       });
 
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.isMuted ? 0 : this.currentVolume;
 
-      // Wire signal chain: source -> bassBoost -> 10 EQ bands -> masterGain -> destination
+      // Wire signal chain: source -> preampGain -> 10 EQ bands -> masterGain -> destination
       let prevNode: AudioNode = this.sourceNode;
-      prevNode.connect(this.bassFilter);
-      prevNode = this.bassFilter;
+      prevNode.connect(this.preampGain);
+      prevNode = this.preampGain;
       for (const band of this.eqFilters) {
         prevNode.connect(band);
         prevNode = band;
@@ -293,21 +296,24 @@ export class MicaAudioEngine {
     this.updatePositionState();
   }
 
-  public setEqGains(gains: number[]): void {
-    this.currentEqGains = gains.slice(0, EQ_BANDS.length);
+  public applyEqSettings(baseGains: number[], bassBoostPercent: number): void {
+    this.currentBaseEqGains = baseGains.slice(0, EQ_BANDS.length);
+    this.currentBassBoostPercent = Math.max(0, Math.min(100, bassBoostPercent));
     if (!this.ctx || this.eqFilters.length === 0) return;
-    this.eqFilters.forEach((filter, idx) => {
-      const target = Math.max(-12, Math.min(12, this.currentEqGains[idx] ?? 0));
-      filter.gain.setTargetAtTime(target, this.ctx!.currentTime, 0.02);
-    });
-  }
 
-  public setBassBoost(db: number): void {
-    const clamped = Math.max(0, Math.min(12, db));
-    this.currentBassBoostDb = clamped;
-    if (this.bassFilter && this.ctx) {
-      this.bassFilter.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.02);
+    const { effectiveGains, preampDb } = computeEffectiveEq(
+      this.currentBaseEqGains,
+      this.currentBassBoostPercent
+    );
+
+    if (this.preampGain) {
+      const linearPreamp = Math.pow(10, preampDb / 20);
+      this.preampGain.gain.setTargetAtTime(linearPreamp, this.ctx.currentTime, 0.02);
     }
+
+    this.eqFilters.forEach((filter, idx) => {
+      filter.gain.setTargetAtTime(effectiveGains[idx] ?? 0, this.ctx!.currentTime, 0.02);
+    });
   }
 
   public destroy(): void {

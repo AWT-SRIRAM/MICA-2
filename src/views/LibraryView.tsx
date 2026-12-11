@@ -1,7 +1,16 @@
 import React, { useState } from 'react';
-import { Cloud, HardDrive, Heart, History, ListMusic, Play, Plus, Trash2 } from 'lucide-react';
+import {
+  Download,
+  Heart,
+  History,
+  ListMusic,
+  Loader2,
+  Play,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { useMica } from '../context/MicaContext';
-import { getCloudSyncAdapter } from '../storage/cloudSyncAdapter';
+import { MicaShareIcon } from '../components/MicaIcons';
 import { TrackRow } from '../components/TrackRow';
 
 type LibraryTab = 'favorites' | 'playlists' | 'history';
@@ -20,14 +29,18 @@ export const LibraryView: React.FC = () => {
     clearHistory,
     playTrack,
     setActiveView,
+    sharePlaylist,
+    decodeAndApplyShare,
   } = useMica();
 
   const [tab, setTab] = useState<LibraryTab>(selectedPlaylistId ? 'playlists' : 'favorites');
   const [newName, setNewName] = useState('');
+  const [importOpen, setImportOpen] = useState(false);
+  const [importCode, setImportCode] = useState('');
+  const [importing, setImporting] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
 
-  const syncAdapter = getCloudSyncAdapter();
   const activePlaylist = playlists.find((p) => p.id === selectedPlaylistId) || null;
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -39,14 +52,31 @@ export const LibraryView: React.FC = () => {
     setTab('playlists');
   };
 
+  const handleImportCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!importCode.trim() || importing) return;
+    setImporting(true);
+    try {
+      const result = await decodeAndApplyShare(importCode);
+      if (result) {
+        setImportCode('');
+        setImportOpen(false);
+        if (result.kind === 'playlist') {
+          setTab('playlists');
+        }
+      }
+    } finally {
+      setImporting(false);
+    }
+  };
+
   return (
     <div className="space-y-6 pb-10">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">Your Library</h1>
-          <p className="text-xs text-[var(--mica-text-secondary)]">
-            Offline-first IndexedDB storage · {favorites.length} favorites · {playlists.length}{' '}
-            playlists · {history.length} recent plays
+          <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">Library</h1>
+          <p className="text-xs text-[var(--mica-text-secondary)] font-tabular">
+            {favorites.length} favorites · {playlists.length} playlists · {history.length} recent
           </p>
         </div>
 
@@ -106,9 +136,6 @@ export const LibraryView: React.FC = () => {
           ) : (
             <div className="py-16 text-center space-y-3">
               <p className="text-sm font-medium text-[var(--mica-text)]">No favorite tracks yet</p>
-              <p className="text-xs text-[var(--mica-text-muted)]">
-                Tap the heart icon on any track to keep it in your offline library.
-              </p>
               <button
                 type="button"
                 onClick={() => setActiveView('search')}
@@ -127,8 +154,18 @@ export const LibraryView: React.FC = () => {
           {/* Playlist list + creator */}
           <div className="lg:col-span-4 space-y-4">
             <form onSubmit={handleCreate} className="rounded-2xl mica-surface p-4 space-y-3">
-              <div className="text-xs font-medium text-[var(--mica-text-secondary)]">
-                Create Custom Playlist
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-[var(--mica-text-secondary)]">
+                  Create Custom Playlist
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setImportOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--mica-accent)] hover:underline cursor-pointer"
+                >
+                  <Download className="w-3 h-3" />
+                  {importOpen ? 'Close Import' : 'Import Code'}
+                </button>
               </div>
               <div className="flex gap-2">
                 <input
@@ -147,6 +184,32 @@ export const LibraryView: React.FC = () => {
                 </button>
               </div>
             </form>
+
+            {importOpen ? (
+              <form
+                onSubmit={handleImportCode}
+                className="rounded-2xl mica-surface p-4 space-y-2.5"
+              >
+                <div className="text-xs font-medium text-[var(--mica-text-secondary)]">
+                  Import MICA Android / Web Share Code
+                </div>
+                <textarea
+                  rows={3}
+                  value={importCode}
+                  onChange={(e) => setImportCode(e.target.value)}
+                  placeholder="Paste MICA:PLAYLIST:..., MICA:SONG:..., or MICA deep link"
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] font-mono text-[11px] text-[var(--mica-text)] focus:outline-none focus:border-[var(--mica-accent)] resize-none"
+                />
+                <button
+                  type="submit"
+                  disabled={importing || !importCode.trim()}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {importing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                  {importing ? 'Decoding & Matching…' : 'Decode & Import'}
+                </button>
+              </form>
+            ) : null}
 
             <div className="rounded-2xl mica-surface p-2 space-y-1">
               {playlists.length === 0 ? (
@@ -223,14 +286,25 @@ export const LibraryView: React.FC = () => {
 
                   <div className="flex items-center gap-2">
                     {activePlaylist.tracks.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => playTrack(activePlaylist.tracks[0], activePlaylist.tracks)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold cursor-pointer"
-                      >
-                        <Play className="w-3.5 h-3.5 fill-current" />
-                        Play All
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => playTrack(activePlaylist.tracks[0], activePlaylist.tracks)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold whitespace-nowrap cursor-pointer"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          Play All
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void sharePlaylist(activePlaylist)}
+                          title="Copy MICA Android raw-deflate playlist share code"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--mica-border-strong)] text-xs text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] whitespace-nowrap cursor-pointer"
+                        >
+                          <MicaShareIcon className="w-3.5 h-3.5" />
+                          Share
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
@@ -238,7 +312,7 @@ export const LibraryView: React.FC = () => {
                         setRenamingId(activePlaylist.id);
                         setRenameDraft(activePlaylist.name);
                       }}
-                      className="px-3 py-2 rounded-xl border border-[var(--mica-border-strong)] text-xs text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] cursor-pointer"
+                      className="px-3 py-2 rounded-xl border border-[var(--mica-border-strong)] text-xs text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] whitespace-nowrap cursor-pointer"
                     >
                       Rename
                     </button>
@@ -321,27 +395,6 @@ export const LibraryView: React.FC = () => {
           )}
         </div>
       )}
-
-      {/* Offline-First & Optional Firebase Sync Architecture Card */}
-      <div className="rounded-2xl mica-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <HardDrive className="w-5 h-5 text-[var(--mica-accent)] mt-0.5 shrink-0" />
-          <div className="space-y-1">
-            <div className="text-sm font-medium text-[var(--mica-text)]">
-              Offline-First IndexedDB Storage
-            </div>
-            <p className="text-xs text-[var(--mica-text-secondary)]">
-              Favorites, playlists, history, EQ curves, and resume timestamps persist locally in
-              IndexedDB. Optional Firebase Auth + Firestore cloud sync hooks are ready via{' '}
-              <span className="font-mono">{syncAdapter.providerName}</span>.
-            </p>
-          </div>
-        </div>
-        <div className="inline-flex items-center gap-2 text-xs text-[var(--mica-text-muted)] shrink-0">
-          <Cloud className="w-4 h-4" />
-          <span>{syncAdapter.isConfigured ? 'Cloud Sync Active' : 'Local Mode'}</span>
-        </div>
-      </div>
     </div>
   );
 };

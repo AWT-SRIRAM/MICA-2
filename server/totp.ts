@@ -17,8 +17,17 @@ const SESSION_SIGNING_KEY =
 const AI_SESSION_COOKIE = 'mica_ai_session';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
 
-// Simple per-IP rate limiter for TOTP unlock attempts
+// Per-IP rate limiter for TOTP unlock attempts
 const unlockAttempts = new Map<string, { count: number; resetAt: number }>();
+
+type TotpAlgorithm = 'sha1' | 'sha256' | 'sha512';
+
+interface ParsedOtpConfig {
+  secretBase32: string;
+  algorithm?: TotpAlgorithm;
+  digits?: 6 | 8;
+  periodSeconds: number;
+}
 
 export function checkUnlockRateLimit(ip: string): { allowed: boolean; retryAfterSec?: number } {
   const now = Date.now();
@@ -38,27 +47,69 @@ export function resetUnlockRateLimit(ip: string): void {
   unlockAttempts.delete(ip);
 }
 
-export function getEnvTotpSecret(): string | null {
+/**
+ * Mirrors MICA Android AiAccessGate.kt: accepts either raw Base32 secrets OR full
+ * `otpauth://totp/...` URIs (supporting SHA1, SHA256, SHA512, 6/8 digits, custom period).
+ */
+function parseOtpSecretInput(rawInput: string): ParsedOtpConfig | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.toLowerCase().startsWith('otpauth://')) {
+    try {
+      const parsed = new URL(trimmed);
+      const secretRaw = parsed.searchParams.get('secret') || '';
+      const cleaned = secretRaw.toUpperCase().replace(/[^A-Z2-7]/g, '');
+      if (cleaned.length < 16) return null;
+      const algParam = parsed.searchParams.get('algorithm')?.toLowerCase();
+      const algorithm: TotpAlgorithm | undefined =
+        algParam === 'sha256' ? 'sha256' : algParam === 'sha512' ? 'sha512' : algParam === 'sha1' ? 'sha1' : undefined;
+      const digitsParam = Number(parsed.searchParams.get('digits'));
+      const digits: 6 | 8 | undefined = digitsParam === 8 ? 8 : digitsParam === 6 ? 6 : undefined;
+      const periodParam = Number(parsed.searchParams.get('period'));
+      const periodSeconds = Number.isFinite(periodParam) && periodParam >= 10 && periodParam <= 120 ? periodParam : 30;
+      return { secretBase32: cleaned, algorithm, digits, periodSeconds };
+    } catch {
+      return null;
+    }
+  }
+
+  const cleaned = trimmed.toUpperCase().replace(/[^A-Z2-7]/g, '');
+  if (cleaned.length < 16) return null;
+  return { secretBase32: cleaned, periodSeconds: 30 };
+}
+
+export function getEnvTotpConfig(): ParsedOtpConfig | null {
   const raw = process.env.MICA_AI_TOTP_SECRET?.trim();
   if (!raw) return null;
-  const cleaned = raw.toUpperCase().replace(/[^A-Z2-7]/g, '');
-  return cleaned.length >= 16 ? cleaned : null;
+  return parseOtpSecretInput(raw);
+}
+
+export function getActiveTotpConfig(): { config: ParsedOtpConfig | null; configuredViaEnv: boolean } {
+  const envCfg = getEnvTotpConfig();
+  if (envCfg) {
+    return { config: envCfg, configuredViaEnv: true };
+  }
+  if (runtimeClaimedSecret) {
+    return {
+      config: { secretBase32: runtimeClaimedSecret, periodSeconds: 30 },
+      configuredViaEnv: false,
+    };
+  }
+  return { config: null, configuredViaEnv: false };
 }
 
 export function getActiveTotpSecret(): { secret: string | null; configuredViaEnv: boolean } {
-  const envSecret = getEnvTotpSecret();
-  if (envSecret) {
-    return { secret: envSecret, configuredViaEnv: true };
-  }
-  if (runtimeClaimedSecret) {
-    return { secret: runtimeClaimedSecret, configuredViaEnv: false };
-  }
-  return { secret: null, configuredViaEnv: false };
+  const active = getActiveTotpConfig();
+  return {
+    secret: active.config?.secretBase32 ?? null,
+    configuredViaEnv: active.configuredViaEnv,
+  };
 }
 
 export function isSetupNeeded(): boolean {
-  const { secret } = getActiveTotpSecret();
-  return !secret;
+  const { config } = getActiveTotpConfig();
+  return !config;
 }
 
 export function generateBase32Secret(byteLength = 20): string {
@@ -99,14 +150,19 @@ export function decodeBase32(input: string): Buffer {
   return Buffer.from(bytes);
 }
 
-function generateHotp(secretBuffer: Buffer, counter: number, digits: 6 | 8): string {
+function generateHotp(
+  secretBuffer: Buffer,
+  counter: number,
+  digits: 6 | 8,
+  algorithm: TotpAlgorithm
+): string {
   const counterBuf = Buffer.alloc(8);
   const high = Math.floor(counter / 0x100000000);
   const low = counter >>> 0;
   counterBuf.writeUInt32BE(high, 0);
   counterBuf.writeUInt32BE(low, 4);
 
-  const hmac = crypto.createHmac('sha1', secretBuffer).update(counterBuf).digest();
+  const hmac = crypto.createHmac(algorithm, secretBuffer).update(counterBuf).digest();
   const offset = hmac[hmac.length - 1] & 0x0f;
   const binary =
     ((hmac[offset] & 0x7f) << 24) |
@@ -119,34 +175,42 @@ function generateHotp(secretBuffer: Buffer, counter: number, digits: 6 | 8): str
 }
 
 /**
- * RFC 6238 TOTP verification supporting both 6-digit and 8-digit Authenticator codes
- * with +-2 step skew tolerance (30-second steps).
+ * RFC 6238 TOTP verification mirrored from MICA Android AiAccessGate.kt:
+ * supports HMAC-SHA1/SHA256/SHA512, 6- or 8-digit codes, and +-2 step skew tolerance.
  */
 export function verifyTotpCode(
   codeRaw: string,
-  secretBase32: string,
-  windowSteps = 2,
-  stepSec = 30
+  config: ParsedOtpConfig,
+  windowSteps = 2
 ): boolean {
   const cleaned = codeRaw.replace(/\s+/g, '');
   if (!/^\d{6}$/.test(cleaned) && !/^\d{8}$/.test(cleaned)) {
     return false;
   }
   const digits: 6 | 8 = cleaned.length === 8 ? 8 : 6;
-  const secretBuffer = decodeBase32(secretBase32);
+  if (config.digits && config.digits !== digits) {
+    return false;
+  }
+
+  const secretBuffer = decodeBase32(config.secretBase32);
   if (secretBuffer.length < 10) return false;
 
-  const currentStep = Math.floor(Date.now() / 1000 / stepSec);
+  const algorithms: TotpAlgorithm[] = config.algorithm
+    ? [config.algorithm]
+    : ['sha1', 'sha256', 'sha512'];
+  const currentStep = Math.floor(Date.now() / 1000 / config.periodSeconds);
   const providedBuf = Buffer.from(cleaned, 'utf8');
 
-  for (let offset = -windowSteps; offset <= windowSteps; offset++) {
-    const candidate = generateHotp(secretBuffer, currentStep + offset, digits);
-    const candidateBuf = Buffer.from(candidate, 'utf8');
-    if (
-      candidateBuf.length === providedBuf.length &&
-      crypto.timingSafeEqual(candidateBuf, providedBuf)
-    ) {
-      return true;
+  for (const alg of algorithms) {
+    for (let offset = -windowSteps; offset <= windowSteps; offset++) {
+      const candidate = generateHotp(secretBuffer, currentStep + offset, digits, alg);
+      const candidateBuf = Buffer.from(candidate, 'utf8');
+      if (
+        candidateBuf.length === providedBuf.length &&
+        crypto.timingSafeEqual(candidateBuf, providedBuf)
+      ) {
+        return true;
+      }
     }
   }
   return false;
@@ -181,17 +245,16 @@ export async function getOrCreateSetupEnrollment(): Promise<{
 }
 
 export function verifyAndUnlockTotp(code: string): { valid: boolean; reason?: string } {
-  const active = getActiveTotpSecret();
-  if (active.secret) {
-    const ok = verifyTotpCode(code, active.secret, 2, 30);
-    return ok ? { valid: true } : { valid: false, reason: 'Invalid Authenticator code.' };
+  const active = getActiveTotpConfig();
+  if (active.config) {
+    const ok = verifyTotpCode(code, active.config, 2);
+    return ok ? { valid: true } : { valid: false, reason: 'Invalid or expired Authenticator code.' };
   }
 
-  // First-run enrollment completion when env secret is unset
   if (!runtimePendingSecret) {
     return { valid: false, reason: 'Start Authenticator setup first to generate your QR code.' };
   }
-  const ok = verifyTotpCode(code, runtimePendingSecret, 2, 30);
+  const ok = verifyTotpCode(code, { secretBase32: runtimePendingSecret, periodSeconds: 30 }, 2);
   if (!ok) {
     return { valid: false, reason: 'Code did not match your Authenticator enrollment.' };
   }

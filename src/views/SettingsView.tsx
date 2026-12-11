@@ -7,7 +7,6 @@ import { PWAInstallButton } from '../components/PWAInstallButton';
 const MICA_THEMES: Array<{
   id: MicaThemeId;
   name: string;
-  description: string;
   canvas: string;
   surface: string;
   accent: string;
@@ -15,7 +14,6 @@ const MICA_THEMES: Array<{
   {
     id: 'dark-liquid-glass',
     name: 'Dark Liquid Glass',
-    description: 'Deep #03060C canvas with frosted slate glass & #38BDF8 accent',
     canvas: '#03060C',
     surface: '#111B2E',
     accent: '#38BDF8',
@@ -23,7 +21,6 @@ const MICA_THEMES: Array<{
   {
     id: 'dark',
     name: 'Dark',
-    description: 'Matte #070A0F obsidian canvas with crisp #00A8FF accent',
     canvas: '#070A0F',
     surface: '#121822',
     accent: '#00A8FF',
@@ -31,7 +28,6 @@ const MICA_THEMES: Array<{
   {
     id: 'white-liquid-glass',
     name: 'White Liquid Glass',
-    description: 'Luminous #F4F8FF canvas with frosted porcelain & #0284C7 accent',
     canvas: '#F4F8FF',
     surface: '#FFFFFF',
     accent: '#0284C7',
@@ -39,7 +35,6 @@ const MICA_THEMES: Array<{
   {
     id: 'light',
     name: 'Light',
-    description: 'Clean #F3F6FA architectural light surface with #0284C7 accent',
     canvas: '#F3F6FA',
     surface: '#FFFFFF',
     accent: '#0284C7',
@@ -94,35 +89,20 @@ export const SettingsView: React.FC = () => {
 
   return (
     <div className="space-y-8 pb-10 max-w-4xl">
-      <div className="space-y-1">
-        <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">Settings</h1>
-        <p className="text-xs text-[var(--mica-text-secondary)]">
-          Customize MICA appearance, install the PWA, and manage Authenticator-gated Cloud AI Access
-        </p>
-      </div>
+      <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">Settings</h1>
 
-      {/* 1. AI Access (Server-Side RFC 6238 TOTP Gate) */}
+      {/* 1. AI Access */}
       <section className="rounded-2xl mica-surface p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              {aiStatus.unlocked ? (
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              ) : (
-                <Lock className="w-4 h-4 text-[var(--mica-accent)]" />
-              )}
-              <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
-                AI Access (Authenticator TOTP Gate)
-              </h2>
-            </div>
-            <p className="text-xs text-[var(--mica-text-secondary)]">
-              Status: {aiStatus.unlocked ? 'Unlocked' : 'Locked'} ·{' '}
-              {aiStatus.configuredViaEnv
-                ? 'Enforced by server MICA_AI_TOTP_SECRET'
-                : aiStatus.needsSetup
-                  ? 'First-run preview enrollment available'
-                  : 'Verified via preview Authenticator enrollment'}
-            </p>
+          <div className="flex items-center gap-2">
+            {aiStatus.unlocked ? (
+              <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            ) : (
+              <Lock className="w-4 h-4 text-[var(--mica-accent)]" />
+            )}
+            <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
+              AI Access
+            </h2>
           </div>
 
           {aiStatus.unlocked ? (
@@ -143,16 +123,8 @@ export const SettingsView: React.FC = () => {
             {aiStatus.needsSetup ? (
               <div className="rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] p-4 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="text-sm font-medium text-[var(--mica-text)]">
-                      One-Time Authenticator Enrollment
-                    </div>
-                    <p className="text-xs text-[var(--mica-text-secondary)]">
-                      No production <span className="font-mono">MICA_AI_TOTP_SECRET</span> is set
-                      yet. Scan a one-time QR code in Google Authenticator, Authy, or 1Password to
-                      test AI Discovery now. Setting <span className="font-mono">MICA_AI_TOTP_SECRET</span>{' '}
-                      on deploy automatically takes over.
-                    </p>
+                  <div className="text-sm font-medium text-[var(--mica-text)]">
+                    Authenticator Setup
                   </div>
                   {!setupData ? (
                     <button
@@ -171,15 +143,12 @@ export const SettingsView: React.FC = () => {
                   <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 pt-2 border-t border-[var(--mica-border)]">
                     <img
                       src={setupData.qrDataUrl}
-                      alt="Authenticator TOTP QR code"
+                      alt="Authenticator QR code"
                       className="w-40 h-40 rounded-xl bg-white p-2 shrink-0"
                     />
                     <div className="space-y-2.5 min-w-0">
                       <div className="text-xs font-medium text-[var(--mica-text)]">
-                        Scan with any RFC 6238 Authenticator app
-                      </div>
-                      <div className="text-xs text-[var(--mica-text-secondary)]">
-                        Manual Base32 setup key:
+                        Scan with your Authenticator app
                       </div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <code className="font-tabular text-xs px-3 py-1.5 rounded-lg bg-[var(--mica-surface)] border border-[var(--mica-border)] text-[var(--mica-accent)] break-all">
@@ -196,10 +165,6 @@ export const SettingsView: React.FC = () => {
                           Copy key
                         </button>
                       </div>
-                      <p className="text-xs text-[var(--mica-text-muted)]">
-                        Enter the generated 6- or 8-digit code below to complete enrollment and
-                        unlock AI Discovery.
-                      </p>
                     </div>
                   </div>
                 ) : null}
@@ -239,22 +204,17 @@ export const SettingsView: React.FC = () => {
               </label>
 
               {error ? <p className="text-xs text-rose-400">{error}</p> : null}
-              <p className="text-xs text-[var(--mica-text-muted)]">
-                Verified strictly on the server using RFC 6238 TOTP with ±2 time-step skew
-                tolerance and HttpOnly session cookies.
-              </p>
             </form>
           </div>
         ) : (
-          <div className="text-sm text-[var(--mica-text-secondary)]">
-            AI Discovery is unlocked via a server-signed HttpOnly session cookie
+          <div className="text-xs text-[var(--mica-text-secondary)]">
+            Unlocked
             {aiStatus.expiresAt
               ? ` until ${new Date(aiStatus.expiresAt).toLocaleTimeString([], {
                   hour: '2-digit',
                   minute: '2-digit',
                 })}`
               : ''}
-            . You can lock it again at any time.
           </div>
         )}
       </section>
@@ -302,34 +262,20 @@ export const SettingsView: React.FC = () => {
                 <div className="font-display text-sm font-semibold text-[var(--mica-text)]">
                   {item.name}
                 </div>
-                <div className="text-xs text-[var(--mica-text-secondary)] mt-0.5 leading-relaxed">
-                  {item.description}
-                </div>
               </button>
             );
           })}
         </div>
       </section>
 
-      {/* 3. Installable PWA & Platform Profile */}
-      <section className="rounded-2xl mica-surface p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <Monitor className="w-4 h-4 text-[var(--mica-accent)]" />
-          <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
-            App Installation & Platform
-          </h2>
-        </div>
-
+      {/* 3. App Installation */}
+      <section className="rounded-2xl mica-surface p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="text-sm font-medium text-[var(--mica-text)]">
-              MICA Web App (Streaming-Only PWA)
-            </div>
-            <p className="text-xs text-[var(--mica-text-secondary)]">
-              Install MICA to your home screen or desktop dock for standalone fullscreen playback
-              and offline library access. Native local video cinema runs exclusively on the Windows
-              10/11 Tauri v2 desktop build.
-            </p>
+          <div className="flex items-center gap-2">
+            <Monitor className="w-4 h-4 text-[var(--mica-accent)]" />
+            <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
+              Install App
+            </h2>
           </div>
           <PWAInstallButton />
         </div>

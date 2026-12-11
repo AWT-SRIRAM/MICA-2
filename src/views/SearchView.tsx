@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, Search, X } from 'lucide-react';
-import type { MusicProvider, Track } from '../shared/types';
+import { Clock, ListPlus, Loader2, Play, Search, Shield, Sparkles, X } from 'lucide-react';
+import { useMica } from '../context/MicaContext';
+import type { MusicProvider, SpotifyImportResult, Track } from '../shared/types';
+import { TrackArtwork } from '../components/TrackArtwork';
 import { TrackRow } from '../components/TrackRow';
 
 const QUICK_PROMPTS = [
@@ -18,11 +20,26 @@ interface SearchViewProps {
 }
 
 export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
+  const {
+    playTrack,
+    importPlaylistWithTracks,
+    setSelectedPlaylistId,
+    setActiveView,
+    searchHistory,
+    addSearchHistory,
+    removeSearchHistory,
+    clearSearchHistory,
+    decodeAndApplyShare,
+    openInShield,
+  } = useMica();
   const [query, setQuery] = useState(initialQuery);
   const [provider, setProvider] = useState<'all' | MusicProvider>('all');
+  const [decodingShare, setDecodingShare] = useState(false);
   const [loading, setLoading] = useState(false);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [resolvedSpotify, setResolvedSpotify] = useState(false);
+  const [spotifyImport, setSpotifyImport] = useState<SpotifyImportResult | null>(null);
+  const [savingSpotify, setSavingSpotify] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
 
@@ -32,10 +49,23 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
     }
   }, [initialQuery]);
 
+  const trimmedQuery = query.trim();
+  const isMicaShareCode =
+    /(?:MICA:(?:SONG|PLAYLIST):|mica:\/\/(?:song|playlist)\/|awt-sriram\.github\.io\/MICA\/[sp]\/#)/i.test(
+      trimmedQuery
+    );
+  const isDirectVideoOrStreamUrl =
+    !isMicaShareCode &&
+    /(?:youtube\.com\/watch|youtu\.be\/|youtube\.com\/shorts\/|music\.apple\.com|music\.amazon\.|\.m3u8|\.mp4|\.webm)/i.test(
+      trimmedQuery
+    );
+
   useEffect(() => {
     const trimmed = query.trim();
-    if (!trimmed) {
+    if (!trimmed || isMicaShareCode) {
       setTracks([]);
+      setSpotifyImport(null);
+      setResolvedSpotify(false);
       setHasSearched(false);
       setError(null);
       return;
@@ -57,15 +87,22 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
         const data = (await res.json()) as {
           tracks?: Track[];
           resolvedFromSpotify?: boolean;
+          spotifyImport?: SpotifyImportResult;
           error?: string;
         };
         if (!res.ok) {
           setError(data.error || 'Search request failed.');
           setTracks([]);
+          setSpotifyImport(null);
         } else {
-          setTracks(Array.isArray(data.tracks) ? data.tracks : []);
+          const found = Array.isArray(data.tracks) ? data.tracks : [];
+          setTracks(found);
           setResolvedSpotify(Boolean(data.resolvedFromSpotify));
+          setSpotifyImport(data.spotifyImport ?? null);
           setHasSearched(true);
+          if (found.length > 0 && !data.resolvedFromSpotify) {
+            addSearchHistory(trimmed);
+          }
         }
       } catch (err) {
         if ((err as { name?: string }).name !== 'AbortError') {
@@ -80,19 +117,11 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, provider]);
+  }, [query, provider, isMicaShareCode, addSearchHistory]);
 
   return (
     <div className="space-y-6 pb-10">
-      <div className="space-y-1">
-        <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">
-          Unified Search Hub
-        </h1>
-        <p className="text-xs text-[var(--mica-text-secondary)]">
-          Search across JioSaavn, YouTube Music, and iTunes — or paste a Spotify track link for
-          instant lookup
-        </p>
-      </div>
+      <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">Search</h1>
 
       {/* Search Bar & Provider Filter */}
       <div className="flex flex-col md:flex-row gap-3">
@@ -102,7 +131,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search songs, artists, albums, or paste a Spotify URL…"
+            placeholder="Search songs, artists, albums, or paste a Spotify track / playlist URL…"
             aria-label="Search music"
             className="w-full pl-11 pr-10 py-3 rounded-xl mica-surface text-sm text-[var(--mica-text)] placeholder:text-[var(--mica-text-muted)] focus:outline-none focus:border-[var(--mica-accent)]"
           />
@@ -118,56 +147,210 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
           ) : null}
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl mica-surface self-start">
-          {(
-            [
-              ['all', 'All Sources'],
-              ['jiosaavn', 'JioSaavn'],
-              ['ytmusic', 'YT Music'],
-              ['itunes', 'iTunes'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setProvider(id)}
-              className={`px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                provider === id
-                  ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)]'
-                  : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl mica-surface overflow-x-auto max-w-full">
+            {(
+              [
+                ['all', 'All Sources'],
+                ['jiosaavn', 'JioSaavn'],
+                ['ytmusic', 'YT Music'],
+                ['audius', 'Audius'],
+                ['itunes', 'iTunes'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setProvider(id)}
+                className={`px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  provider === id
+                    ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)]'
+                    : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => openInShield(trimmedQuery || 'Trending Music Videos 2025')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl mica-selected-glass text-xs font-semibold text-[var(--mica-accent)] hover:brightness-110 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Shield className="w-3.5 h-3.5" />
+            YouTube Videos
+          </button>
         </div>
       </div>
 
-      {/* Quick Suggestions */}
-      {!query.trim() ? (
-        <div className="space-y-3">
-          <div className="text-xs font-medium text-[var(--mica-text-secondary)]">
-            Quick Searches
+      {/* Smart Action Banners for Pasted MICA Share Codes or YouTube/Stream Links */}
+      {isMicaShareCode ? (
+        <div className="rounded-2xl mica-selected-glass p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--mica-text)]">
+            <Sparkles className="w-4 h-4 text-[var(--mica-accent)]" />
+            MICA Share Code Detected
           </div>
-          <div className="flex flex-wrap gap-2">
-            {QUICK_PROMPTS.map((term) => (
-              <button
-                key={term}
-                type="button"
-                onClick={() => setQuery(term)}
-                className="px-3.5 py-2 rounded-xl mica-surface text-xs font-medium text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] transition-colors whitespace-nowrap cursor-pointer"
-              >
-                {term}
-              </button>
-            ))}
+          <button
+            type="button"
+            disabled={decodingShare}
+            onClick={async () => {
+              setDecodingShare(true);
+              try {
+                await decodeAndApplyShare(trimmedQuery);
+                setQuery('');
+              } finally {
+                setDecodingShare(false);
+              }
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+          >
+            {decodingShare ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+            {decodingShare ? 'Resolving…' : 'Open MICA Share'}
+          </button>
+        </div>
+      ) : null}
+
+      {isDirectVideoOrStreamUrl ? (
+        <div className="rounded-2xl mica-selected-glass p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--mica-text)]">
+            <Shield className="w-4 h-4 text-[var(--mica-accent)]" />
+            Direct Stream Link Detected
+          </div>
+          <button
+            type="button"
+            onClick={() => openInShield(trimmedQuery)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Shield className="w-3.5 h-3.5" />
+            Open in Shield Player
+          </button>
+        </div>
+      ) : null}
+
+      {/* Recent Search History & Quick Suggestions */}
+      {!query.trim() ? (
+        <div className="space-y-5">
+          {searchHistory.length > 0 ? (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--mica-text-secondary)]">
+                  <Clock className="w-3.5 h-3.5" />
+                  Recent Searches
+                </span>
+                <button
+                  type="button"
+                  onClick={clearSearchHistory}
+                  className="text-xs text-[var(--mica-text-muted)] hover:text-rose-400 cursor-pointer"
+                >
+                  Clear all
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {searchHistory.map((term) => (
+                  <div
+                    key={term}
+                    className="inline-flex items-center rounded-xl mica-surface overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setQuery(term)}
+                      className="pl-3 pr-2 py-1.5 text-xs font-medium text-[var(--mica-text)] hover:text-[var(--mica-accent)] cursor-pointer"
+                    >
+                      {term}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeSearchHistory(term)}
+                      aria-label={`Remove ${term} from search history`}
+                      className="pr-2.5 pl-1 py-1.5 text-[var(--mica-text-muted)] hover:text-rose-400 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="space-y-3">
+            <div className="text-xs font-medium text-[var(--mica-text-secondary)]">
+              Quick Searches
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {QUICK_PROMPTS.map((term) => (
+                <button
+                  key={term}
+                  type="button"
+                  onClick={() => setQuery(term)}
+                  className="px-3.5 py-2 rounded-xl mica-surface text-xs font-medium text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {term}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       ) : null}
 
-      {resolvedSpotify ? (
-        <div className="text-xs text-[var(--mica-accent)]">
-          Resolved Spotify link metadata automatically and matched playable streams below.
+      {spotifyImport && spotifyImport.tracks.length > 0 ? (
+        <div className="rounded-2xl mica-surface p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-14 h-14 rounded-xl overflow-hidden shrink-0 border border-[var(--mica-border)]">
+              <TrackArtwork
+                src={spotifyImport.artworkUrl || spotifyImport.tracks[0]?.artworkUrl}
+                alt={spotifyImport.title}
+                className="w-full h-full"
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-[var(--mica-text)] truncate">
+                {spotifyImport.title}
+              </div>
+              <div className="text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
+                {spotifyImport.author} ·{' '}
+                <span className="font-tabular">
+                  {spotifyImport.tracks.length} of {spotifyImport.totalCount}
+                </span>{' '}
+                playable streams matched
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => playTrack(spotifyImport.tracks[0], spotifyImport.tracks)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold whitespace-nowrap cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              Play All
+            </button>
+            <button
+              type="button"
+              disabled={savingSpotify}
+              onClick={async () => {
+                setSavingSpotify(true);
+                try {
+                  const pl = await importPlaylistWithTracks(
+                    spotifyImport.title,
+                    spotifyImport.tracks,
+                    `Imported from Spotify · ${spotifyImport.author}`
+                  );
+                  setSelectedPlaylistId(pl.id);
+                  setActiveView('library');
+                } finally {
+                  setSavingSpotify(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--mica-border-strong)] text-xs font-medium text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] whitespace-nowrap disabled:opacity-50 cursor-pointer"
+            >
+              <ListPlus className="w-3.5 h-3.5" />
+              {savingSpotify ? 'Saving…' : 'Save Playlist'}
+            </button>
+          </div>
         </div>
+      ) : resolvedSpotify ? (
+        <div className="text-xs text-[var(--mica-accent)]">Matched from Spotify link</div>
       ) : null}
 
       {error ? (

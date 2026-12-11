@@ -20,13 +20,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Setup Rust Stable Toolchain
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install Web Dependencies
-        run: npm ci
+        run: npm install
 
       - name: Build Signed Windows 10/11 Installers (Tauri v2 + libmpv)
         uses: tauri-apps/tauri-action@v0

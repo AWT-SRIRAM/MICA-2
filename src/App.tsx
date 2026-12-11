@@ -8,6 +8,7 @@ import {
   Radio,
   Search,
   Settings,
+  Shield,
 } from 'lucide-react';
 import { MicaProvider, useMica, type ActiveView } from './context/MicaContext';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
@@ -15,17 +16,25 @@ import { PlayerDock } from './components/PlayerDock';
 import { PlayerDrawers } from './components/PlayerDrawers';
 import { HomeView } from './views/HomeView';
 import { SearchView } from './views/SearchView';
+import { ShieldStreamView } from './views/ShieldStreamView';
 import { LibraryView } from './views/LibraryView';
 import { JamSyncView } from './views/JamSyncView';
 import { SettingsView } from './views/SettingsView';
 
-const NAV_ITEMS: Array<{ id: ActiveView; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+const SIDEBAR_NAV_ITEMS: Array<{
+  id: ActiveView;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'search', label: 'Search', icon: Search },
+  { id: 'shield', label: 'YouTube', icon: Shield },
   { id: 'library', label: 'Library', icon: Library },
   { id: 'jam', label: 'Jam Sync', icon: Radio },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
+
+const TOP_NAV_ITEMS = SIDEBAR_NAV_ITEMS.filter((item) => item.id !== 'settings');
 
 const MicaShell: React.FC = () => {
   const {
@@ -69,17 +78,23 @@ const MicaShell: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveView('home')}
-              className="flex items-center gap-2.5 px-2.5 py-1.5 text-left cursor-pointer"
+              className="flex items-center gap-3 px-2 py-1 text-left cursor-pointer group"
             >
-              <img src="/icon.svg" alt="MICA" className="w-7 h-7 rounded-lg" />
-              <span className="font-display text-lg font-bold tracking-tight text-[var(--mica-text)] whitespace-nowrap">
+              <div className="w-12 h-12 rounded-xl overflow-hidden bg-[#03060C] border border-[var(--mica-border-strong)] shadow-md shrink-0">
+                <img
+                  src="/mica-logo.png"
+                  alt="MICA"
+                  className="w-full h-full object-cover scale-110 transition-transform duration-200 group-hover:scale-115"
+                />
+              </div>
+              <span className="font-display text-xl font-bold tracking-tight text-[var(--mica-text)] whitespace-nowrap">
                 MICA
               </span>
             </button>
 
             {/* Primary Navigation */}
             <nav aria-label="Sidebar navigation" className="space-y-1">
-              {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+              {SIDEBAR_NAV_ITEMS.map(({ id, label, icon: Icon }) => {
                 const active = activeView === id;
                 return (
                   <button
@@ -88,8 +103,8 @@ const MicaShell: React.FC = () => {
                     onClick={() => setActiveView(id)}
                     className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
                       active
-                        ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)]'
-                        : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
+                        ? 'mica-selected-glass text-[var(--mica-accent)]'
+                        : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] border border-transparent'
                     }`}
                   >
                     <span className="flex items-center gap-3">
@@ -168,9 +183,8 @@ const MicaShell: React.FC = () => {
             </div>
           </div>
 
-          <div className="pt-3 border-t border-[var(--mica-border)] flex items-center justify-between px-2">
+          <div className="pt-3 border-t border-[var(--mica-border)] flex items-center justify-start px-2">
             <PWAInstallButton compact />
-            <span className="text-[11px] text-[var(--mica-text-muted)]">Web PWA</span>
           </div>
         </aside>
 
@@ -178,13 +192,22 @@ const MicaShell: React.FC = () => {
         <div className="flex-1 min-w-0 flex flex-col">
           {/* Clean 3-Zone Top Bar */}
           <header className="h-14 lg:h-16 px-4 lg:px-8 border-b border-[var(--mica-border)] flex items-center justify-between gap-8 shrink-0">
-            {/* Zone 1: Single-line Wordmark */}
+            {/* Zone 1: Single-line Brand Lockup */}
             <button
               type="button"
               onClick={() => setActiveView('home')}
-              className="font-display text-base font-bold tracking-tight text-[var(--mica-text)] whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex items-center gap-2.5 shrink-0 cursor-pointer group"
             >
-              MICA
+              <div className="w-10 h-10 rounded-xl overflow-hidden bg-[#03060C] border border-[var(--mica-border-strong)] shadow-sm shrink-0">
+                <img
+                  src="/mica-logo.png"
+                  alt="MICA"
+                  className="w-full h-full object-cover scale-110"
+                />
+              </div>
+              <span className="font-display text-lg font-bold tracking-tight text-[var(--mica-text)] whitespace-nowrap">
+                MICA
+              </span>
             </button>
 
             {/* Zone 2: 5 Concise Single-Line Navigation Links */}
@@ -192,7 +215,7 @@ const MicaShell: React.FC = () => {
               aria-label="Primary navigation"
               className="hidden md:flex items-center gap-6 text-sm font-medium text-[var(--mica-text-secondary)]"
             >
-              {NAV_ITEMS.map(({ id, label }) => (
+              {TOP_NAV_ITEMS.map(({ id, label }) => (
                 <button
                   key={id}
                   type="button"
@@ -208,17 +231,29 @@ const MicaShell: React.FC = () => {
               ))}
             </nav>
 
-            {/* Zone 3: 1 Primary Action */}
-            <div className="flex items-center shrink-0">
+            {/* Zone 3: 1 Primary Action (plus mobile settings access on < lg) */}
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setActiveView(activeView === 'jam' ? 'search' : 'jam')}
+                onClick={() => setActiveView('settings')}
+                aria-label="Open settings"
+                className={`lg:hidden w-9 h-9 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                  activeView === 'settings'
+                    ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)]'
+                    : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                }`}
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView(activeView === 'jam' ? 'shield' : 'jam')}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {activeView === 'jam' ? (
                   <>
                     <Compass className="w-3.5 h-3.5" />
-                    Browse Music
+                    YouTube Shield
                   </>
                 ) : (
                   <>
@@ -235,6 +270,7 @@ const MicaShell: React.FC = () => {
             <div className="max-w-[1180px] mx-auto">
               {activeView === 'home' && <HomeView onQuickSearch={handleQuickSearch} />}
               {activeView === 'search' && <SearchView initialQuery={quickSearchQuery} />}
+              {activeView === 'shield' && <ShieldStreamView />}
               {activeView === 'library' && <LibraryView />}
               {activeView === 'jam' && <JamSyncView />}
               {activeView === 'settings' && <SettingsView />}
@@ -254,7 +290,7 @@ const MicaShell: React.FC = () => {
         aria-label="Mobile navigation"
         className="lg:hidden mica-dock border-t border-[var(--mica-border)] grid grid-cols-5 h-14 shrink-0 z-30"
       >
-        {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+        {TOP_NAV_ITEMS.map(({ id, label, icon: Icon }) => {
           const active = activeView === id;
           return (
             <button

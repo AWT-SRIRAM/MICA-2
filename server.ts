@@ -12,12 +12,22 @@ import {
 } from './server/aiDiscovery.js';
 import { attachJamSyncServer } from './server/jamSync.js';
 import {
+  decodeAndResolveMicaShare,
+  encodeMicaPlaylistShare,
+  encodeMicaSongShare,
+} from './server/micaShareCodec.js';
+import {
   fetchSyncedLyrics,
   getCuratedHomeShelves,
   resolveYouTubeAudioUrl,
   unifiedMusicSearch,
   validateAllowedMediaUrl,
 } from './server/musicGateway.js';
+import {
+  resolveUniversalStream,
+  searchYouTubeVideos,
+  validatePublicStreamUrl,
+} from './server/streamResolver.js';
 import {
   AI_COOKIE_NAME,
   AI_SESSION_MAX_AGE_MS,
@@ -127,7 +137,11 @@ app.get('/api/music/search', async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 180) : '';
   const providerRaw = typeof req.query.provider === 'string' ? req.query.provider : 'all';
   const provider: 'all' | MusicProvider =
-    providerRaw === 'jiosaavn' || providerRaw === 'ytmusic' || providerRaw === 'itunes'
+    providerRaw === 'jiosaavn' ||
+    providerRaw === 'ytmusic' ||
+    providerRaw === 'invidious' ||
+    providerRaw === 'audius' ||
+    providerRaw === 'itunes'
       ? providerRaw
       : 'all';
   const limit = Math.min(25, Math.max(1, Number(req.query.limit) || 16));
@@ -269,6 +283,210 @@ app.get('/api/music/artwork', async (req, res) => {
     await streamRemoteMedia(safeUrl, req, res, false);
   } catch {
     if (!res.headersSent) res.status(502).end();
+  }
+});
+
+// ============================================================================
+// 1B. SHIELD VIDEO, UNIVERSAL STREAM RESOLVER & MICA ANDROID SHARE CODEC
+// ============================================================================
+
+app.get('/api/stream/yt-search', async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 180) : '';
+  const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 12));
+  if (!q.trim()) {
+    res.json({ results: [] });
+    return;
+  }
+  try {
+    const results = await searchYouTubeVideos(q, limit);
+    res.json({ results });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'YouTube search failed.',
+    });
+  }
+});
+
+app.post('/api/stream/resolve', verifySameOriginOrHeader, async (req, res) => {
+  const rawInput = typeof req.body?.url === 'string' ? req.body.url.slice(0, 2000) : '';
+  if (!rawInput.trim()) {
+    res.status(400).json({ error: 'Paste a YouTube, HLS (.m3u8), MP4, or music URL.' });
+    return;
+  }
+  try {
+    const resolved = await resolveUniversalStream(rawInput);
+    res.json(resolved);
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Could not resolve media stream.',
+    });
+  }
+});
+
+app.get('/api/stream/proxy', async (req, res) => {
+  const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
+  let currentUrl = await validatePublicStreamUrl(rawUrl);
+  if (!currentUrl) {
+    res.status(400).json({ error: 'Invalid or non-public stream URL.' });
+    return;
+  }
+
+  try {
+    const headers: Record<string, string> = {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+    };
+    if (req.headers.range) {
+      headers.Range = req.headers.range;
+    }
+
+    let upstream: globalThis.Response | null = null;
+    for (let hop = 0; hop < 4; hop++) {
+      const response = await fetch(currentUrl.toString(), {
+        headers,
+        redirect: 'manual',
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const loc = response.headers.get('location');
+        if (!loc) break;
+        const nextUrl = await validatePublicStreamUrl(new URL(loc, currentUrl).toString());
+        if (!nextUrl) {
+          res.status(403).json({ error: 'Redirect pointed to a disallowed host.' });
+          return;
+        }
+        currentUrl = nextUrl;
+        continue;
+      }
+      upstream = response;
+      break;
+    }
+
+    if (!upstream || (!upstream.ok && upstream.status !== 206)) {
+      res.status(upstream?.status || 502).json({ error: 'Upstream stream unavailable.' });
+      return;
+    }
+
+    const contentType = upstream.headers.get('content-type') || '';
+    const isHlsManifest =
+      contentType.toLowerCase().includes('mpegurl') ||
+      currentUrl.pathname.toLowerCase().endsWith('.m3u8');
+
+    // Rewrite relative URIs inside HLS (.m3u8) manifests so hls.js loads all segments via our proxy
+    if (isHlsManifest) {
+      const manifestText = await upstream.text();
+      if (manifestText.length > 2 * 1024 * 1024) {
+        res.status(413).json({ error: 'HLS manifest too large.' });
+        return;
+      }
+      const baseUrl = currentUrl;
+      const rewritten = manifestText
+        .split(/\r?\n/)
+        .map((line) => {
+          const trimmed = line.trim();
+          if (!trimmed) return line;
+          if (trimmed.startsWith('#')) {
+            return line.replace(/URI="([^"]+)"/gi, (_m, uri) => {
+              try {
+                const abs = new URL(uri, baseUrl).toString();
+                return `URI="/api/stream/proxy?url=${encodeURIComponent(abs)}"`;
+              } catch {
+                return `URI="${uri}"`;
+              }
+            });
+          }
+          try {
+            const abs = new URL(trimmed, baseUrl).toString();
+            return `/api/stream/proxy?url=${encodeURIComponent(abs)}`;
+          } catch {
+            return line;
+          }
+        })
+        .join('\n');
+
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.send(rewritten);
+      return;
+    }
+
+    res.status(upstream.status);
+    if (contentType) res.setHeader('Content-Type', contentType);
+    const contentLength = upstream.headers.get('content-length');
+    if (contentLength) res.setHeader('Content-Length', contentLength);
+    const contentRange = upstream.headers.get('content-range');
+    if (contentRange) res.setHeader('Content-Range', contentRange);
+    const acceptRanges = upstream.headers.get('accept-ranges');
+    if (acceptRanges) res.setHeader('Accept-Ranges', acceptRanges);
+    res.setHeader('Cache-Control', 'public, max-age=600');
+
+    if (!upstream.body) {
+      res.end();
+      return;
+    }
+
+    const nodeStream = Readable.fromWeb(
+      upstream.body as unknown as import('node:stream/web').ReadableStream
+    );
+    nodeStream.on('error', () => {
+      if (!res.headersSent) res.status(502).end();
+      else res.end();
+    });
+    nodeStream.pipe(res);
+  } catch {
+    if (!res.headersSent) res.status(502).json({ error: 'Network stream proxy error.' });
+  }
+});
+
+app.post('/api/share/encode', verifySameOriginOrHeader, (req, res) => {
+  const kind = req.body?.kind;
+  if (kind === 'song') {
+    const track = req.body?.track;
+    if (!track || typeof track.title !== 'string') {
+      res.status(400).json({ error: 'Missing track metadata for song share.' });
+      return;
+    }
+    res.json(
+      encodeMicaSongShare({
+        title: track.title,
+        artist: typeof track.artist === 'string' ? track.artist : 'Unknown Artist',
+        artworkUrl: typeof track.artworkUrl === 'string' ? track.artworkUrl : '',
+        id: typeof track.id === 'string' ? track.id : '',
+      })
+    );
+    return;
+  }
+
+  if (kind === 'playlist') {
+    const playlist = req.body?.playlist;
+    if (!playlist || typeof playlist.name !== 'string' || !Array.isArray(playlist.tracks)) {
+      res.status(400).json({ error: 'Missing playlist data for share.' });
+      return;
+    }
+    res.json(
+      encodeMicaPlaylistShare({
+        name: playlist.name,
+        tracks: playlist.tracks,
+      })
+    );
+    return;
+  }
+
+  res.status(400).json({ error: 'Invalid share kind. Expected "song" or "playlist".' });
+});
+
+app.post('/api/share/decode', verifySameOriginOrHeader, async (req, res) => {
+  const code = typeof req.body?.code === 'string' ? req.body.code.slice(0, 16000) : '';
+  if (!code.trim()) {
+    res.status(400).json({ error: 'Paste a MICA share code or link to import.' });
+    return;
+  }
+  try {
+    const result = await decodeAndResolveMicaShare(code);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Unable to decode MICA share code.',
+    });
   }
 });
 

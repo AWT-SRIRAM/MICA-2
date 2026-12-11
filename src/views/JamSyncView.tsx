@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
-import { Check, Copy, Crown, Headphones, LogOut, Radio, Users } from 'lucide-react';
+import { Check, Copy, Crown, Headphones, LogOut, Radio, Smartphone, Users } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
+import type { JamBridgeMode } from '../shared/types';
 import { TrackArtwork } from '../components/TrackArtwork';
 
 export const JamSyncView: React.FC = () => {
   const {
     jamConnected,
     jamRoom,
-    jamDriftMs,
     isJamHost,
     createJamRoom,
     joinJamRoom,
@@ -18,8 +18,13 @@ export const JamSyncView: React.FC = () => {
   } = useMica();
 
   const [displayName, setDisplayName] = useState('Sriram');
+  const [hostMode, setHostMode] = useState<JamBridgeMode>('android-ntfy');
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
+
+  const normalizedJoin = joinCode.trim().toUpperCase();
+  const canJoin =
+    /^[A-Z0-9]{6}$/.test(normalizedJoin) || /^JAM-?[A-Z0-9]{4,8}$/.test(normalizedJoin);
 
   const handleCopyCode = async () => {
     if (!jamRoom) return;
@@ -29,43 +34,54 @@ export const JamSyncView: React.FC = () => {
       notify(`Copied room code ${jamRoom.roomCode}.`, 'accent');
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      notify('Copy failed — share the 6-character code directly.');
+      notify('Copy failed — share the room code directly.');
     }
   };
 
   return (
     <div className="space-y-6 pb-10">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">
-            Real-Time Jam Sync Rooms
-          </h1>
-          <p className="text-xs text-[var(--mica-text-secondary)]">
-            Listen together across phones, laptops, and browsers with sub-250ms server-authoritative
-            drift sync
-          </p>
-        </div>
-        <div className="text-xs text-[var(--mica-text-secondary)] font-tabular">
-          {jamConnected ? 'WebSocket Connected · /ws/jam' : 'Reconnecting to /ws/jam…'}
-        </div>
-      </div>
+      <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">Jam Sync</h1>
 
       {!jamRoom ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Host Room */}
           <div className="rounded-2xl mica-surface p-6 space-y-5">
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <div className="flex items-center gap-2 text-[var(--mica-accent)]">
                 <Radio className="w-4 h-4" />
-                <span className="text-xs font-semibold">Host a Session</span>
+                <span className="text-xs font-semibold">Host</span>
               </div>
               <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
-                Create a 6-character Jam Room
+                Start a Jam Room
               </h2>
-              <p className="text-xs text-[var(--mica-text-secondary)] leading-relaxed">
-                Start a live room from your current queue. Play, pause, seek, and switch songs while
-                every connected listener stays locked to your playback clock.
-              </p>
+            </div>
+
+            {/* Host Bridge Mode Selector */}
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)]">
+              <button
+                type="button"
+                onClick={() => setHostMode('android-ntfy')}
+                className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  hostMode === 'android-ntfy'
+                    ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] font-semibold'
+                    : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                Android Bridge (JAM)
+              </button>
+              <button
+                type="button"
+                onClick={() => setHostMode('ws')}
+                className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  hostMode === 'ws'
+                    ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] font-semibold'
+                    : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                }`}
+              >
+                <Radio className="w-3.5 h-3.5" />
+                Web Room (6-Char)
+              </button>
             </div>
 
             <div className="space-y-3">
@@ -84,55 +100,60 @@ export const JamSyncView: React.FC = () => {
               <button
                 type="button"
                 disabled={!jamConnected}
-                onClick={() => createJamRoom(displayName)}
+                onClick={() => createJamRoom(displayName, hostMode)}
                 className="w-full py-2.5 px-4 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-sm font-semibold hover:bg-[var(--mica-accent-hover)] disabled:opacity-40 transition-colors cursor-pointer"
               >
-                Host New Jam Room
+                {hostMode === 'android-ntfy'
+                  ? 'Host Android JAM-XXXX Room'
+                  : 'Host Instant Web Room'}
               </button>
             </div>
           </div>
 
           {/* Join Room */}
           <div className="rounded-2xl mica-surface p-6 space-y-5">
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <div className="flex items-center gap-2 text-[var(--mica-accent)]">
                 <Headphones className="w-4 h-4" />
-                <span className="text-xs font-semibold">Join as Listener</span>
+                <span className="text-xs font-semibold">Join</span>
               </div>
               <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
-                Enter a Room Code
+                Join a Jam Room
               </h2>
-              <p className="text-xs text-[var(--mica-text-secondary)] leading-relaxed">
-                Paste a 6-character room code shared by a host. Your audio player automatically
-                aligns track selection and timestamps within 250 milliseconds.
-              </p>
             </div>
 
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (joinCode.trim().length === 6) {
-                  joinJamRoom(joinCode, displayName);
+                if (canJoin) {
+                  joinJamRoom(normalizedJoin, displayName);
                 }
               }}
               className="space-y-3"
             >
               <label className="block space-y-1.5">
-                <span className="text-xs text-[var(--mica-text-secondary)]">6-Character Room Code</span>
+                <span className="text-xs text-[var(--mica-text-secondary)]">
+                  Room Code (JAM-XXXX or 6-Char)
+                </span>
                 <input
                   type="text"
                   value={joinCode}
                   onChange={(e) =>
-                    setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))
+                    setJoinCode(
+                      e.target.value
+                        .toUpperCase()
+                        .replace(/[^A-Z0-9-]/g, '')
+                        .slice(0, 12)
+                    )
                   }
-                  placeholder="e.g. K7M4QX"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] font-tabular text-base tracking-[0.22em] text-[var(--mica-text)] placeholder:tracking-normal focus:outline-none focus:border-[var(--mica-accent)]"
+                  placeholder="e.g. JAM-4A9F or K7M4QX"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] font-tabular text-base tracking-[0.18em] text-[var(--mica-text)] placeholder:tracking-normal focus:outline-none focus:border-[var(--mica-accent)]"
                 />
               </label>
 
               <button
                 type="submit"
-                disabled={!jamConnected || joinCode.trim().length !== 6}
+                disabled={!jamConnected || !canJoin}
                 className="w-full py-2.5 px-4 rounded-xl border border-[var(--mica-border-strong)] text-sm font-semibold text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] disabled:opacity-40 transition-colors cursor-pointer"
               >
                 Join Room
@@ -143,13 +164,14 @@ export const JamSyncView: React.FC = () => {
       ) : (
         /* Active Jam Room Workspace */
         <div className="space-y-5">
-          <div className="rounded-2xl mica-surface p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="rounded-2xl mica-selected-glass p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="space-y-2">
               <div className="text-xs text-[var(--mica-text-secondary)]">
-                Active Jam Room · {isJamHost ? 'You are the Host' : 'Synced Listener'}
+                {jamRoom.bridgeMode === 'android-ntfy' ? 'Android Bridge' : 'Web Room'} ·{' '}
+                {isJamHost ? 'Host' : 'Listener'}
               </div>
               <div className="flex items-center gap-3">
-                <span className="font-tabular text-3xl sm:text-4xl font-bold tracking-[0.18em] text-[var(--mica-accent)]">
+                <span className="font-tabular text-3xl sm:text-4xl font-bold tracking-[0.16em] text-[var(--mica-accent)]">
                   {jamRoom.roomCode}
                 </span>
                 <button
@@ -163,8 +185,7 @@ export const JamSyncView: React.FC = () => {
               </div>
               <div className="text-xs text-[var(--mica-text-muted)] font-tabular">
                 {jamRoom.participants.length}{' '}
-                {jamRoom.participants.length === 1 ? 'listener' : 'listeners'} connected · Sync
-                drift {isJamHost ? '0 ms (Authority)' : `${jamDriftMs} ms`}
+                {jamRoom.participants.length === 1 ? 'listener' : 'listeners'} connected
               </div>
             </div>
 
@@ -210,20 +231,14 @@ export const JamSyncView: React.FC = () => {
                       {currentTrack.title}
                     </div>
                     <div className="text-sm text-[var(--mica-text-secondary)] truncate">
-                      {currentTrack.artist} · {currentTrack.album}
-                    </div>
-                    <div className="text-xs text-[var(--mica-text-muted)]">
-                      {isJamHost
-                        ? 'Your play, pause, and scrub events broadcast live to listeners.'
-                        : 'Playback follows the host clock automatically (auto-corrects above 220 ms).'}
+                      {currentTrack.artist}
+                      {currentTrack.album ? ` · ${currentTrack.album}` : ''}
                     </div>
                   </div>
                 </div>
               ) : (
                 <p className="text-sm text-[var(--mica-text-muted)] py-6">
-                  {isJamHost
-                    ? 'Start playing any song from Home or Search to broadcast to the room.'
-                    : 'Waiting for the host to start playback…'}
+                  {isJamHost ? 'Play any track to start broadcasting.' : 'Waiting for host…'}
                 </p>
               )}
             </div>

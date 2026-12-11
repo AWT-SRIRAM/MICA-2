@@ -1,0 +1,1010 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Hls from 'hls.js';
+import {
+  Clock,
+  Headphones,
+  Loader2,
+  Maximize2,
+  PictureInPicture2,
+  Play,
+  Repeat,
+  Search,
+  Shield,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { useMica } from '../context/MicaContext';
+import type {
+  ResolvedStreamPayload,
+  SubtitleCue,
+  YouTubeVideoResult,
+} from '../shared/types';
+import {
+  MicaCastIcon,
+  MicaCcIcon,
+  MicaDownloadIcon,
+  MicaHdIcon,
+  MicaShareIcon,
+} from '../components/MicaIcons';
+import { formatDuration } from '../components/TrackRow';
+import { computeAbLoopTarget, parseSubtitleCues } from '../utils/moodColor';
+
+interface RecentStreamItem {
+  url: string;
+  title: string;
+  providerLabel: string;
+  addedAt: number;
+}
+
+const RECENT_STREAMS_KEY = 'mica:recent-network-streams';
+
+const YOUTUBE_FEED_TABS = [
+  { id: 'tamil-4k', label: 'Tamil 4K', query: 'Anirudh AR Rahman Tamil official 4K video song' },
+  { id: 'trending', label: 'Trending Music', query: 'Trending official music videos 2025' },
+  { id: 'concerts', label: 'Live Concerts', query: 'AR Rahman Anirudh live concert 4K' },
+  { id: 'hindi', label: 'Hindi Hits', query: 'Arijit Singh Pritam official 4K video song' },
+  { id: 'lofi', label: 'Lo-Fi & BGM', query: 'Tamil movie BGM orchestral lofi visuals' },
+];
+
+const DEMO_DIRECT_STREAMS = [
+  {
+    label: 'HLS Live Test Stream (Mux 1080p)',
+    url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+  },
+  {
+    label: 'MP4 Reference Stream (Big Buck Bunny)',
+    url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+  },
+];
+
+type AspectMode = 'fit' | 'fill' | '16:9' | '4:3';
+
+function loadRecentStreams(): RecentStreamItem[] {
+  try {
+    const raw = localStorage.getItem(RECENT_STREAMS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 10) : [];
+  } catch {
+    return [];
+  }
+}
+
+export const ShieldStreamView: React.FC = () => {
+  const {
+    pendingShieldUrl,
+    clearPendingShieldUrl,
+    pauseAudio,
+    playTrack,
+    notify,
+  } = useMica();
+
+  const [input, setInput] = useState('');
+  const [activeFeedTab, setActiveFeedTab] = useState(YOUTUBE_FEED_TABS[0].id);
+  const [loading, setLoading] = useState(false);
+  const [feedLoading, setFeedLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ytResults, setYtResults] = useState<YouTubeVideoResult[]>([]);
+  const [resolved, setResolved] = useState<ResolvedStreamPayload | null>(null);
+  const [useShieldEmbed, setUseShieldEmbed] = useState(false);
+  const [selectedQualityIdx, setSelectedQualityIdx] = useState(0);
+  const [recentStreams, setRecentStreams] = useState<RecentStreamItem[]>(() =>
+    typeof window !== 'undefined' ? loadRecentStreams() : []
+  );
+
+  // Video player advanced controls (MICA Android PlaybackRules parity)
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hlsRef = useRef<Hls | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const subtitleFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [videoSpeed, setVideoSpeed] = useState(1);
+  const [aspectMode, setAspectMode] = useState<AspectMode>('fit');
+  const [loopA, setLoopA] = useState<number | null>(null);
+  const [loopB, setLoopB] = useState<number | null>(null);
+  const [videoTimeSec, setVideoTimeSec] = useState(0);
+
+  // Subtitle overlay (.srt / .vtt)
+  const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[]>([]);
+  const [subtitlesEnabled, setSubtitlesEnabled] = useState(true);
+  const [subtitleName, setSubtitleName] = useState('');
+  const [ccPanelOpen, setCcPanelOpen] = useState(false);
+  const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
+
+  const saveRecentStream = useCallback((item: RecentStreamItem) => {
+    setRecentStreams((prev) => {
+      const next = [item, ...prev.filter((x) => x.url !== item.url)].slice(0, 10);
+      try {
+        localStorage.setItem(RECENT_STREAMS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignored
+      }
+      return next;
+    });
+  }, []);
+
+  const removeRecentStream = (url: string) => {
+    setRecentStreams((prev) => {
+      const next = prev.filter((x) => x.url !== url);
+      try {
+        localStorage.setItem(RECENT_STREAMS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignored
+      }
+      return next;
+    });
+  };
+
+  const resolveAndPlayUrl = useCallback(
+    async (rawUrl: string) => {
+      const trimmed = rawUrl.trim();
+      if (!trimmed) return;
+      setLoading(true);
+      setError(null);
+      setQualityMenuOpen(false);
+      setLoopA(null);
+      setLoopB(null);
+      setSelectedQualityIdx(0);
+
+      try {
+        const res = await fetch('/api/stream/resolve', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'MICA',
+          },
+          body: JSON.stringify({ url: trimmed }),
+        });
+        const data = (await res.json()) as ResolvedStreamPayload & { error?: string };
+        if (!res.ok) {
+          setError(data.error || 'Unable to resolve stream URL.');
+          return;
+        }
+
+        // If resolved strictly to an audio track (Spotify / Apple Music / Amazon / MP3), hand off to Audio Dock!
+        if (data.kind === 'audio' && data.audioTrack) {
+          playTrack(data.audioTrack, [data.audioTrack]);
+          saveRecentStream({
+            url: data.originalUrl,
+            title: data.title,
+            providerLabel: data.providerLabel,
+            addedAt: Date.now(),
+          });
+          notify(`Loaded "${data.title}" into Audio Player.`, 'accent');
+          return;
+        }
+
+        // Audio/Video mutex: pause background music dock when launching Shield Video
+        pauseAudio();
+        setResolved(data);
+        setUseShieldEmbed(data.kind === 'youtube-shield');
+        saveRecentStream({
+          url: data.originalUrl,
+          title: data.title,
+          providerLabel: data.providerLabel,
+          addedAt: Date.now(),
+        });
+      } catch {
+        setError('Network error resolving media stream.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [notify, pauseAudio, playTrack, saveRecentStream]
+  );
+
+  const searchYouTube = useCallback(async (q: string, isInitialFeed = false) => {
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    if (isInitialFeed) setFeedLoading(true);
+    else setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/stream/yt-search?q=${encodeURIComponent(trimmed)}&limit=12`
+      );
+      const data = (await res.json()) as { results?: YouTubeVideoResult[]; error?: string };
+      if (!res.ok) {
+        setError(data.error || 'YouTube search failed.');
+        setYtResults([]);
+      } else {
+        setYtResults(Array.isArray(data.results) ? data.results : []);
+        if (!data.results?.length) {
+          setError('No videos returned — paste any YouTube link directly to play via Shield.');
+        }
+      }
+    } catch {
+      setError('Unable to reach YouTube search gateway.');
+    } finally {
+      if (isInitialFeed) setFeedLoading(false);
+      else setLoading(false);
+    }
+  }, []);
+
+  // Auto-resolve URL or run YouTube search when navigated here from Search/Home
+  useEffect(() => {
+    if (pendingShieldUrl) {
+      const target = pendingShieldUrl.trim();
+      setInput(target);
+      const looksLikeUrl =
+        /https?:\/\//i.test(target) ||
+        /(?:youtube\.com|youtu\.be|spotify\.com|music\.apple\.com|\.m3u8|\.mp4|\.webm)/i.test(
+          target
+        );
+      if (looksLikeUrl) {
+        void resolveAndPlayUrl(target);
+      } else {
+        void searchYouTube(target);
+      }
+      clearPendingShieldUrl();
+    }
+  }, [pendingShieldUrl, clearPendingShieldUrl, resolveAndPlayUrl, searchYouTube]);
+
+  // Auto-load live YouTube feed on first open (mirrors MICA Android Shield Browser)
+  const initialFeedLoadedRef = useRef(false);
+  useEffect(() => {
+    if (initialFeedLoadedRef.current || pendingShieldUrl) return;
+    initialFeedLoadedRef.current = true;
+    void searchYouTube(YOUTUBE_FEED_TABS[0].query, true);
+  }, [pendingShieldUrl, searchYouTube]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = input.trim();
+    if (!trimmed) return;
+    const looksLikeUrl =
+      /https?:\/\//i.test(trimmed) ||
+      /(?:youtube\.com|youtu\.be|spotify\.com|music\.apple\.com|\.m3u8|\.mp4|\.webm)/i.test(
+        trimmed
+      );
+    if (looksLikeUrl) {
+      void resolveAndPlayUrl(trimmed);
+    } else {
+      void searchYouTube(trimmed);
+    }
+  };
+
+  // Active direct video URL (quality selector or HLS)
+  const activeVideoSrc = useMemo(() => {
+    if (!resolved || useShieldEmbed) return '';
+    if (resolved.qualities && resolved.qualities.length > 0) {
+      return resolved.qualities[selectedQualityIdx]?.url || resolved.streamUrl;
+    }
+    return resolved.streamUrl;
+  }, [resolved, useShieldEmbed, selectedQualityIdx]);
+
+  // Attach HLS.js or native <video> source cleanly
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !resolved || useShieldEmbed || !activeVideoSrc) return;
+
+    if (hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+
+    const isHls =
+      resolved.kind === 'hls' ||
+      activeVideoSrc.toLowerCase().includes('.m3u8');
+
+    if (isHls && Hls.isSupported()) {
+      const hls = new Hls({ enableWorker: true });
+      hlsRef.current = hls;
+      hls.loadSource(activeVideoSrc);
+      hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        video.playbackRate = videoSpeed;
+        void video.play().catch(() => {});
+      });
+      hls.on(Hls.Events.ERROR, (_evt, errData) => {
+        if (errData.fatal) {
+          if (resolved.embedUrl) {
+            setUseShieldEmbed(true);
+            notify('Switched to Privacy Shield Player for uninterrupted playback.', 'accent');
+          } else {
+            setError('HLS stream encountered a playback error.');
+          }
+        }
+      });
+    } else {
+      video.src = activeVideoSrc;
+      video.playbackRate = videoSpeed;
+      void video.play().catch(() => {});
+    }
+
+    return () => {
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+    };
+  }, [activeVideoSrc, resolved, useShieldEmbed, videoSpeed, notify]);
+
+  // Keep playback speed synced to <video>
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.playbackRate = videoSpeed;
+    }
+  }, [videoSpeed]);
+
+  // Active subtitle cue computation
+  const activeCueText = useMemo(() => {
+    if (!subtitlesEnabled || subtitleCues.length === 0) return '';
+    const cue = subtitleCues.find(
+      (c) => videoTimeSec >= c.startSec && videoTimeSec <= c.endSec
+    );
+    return cue?.text || '';
+  }, [subtitlesEnabled, subtitleCues, videoTimeSec]);
+
+  const handleVideoTimeUpdate = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    const t = v.currentTime;
+    setVideoTimeSec(t);
+    const loopTarget = computeAbLoopTarget(t, loopA, loopB);
+    if (loopTarget !== null) {
+      v.currentTime = loopTarget;
+    }
+  };
+
+  const handleVideoError = () => {
+    if (resolved?.embedUrl && !useShieldEmbed) {
+      setUseShieldEmbed(true);
+      notify('Direct stream blocked by CDN — switched automatically to Privacy Shield.', 'accent');
+    } else if (!useShieldEmbed) {
+      setError('Video stream could not be decoded by this browser.');
+    }
+  };
+
+  const handlePictureInPicture = async () => {
+    const v = videoRef.current;
+    if (!v || useShieldEmbed) {
+      notify('Picture-in-Picture works in Direct Stream mode (HLS / MP4).');
+      return;
+    }
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else if (document.pictureInPictureEnabled && v.requestPictureInPicture) {
+        await v.requestPictureInPicture();
+      } else {
+        notify('Picture-in-Picture is not supported in this browser tab.');
+      }
+    } catch {
+      notify('Start playing the video first to enter Picture-in-Picture.');
+    }
+  };
+
+  const handleRemoteCast = async () => {
+    const v = videoRef.current as (HTMLVideoElement & {
+      remote?: { prompt?: () => Promise<void> };
+    }) | null;
+    if (v?.remote?.prompt && !useShieldEmbed) {
+      try {
+        await v.remote.prompt();
+        return;
+      } catch {
+        // User cancelled or no cast device
+      }
+    }
+    notify('Use Chrome / Brave Cast (menu -> Cast) to mirror Shield playback to TV.');
+  };
+
+  const handleSubtitleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseSubtitleCues(text);
+      if (parsed.length === 0) {
+        notify('No valid SRT/VTT subtitle cues found in file.', 'error');
+        return;
+      }
+      setSubtitleCues(parsed);
+      setSubtitleName(file.name);
+      setSubtitlesEnabled(true);
+      setCcPanelOpen(false);
+      notify(`Loaded ${parsed.length} subtitle cues from ${file.name}.`, 'accent');
+    } catch {
+      notify('Could not read subtitle file.', 'error');
+    }
+  };
+
+  const handleToggleFullscreen = async () => {
+    const el = stageRef.current;
+    if (!el) return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await el.requestFullscreen();
+      }
+    } catch {
+      // Fullscreen unavailable in restricted iframe
+    }
+  };
+
+  const handleShareStream = async () => {
+    if (!resolved) return;
+    try {
+      await navigator.clipboard.writeText(`${resolved.title}\n${resolved.originalUrl}`);
+      notify('Copied stream link to clipboard.', 'accent');
+    } catch {
+      notify('Unable to copy stream link.', 'error');
+    }
+  };
+
+  const videoObjectClass =
+    aspectMode === 'fill'
+      ? 'w-full h-full object-cover'
+      : aspectMode === '16:9'
+        ? 'w-full aspect-video object-fill'
+        : aspectMode === '4:3'
+          ? 'h-full aspect-[4/3] mx-auto object-fill'
+          : 'w-full h-full object-contain';
+
+  return (
+    <div className="space-y-6 pb-10">
+      {/* Header */}
+      <div className="flex items-center gap-2">
+        <Shield className="w-5 h-5 text-[var(--mica-accent)]" />
+        <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">
+          YouTube Shield &amp; Stream
+        </h1>
+      </div>
+
+      {/* Universal YouTube Search / Direct Stream URL Bar */}
+      <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2.5">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-[var(--mica-text-muted)] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="Search YouTube videos or paste YouTube / Shorts / .m3u8 / .mp4 / Spotify URL…"
+            aria-label="YouTube search or stream URL"
+            className="w-full pl-11 pr-10 py-3 rounded-xl mica-surface text-sm text-[var(--mica-text)] placeholder:text-[var(--mica-text-muted)] focus:outline-none focus:border-[var(--mica-accent)]"
+          />
+          {input ? (
+            <button
+              type="button"
+              onClick={() => setInput('')}
+              aria-label="Clear input"
+              className="absolute right-3 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-lg text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          ) : null}
+        </div>
+        <button
+          type="submit"
+          disabled={loading || !input.trim()}
+          className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-sm font-semibold hover:bg-[var(--mica-accent-hover)] disabled:opacity-45 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-current" />}
+          Search / Play
+        </button>
+      </form>
+
+      {/* Live YouTube Feed Tabs */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        {YOUTUBE_FEED_TABS.map((tab) => {
+          const active = activeFeedTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setActiveFeedTab(tab.id);
+                setInput('');
+                void searchYouTube(tab.query, true);
+              }}
+              className={`px-3.5 py-2 rounded-xl text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                active
+                  ? 'mica-selected-glass text-[var(--mica-accent)] font-semibold'
+                  : 'mica-surface text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {error ? (
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+          {error}
+        </div>
+      ) : null}
+
+      {/* Active MICA Liquid Glass Video Stage */}
+      {resolved ? (
+        <section className="rounded-2xl mica-surface overflow-hidden">
+          <div
+            ref={stageRef}
+            className="relative aspect-video bg-black w-full overflow-hidden flex items-center justify-center"
+          >
+            {useShieldEmbed && resolved.embedUrl ? (
+              <iframe
+                src={resolved.embedUrl}
+                title={resolved.title}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                allowFullScreen
+                referrerPolicy="strict-origin-when-cross-origin"
+                className="w-full h-full border-0"
+              />
+            ) : (
+              <>
+                <video
+                  ref={videoRef}
+                  controls
+                  playsInline
+                  crossOrigin="anonymous"
+                  onTimeUpdate={handleVideoTimeUpdate}
+                  onError={handleVideoError}
+                  className={videoObjectClass}
+                />
+                {activeCueText ? (
+                  <div className="pointer-events-none absolute bottom-14 left-1/2 -translate-x-1/2 max-w-[85%] px-4 py-1.5 rounded-lg bg-black/78 text-white text-sm sm:text-base font-medium text-center leading-snug whitespace-pre-line shadow-lg">
+                    {activeCueText}
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
+
+          {/* MICA Android Video Control Strip */}
+          <div className="p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="min-w-0 space-y-0.5">
+                <h2 className="font-display text-base sm:text-lg font-semibold text-[var(--mica-text)] truncate">
+                  {resolved.title}
+                </h2>
+                <div className="text-xs text-[var(--mica-text-secondary)] truncate">
+                  {resolved.author} · {useShieldEmbed ? 'Privacy Shield (youtube-nocookie)' : resolved.providerLabel}
+                  {subtitleName && subtitlesEnabled ? ` · CC: ${subtitleName}` : ''}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {/* Background Audio handoff */}
+                {resolved.audioTrack ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (videoRef.current) videoRef.current.pause();
+                      if (resolved.audioTrack) {
+                        playTrack(resolved.audioTrack, [resolved.audioTrack]);
+                        notify('Playing in Background Audio Dock with 10-Band EQ.', 'accent');
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] whitespace-nowrap cursor-pointer"
+                  >
+                    <Headphones className="w-3.5 h-3.5" />
+                    Background Audio
+                  </button>
+                ) : null}
+
+                {/* HD Quality / Shield Engine Toggle (MicaHdIcon) */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQualityMenuOpen((v) => !v);
+                      setCcPanelOpen(false);
+                    }}
+                    title="Stream Engine & HD Quality"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--mica-border-strong)] text-xs font-medium text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] whitespace-nowrap cursor-pointer"
+                  >
+                    <MicaHdIcon className="w-4 h-4 text-[var(--mica-accent)]" />
+                    {useShieldEmbed
+                      ? 'Shield Embed'
+                      : resolved.qualities?.[selectedQualityIdx]?.label || 'Direct HD'}
+                  </button>
+                  {qualityMenuOpen ? (
+                    <div className="absolute right-0 mt-1.5 z-30 w-52 rounded-xl mica-surface-elevated p-2 space-y-1">
+                      <div className="px-2 py-1 text-[11px] font-medium text-[var(--mica-text-muted)]">
+                        Playback Engine
+                      </div>
+                      {resolved.qualities && resolved.qualities.length > 0
+                        ? resolved.qualities.map((q, idx) => (
+                            <button
+                              key={`${q.label}-${idx}`}
+                              type="button"
+                              onClick={() => {
+                                setUseShieldEmbed(false);
+                                setSelectedQualityIdx(idx);
+                                setQualityMenuOpen(false);
+                              }}
+                              className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs cursor-pointer ${
+                                !useShieldEmbed && selectedQualityIdx === idx
+                                  ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] font-semibold'
+                                  : 'text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
+                              }`}
+                            >
+                              Direct Stream · {q.label}
+                            </button>
+                          ))
+                        : !useShieldEmbed && (
+                            <div className="px-2.5 py-1.5 text-xs text-[var(--mica-accent)]">
+                              Direct Stream Active
+                            </div>
+                          )}
+                      {resolved.embedUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUseShieldEmbed(true);
+                            setQualityMenuOpen(false);
+                          }}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs cursor-pointer ${
+                            useShieldEmbed
+                              ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] font-semibold'
+                              : 'text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
+                          }`}
+                        >
+                          Privacy Shield (No-Cookie)
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+
+                {/* Subtitles / CC (MicaCcIcon) */}
+                {!useShieldEmbed ? (
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCcPanelOpen((v) => !v);
+                        setQualityMenuOpen(false);
+                      }}
+                      title="Subtitles (.srt / .vtt)"
+                      className={`w-9 h-9 flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+                        subtitleCues.length > 0 && subtitlesEnabled
+                          ? 'border-[var(--mica-accent)] text-[var(--mica-accent)] bg-[var(--mica-accent-soft)]'
+                          : 'border-[var(--mica-border-strong)] text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                      }`}
+                    >
+                      <MicaCcIcon className="w-4 h-4" />
+                    </button>
+                    {ccPanelOpen ? (
+                      <div className="absolute right-0 mt-1.5 z-30 w-60 rounded-xl mica-surface-elevated p-3 space-y-2.5">
+                        <div className="text-xs font-semibold text-[var(--mica-text)]">
+                          Subtitles (.srt / .vtt)
+                        </div>
+                        <input
+                          ref={subtitleFileInputRef}
+                          type="file"
+                          accept=".srt,.vtt,text/vtt,text/plain"
+                          onChange={(e) => void handleSubtitleFile(e)}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => subtitleFileInputRef.current?.click()}
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold cursor-pointer"
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          Load .SRT / .VTT File
+                        </button>
+                        {subtitleCues.length > 0 ? (
+                          <div className="flex items-center justify-between pt-1 text-xs">
+                            <span className="text-[var(--mica-text-secondary)] truncate">
+                              {subtitleCues.length} cues
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setSubtitlesEnabled((v) => !v)}
+                              className="text-[var(--mica-accent)] font-medium cursor-pointer"
+                            >
+                              {subtitlesEnabled ? 'Hide CC' : 'Show CC'}
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {/* Picture-in-Picture */}
+                {!useShieldEmbed ? (
+                  <button
+                    type="button"
+                    onClick={() => void handlePictureInPicture()}
+                    title="Picture-in-Picture (Brave / Chromium)"
+                    aria-label="Picture in picture"
+                    className="w-9 h-9 flex items-center justify-center rounded-xl border border-[var(--mica-border-strong)] text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+                  >
+                    <PictureInPicture2 className="w-4 h-4" />
+                  </button>
+                ) : null}
+
+                {/* Remote Cast (MicaCastIcon) */}
+                <button
+                  type="button"
+                  onClick={() => void handleRemoteCast()}
+                  title="Cast to TV / Remote Playback"
+                  aria-label="Cast video"
+                  className="w-9 h-9 flex items-center justify-center rounded-xl border border-[var(--mica-border-strong)] text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+                >
+                  <MicaCastIcon className="w-4 h-4" />
+                </button>
+
+                {/* Share (MicaShareIcon) */}
+                <button
+                  type="button"
+                  onClick={() => void handleShareStream()}
+                  title="Copy stream link"
+                  aria-label="Share stream"
+                  className="w-9 h-9 flex items-center justify-center rounded-xl border border-[var(--mica-border-strong)] text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+                >
+                  <MicaShareIcon className="w-4 h-4" />
+                </button>
+
+                {/* Direct Save (MicaDownloadIcon) for non-HLS direct video */}
+                {!useShieldEmbed && resolved.kind === 'direct-video' && activeVideoSrc ? (
+                  <a
+                    href={activeVideoSrc}
+                    download={`${resolved.title}.mp4`}
+                    title="Save direct video stream"
+                    aria-label="Download stream"
+                    className="w-9 h-9 flex items-center justify-center rounded-xl border border-[var(--mica-border-strong)] text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]"
+                  >
+                    <MicaDownloadIcon className="w-4 h-4" />
+                  </a>
+                ) : null}
+
+                {/* Fullscreen */}
+                <button
+                  type="button"
+                  onClick={() => void handleToggleFullscreen()}
+                  title="Fullscreen stage"
+                  aria-label="Toggle fullscreen"
+                  className="w-9 h-9 flex items-center justify-center rounded-xl border border-[var(--mica-border-strong)] text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+                >
+                  <Maximize2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Direct Stream Precision Controls: Speed, Aspect Ratio & A-B Loop */}
+            {!useShieldEmbed ? (
+              <div className="pt-3 border-t border-[var(--mica-border)] flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[var(--mica-text-muted)]">Speed</span>
+                  <div className="inline-flex items-center gap-1">
+                    {[0.5, 0.75, 1, 1.25, 1.5, 2].map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setVideoSpeed(s)}
+                        className={`px-2 py-1 rounded-lg font-tabular transition-colors cursor-pointer ${
+                          videoSpeed === s
+                            ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] font-semibold'
+                            : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                        }`}
+                      >
+                        {s}×
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[var(--mica-text-muted)]">Aspect</span>
+                  {(['fit', 'fill', '16:9', '4:3'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setAspectMode(mode)}
+                      className={`px-2 py-1 rounded-lg uppercase text-[11px] transition-colors cursor-pointer ${
+                        aspectMode === mode
+                          ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] font-semibold'
+                          : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                      }`}
+                    >
+                      {mode}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <Repeat className="w-3.5 h-3.5 text-[var(--mica-text-muted)]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const t = videoRef.current?.currentTime ?? 0;
+                      setLoopA(t);
+                      notify(`Loop point A set at ${formatDuration(t)}.`);
+                    }}
+                    className={`px-2 py-1 rounded-lg font-tabular border cursor-pointer ${
+                      loopA !== null
+                        ? 'border-[var(--mica-accent)] text-[var(--mica-accent)]'
+                        : 'border-[var(--mica-border)] text-[var(--mica-text-secondary)]'
+                    }`}
+                  >
+                    A {loopA !== null ? formatDuration(loopA) : ''}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const t = videoRef.current?.currentTime ?? 0;
+                      setLoopB(t);
+                      notify(`Loop point B set at ${formatDuration(t)}.`);
+                    }}
+                    className={`px-2 py-1 rounded-lg font-tabular border cursor-pointer ${
+                      loopB !== null
+                        ? 'border-[var(--mica-accent)] text-[var(--mica-accent)]'
+                        : 'border-[var(--mica-border)] text-[var(--mica-text-secondary)]'
+                    }`}
+                  >
+                    B {loopB !== null ? formatDuration(loopB) : ''}
+                  </button>
+                  {loopA !== null || loopB !== null ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoopA(null);
+                        setLoopB(null);
+                      }}
+                      className="text-[var(--mica-text-muted)] hover:text-rose-400 px-1.5 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
+      {/* YouTube Video Feed / Search Results Grid */}
+      {feedLoading ? (
+        <section className="space-y-3">
+          <div className="text-xs text-[var(--mica-text-secondary)] flex items-center gap-2">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--mica-accent)]" />
+            Loading YouTube Shield feed…
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[1, 2, 3, 4, 5, 6].map((n) => (
+              <div
+                key={n}
+                className="rounded-2xl mica-surface overflow-hidden animate-pulse"
+              >
+                <div className="aspect-video bg-[var(--mica-surface-hover)]" />
+                <div className="p-3 space-y-2">
+                  <div className="h-3.5 rounded bg-[var(--mica-surface-hover)] w-5/6" />
+                  <div className="h-3 rounded bg-[var(--mica-surface-hover)] w-1/2" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : ytResults.length > 0 ? (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-base font-semibold text-[var(--mica-text)]">
+              YouTube Videos
+            </h2>
+            <span className="text-xs text-[var(--mica-text-muted)] font-tabular">
+              {ytResults.length} videos
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {ytResults.map((vid) => (
+              <button
+                key={vid.videoId}
+                type="button"
+                onClick={() => {
+                  void resolveAndPlayUrl(vid.watchUrl);
+                  stageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }}
+                className="group text-left rounded-2xl mica-surface overflow-hidden hover:border-[var(--mica-border-strong)] transition-all cursor-pointer"
+              >
+                <div className="relative aspect-video bg-black overflow-hidden">
+                  <img
+                    src={vid.thumbnailUrl}
+                    alt={vid.title}
+                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                  />
+                  {vid.durationSec > 0 ? (
+                    <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-white font-tabular text-[11px]">
+                      {formatDuration(vid.durationSec)}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="p-3 space-y-1">
+                  <div className="text-sm font-medium text-[var(--mica-text)] line-clamp-2 leading-snug">
+                    {vid.title}
+                  </div>
+                  <div className="text-xs text-[var(--mica-text-secondary)] truncate">
+                    {vid.author}
+                    {vid.viewsText ? ` · ${vid.viewsText}` : ''}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Direct Streams & Recent Network Streams */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-6 rounded-2xl mica-surface p-5 space-y-3">
+          <h2 className="font-display text-sm font-semibold text-[var(--mica-text)]">
+            Direct HLS / MP4 Streams
+          </h2>
+          <div className="space-y-1.5">
+            {DEMO_DIRECT_STREAMS.map((demo) => (
+              <button
+                key={demo.url}
+                type="button"
+                onClick={() => {
+                  setInput(demo.url);
+                  void resolveAndPlayUrl(demo.url);
+                }}
+                className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] hover:border-[var(--mica-accent)] text-left transition-colors cursor-pointer"
+              >
+                <span className="text-xs font-medium text-[var(--mica-text)] truncate">
+                  {demo.label}
+                </span>
+                <Play className="w-3.5 h-3.5 text-[var(--mica-accent)] shrink-0" />
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="lg:col-span-6 rounded-2xl mica-surface p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="inline-flex items-center gap-2 font-display text-sm font-semibold text-[var(--mica-text)]">
+              <Clock className="w-4 h-4 text-[var(--mica-accent)]" />
+              Recent Network Streams
+            </span>
+            <span className="font-tabular text-xs text-[var(--mica-text-muted)]">
+              {recentStreams.length}
+            </span>
+          </div>
+
+          {recentStreams.length === 0 ? (
+            <p className="text-xs text-[var(--mica-text-muted)] py-8 text-center">
+              No recent streams yet.
+            </p>
+          ) : (
+            <div className="divide-y divide-[var(--mica-border)]">
+              {recentStreams.map((item) => (
+                <div key={item.url} className="py-2 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInput(item.url);
+                      void resolveAndPlayUrl(item.url);
+                    }}
+                    className="min-w-0 flex-1 text-left cursor-pointer"
+                  >
+                    <div className="text-xs font-medium text-[var(--mica-text)] truncate">
+                      {item.title}
+                    </div>
+                    <div className="text-[11px] text-[var(--mica-text-muted)] truncate">
+                      {item.providerLabel} · {item.url}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeRecentStream(item.url)}
+                    aria-label={`Remove ${item.title}`}
+                    className="w-7 h-7 flex items-center justify-center rounded-lg text-[var(--mica-text-muted)] hover:text-rose-400 cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

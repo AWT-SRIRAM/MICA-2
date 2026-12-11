@@ -2,6 +2,8 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type { AiDiscoverySection } from '../src/shared/types.js';
 import { unifiedMusicSearch } from './musicGateway.js';
 
+const DISCOVERY_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const;
+
 function createGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
@@ -33,44 +35,62 @@ export async function generateAiMusicDiscovery(params: {
           .slice(0, 8)
           .map((t) => `${t.title} by ${t.artist}`)
           .join('; ')
-      : 'None yet';
+      : language.toLowerCase() === 'tamil'
+        ? 'Anirudh Ravichander, AR Rahman, Yuvan Shankar Raja, Harris Jayaraj, Santhosh Narayanan'
+        : 'None yet';
 
   const prompt = `Curate 6 real, well-known, streamable ${language} songs for a "${mood}" listening session.
-Listener's recent tracks (use for taste calibration, do not duplicate them): ${historySummary}.
+Listener's taste anchors (calibrate to this style without duplicating exact recent titles): ${historySummary}.
 Return a short editorial headline, a 1-sentence mood summary, and 6 song picks with exact song title, primary artist, and a concise 1-line listening note.`;
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: prompt,
-    config: {
-      systemInstruction:
-        'You are MICA Music Curator. Recommend authentic, real-world songs that exist on JioSaavn, YouTube Music, and Apple Music. Keep copy understated, concise, and editorial.',
-      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          headline: { type: Type.STRING },
-          moodSummary: { type: Type.STRING },
-          songs: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                artist: { type: Type.STRING },
-                reason: { type: Type.STRING },
+  let rawText = '';
+  let lastErr: unknown = null;
+
+  for (const model of DISCOVERY_MODELS) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'You are MICA Music Curator. Recommend authentic, real-world songs that exist on JioSaavn, YouTube Music, and Apple Music. Keep copy understated, concise, and editorial.',
+          ...(model === 'gemini-4-hydrogen'
+            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+            : {}),
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              headline: { type: Type.STRING },
+              moodSummary: { type: Type.STRING },
+              songs: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    artist: { type: Type.STRING },
+                    reason: { type: Type.STRING },
+                  },
+                  required: ['title', 'artist', 'reason'],
+                },
               },
-              required: ['title', 'artist', 'reason'],
             },
+            required: ['headline', 'moodSummary', 'songs'],
           },
         },
-        required: ['headline', 'moodSummary', 'songs'],
-      },
-    },
-  });
+      });
+      rawText = (response.text ?? '').trim();
+      if (rawText) break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
 
-  const rawText = (response.text ?? '{}').trim();
+  if (!rawText) {
+    throw lastErr instanceof Error ? lastErr : new Error('AI Discovery failed across models.');
+  }
+
   const parsed = JSON.parse(rawText) as {
     headline?: string;
     moodSummary?: string;
@@ -79,7 +99,6 @@ Return a short editorial headline, a 1-sentence mood summary, and 6 song picks w
 
   const songs = (parsed.songs || []).slice(0, 6);
 
-  // Hydrate each AI pick against our real music gateway for 1-click streaming
   const hydrated = await Promise.all(
     songs.map(async (song) => {
       try {
@@ -110,10 +129,6 @@ Return a short editorial headline, a 1-sentence mood summary, and 6 song picks w
   };
 }
 
-/**
- * Desktop-only companion AI endpoint: Auto-Subtitle transcription (gemini-3.5-transcribe)
- * and subtitle translation (gemini-4-hydrogen) called by the Windows Tauri libmpv bridge.
- */
 export async function translateSubtitlesWithGemini(params: {
   srtContent: string;
   targetLanguage: string;

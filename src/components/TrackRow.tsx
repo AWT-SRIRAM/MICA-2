@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Heart, ListPlus, Pause, Play, Plus, Trash2 } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import type { MusicProvider, Track } from '../shared/types';
+import { MicaShareIcon } from './MicaIcons';
+import { PlayingAudioWaveBars } from './PlayingAudioWaveBars';
 import { TrackArtwork } from './TrackArtwork';
 
 export function formatDuration(seconds: number): string {
@@ -14,6 +16,8 @@ export function formatDuration(seconds: number): string {
 export function formatProviderName(provider: MusicProvider): string {
   if (provider === 'jiosaavn') return 'JioSaavn';
   if (provider === 'ytmusic') return 'YouTube Music';
+  if (provider === 'invidious') return 'Invidious';
+  if (provider === 'audius') return 'Audius';
   return 'iTunes';
 }
 
@@ -43,6 +47,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
     playlists,
     addToPlaylist,
     createPlaylist,
+    shareTrack,
   } = useMica();
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -72,21 +77,26 @@ export const TrackRow: React.FC<TrackRowProps> = ({
     <div
       className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors duration-150 ${
         isCurrent
-          ? 'bg-[var(--mica-accent-soft)]'
-          : 'hover:bg-[var(--mica-surface-hover)]'
+          ? 'mica-selected-glass'
+          : 'hover:bg-[var(--mica-surface-hover)] border border-transparent'
       }`}
     >
-      {/* Index / Play button */}
+      {/* Index / PlayingAudioWaveBars / Play button */}
       <button
         type="button"
         onClick={handlePlayClick}
         aria-label={isCurrent && isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
         className="w-8 h-8 shrink-0 flex items-center justify-center rounded-lg text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] transition-colors cursor-pointer"
       >
-        {isCurrent && isPlaying ? (
-          <Pause className="w-4 h-4 text-[var(--mica-accent)]" />
-        ) : isCurrent ? (
-          <Play className="w-4 h-4 text-[var(--mica-accent)] fill-current" />
+        {isCurrent ? (
+          <>
+            <span className="group-hover:hidden flex items-center justify-center">
+              <PlayingAudioWaveBars isPlaying={isPlaying} height={15} />
+            </span>
+            <span className="hidden group-hover:flex items-center justify-center text-[var(--mica-accent)]">
+              {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
+            </span>
+          </>
         ) : (
           <>
             {typeof index === 'number' ? (
@@ -158,6 +168,16 @@ export const TrackRow: React.FC<TrackRowProps> = ({
           }`}
         >
           <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void shareTrack(track)}
+          aria-label="Share MICA song code"
+          title="Share MICA:SONG code"
+          className="hidden sm:flex w-9 h-9 items-center justify-center rounded-lg text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] transition-colors cursor-pointer"
+        >
+          <MicaShareIcon className="w-4 h-4" />
         </button>
 
         <button
