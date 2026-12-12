@@ -48,6 +48,7 @@ import {
 } from '../storage/offlineAudio';
 
 export type ActiveView = 'home' | 'search' | 'shield' | 'local-cinema' | 'library' | 'jam' | 'settings';
+export type LibraryTabId = 'favorites' | 'playlists' | 'downloaded' | 'history';
 export type ActiveDrawer = 'none' | 'eq' | 'lyrics' | 'queue';
 
 export interface TopArtistStat {
@@ -70,6 +71,10 @@ interface MicaContextValue {
   goBack: () => void;
   selectedPlaylistId: string | null;
   setSelectedPlaylistId: (id: string | null) => void;
+  libraryTab: LibraryTabId;
+  setLibraryTab: (tab: LibraryTabId) => void;
+  nowPlayingOpen: boolean;
+  setNowPlayingOpen: (open: boolean) => void;
   activeDrawer: ActiveDrawer;
   toggleDrawer: (drawer: Exclude<ActiveDrawer, 'none'>) => void;
   closeDrawer: () => void;
@@ -227,6 +232,8 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [activeView, setActiveViewRaw] = useState<ActiveView>('home');
   const [tabHistory, setTabHistory] = useState<ActiveView[]>([]);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [libraryTab, setLibraryTab] = useState<LibraryTabId>('favorites');
+  const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>('none');
   const [pendingShieldUrl, setPendingShieldUrl] = useState('');
   const [savingOnlinePlaylistKeys, setSavingOnlinePlaylistKeys] = useState<Set<string>>(new Set());
@@ -1547,6 +1554,10 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     goBack,
     selectedPlaylistId,
     setSelectedPlaylistId,
+    libraryTab,
+    setLibraryTab,
+    nowPlayingOpen,
+    setNowPlayingOpen,
     activeDrawer,
     toggleDrawer,
     closeDrawer,

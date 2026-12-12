@@ -39,6 +39,7 @@ export const PlayerDock: React.FC = () => {
     sleepTimerSec,
     activeDrawer,
     toggleDrawer,
+    setNowPlayingOpen,
     togglePlay,
     playNext,
     playPrev,
@@ -173,24 +174,31 @@ export const PlayerDock: React.FC = () => {
       <div className="flex items-center gap-3 min-w-0 w-[30%] max-w-[340px]">
         {currentTrack ? (
           <>
-            <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-[var(--mica-border)]">
-              <TrackArtwork
-                src={currentTrack.artworkUrl}
-                alt={currentTrack.title}
-                className="w-full h-full"
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 min-w-0">
-                <PlayingAudioWaveBars isPlaying={isPlaying} height={13} />
-                <div className="text-sm font-medium text-[var(--mica-text)] truncate">
-                  {currentTrack.title}
+            <button
+              type="button"
+              onClick={() => setNowPlayingOpen(true)}
+              title="Open Now Playing"
+              className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer group"
+            >
+              <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-[var(--mica-border)] group-hover:scale-105 transition-transform">
+                <TrackArtwork
+                  src={currentTrack.artworkUrl}
+                  alt={currentTrack.title}
+                  className="w-full h-full"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 min-w-0">
+                  <PlayingAudioWaveBars isPlaying={isPlaying} height={13} />
+                  <div className="text-sm font-medium text-[var(--mica-text)] truncate group-hover:text-[var(--mica-accent)] transition-colors">
+                    {currentTrack.title}
+                  </div>
+                </div>
+                <div className="text-xs text-[var(--mica-text-secondary)] truncate">
+                  {currentTrack.artist}
                 </div>
               </div>
-              <div className="text-xs text-[var(--mica-text-secondary)] truncate">
-                {currentTrack.artist}
-              </div>
-            </div>
+            </button>
             <button
               type="button"
               onClick={() => void toggleFavorite(currentTrack)}

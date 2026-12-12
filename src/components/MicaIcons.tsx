@@ -97,3 +97,61 @@ export const MicaHdIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => 
     />
   </svg>
 );
+
+export const MicaHomeIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M4.5 10.6L11.2 4.6a1.2 1.2 0 0 1 1.6 0l6.7 6a1.2 1.2 0 0 1 .4.9v7.2a1.8 1.8 0 0 1-1.8 1.8h-3.6a.9.9 0 0 1-.9-.9v-4.2a1.6 1.6 0 0 0-3.2 0v4.2a.9.9 0 0 1-.9.9H5.9a1.8 1.8 0 0 1-1.8-1.8v-7.2c0-.34.15-.67.4-.9Z"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+export const MicaSearchIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <circle cx="11" cy="11" r="6.8" stroke="currentColor" strokeWidth="1.9" />
+    <path d="M16.2 16.2L20.2 20.2" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+  </svg>
+);
+
+export const MicaPlaylistsIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path d="M4 6.5h11M4 11.5h11M4 16.5h7" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+    <path d="M16.5 17.5V10l4-1.2v6.9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    <circle cx="15" cy="17.8" r="1.8" fill="currentColor" />
+  </svg>
+);
+
+export const MicaYouTubeIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <rect x="2.8" y="5.2" width="18.4" height="13.6" rx="4.2" stroke="currentColor" strokeWidth="1.9" />
+    <path d="M10.2 9.2l5.2 2.8-5.2 2.8V9.2Z" fill="currentColor" />
+  </svg>
+);
+
+export const MicaLibraryIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <rect x="4" y="4.5" width="7" height="7" rx="1.8" stroke="currentColor" strokeWidth="1.8" />
+    <rect x="13" y="4.5" width="7" height="7" rx="1.8" stroke="currentColor" strokeWidth="1.8" />
+    <rect x="4" y="13.5" width="7" height="7" rx="1.8" stroke="currentColor" strokeWidth="1.8" />
+    <rect x="13" y="13.5" width="7" height="7" rx="1.8" stroke="currentColor" strokeWidth="1.8" />
+  </svg>
+);
+
+export const MicaJamIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+    <path d="M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    <path d="M4.8 19.2a10.2 10.2 0 0 1 0-14.4M19.2 4.8a10.2 10.2 0 0 1 0 14.4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+  </svg>
+);
+
+export const MicaSettingsIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <circle cx="12" cy="12" r="3.2" stroke="currentColor" strokeWidth="1.9" />
+    <path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6L18 18M18 6l-1.4 1.4M7.4 16.6L6 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+  </svg>
+);

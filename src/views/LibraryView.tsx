@@ -25,6 +25,8 @@ export const LibraryView: React.FC = () => {
     history,
     selectedPlaylistId,
     setSelectedPlaylistId,
+    libraryTab: tab,
+    setLibraryTab: setTab,
     createPlaylist,
     renamePlaylist,
     deletePlaylist,
@@ -36,7 +38,6 @@ export const LibraryView: React.FC = () => {
     decodeAndApplyShare,
   } = useMica();
 
-  const [tab, setTab] = useState<LibraryTab>(selectedPlaylistId ? 'playlists' : 'favorites');
   const [newName, setNewName] = useState('');
   const [importOpen, setImportOpen] = useState(false);
   const [importCode, setImportCode] = useState('');

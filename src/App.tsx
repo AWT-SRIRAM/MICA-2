@@ -1,20 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Compass,
   HardDrive,
-  Home,
-  Library,
   ListMusic,
   Plus,
   Radio,
-  Search,
-  Settings,
-  Shield,
 } from 'lucide-react';
 import { MicaProvider, useMica, type ActiveView } from './context/MicaContext';
 import { platformAdapter } from './platform/adapter';
+import {
+  MicaHomeIcon,
+  MicaJamIcon,
+  MicaLibraryIcon,
+  MicaPlaylistsIcon,
+  MicaSearchIcon,
+  MicaSettingsIcon,
+  MicaYouTubeIcon,
+} from './components/MicaIcons';
 import { IntroTourModal } from './components/IntroTourModal';
+import { NowPlayingModal } from './components/NowPlayingModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PlayerDock } from './components/PlayerDock';
 import { PlayerDrawers } from './components/PlayerDrawers';
@@ -26,23 +31,28 @@ import { LibraryView } from './views/LibraryView';
 import { JamSyncView } from './views/JamSyncView';
 import { SettingsView } from './views/SettingsView';
 
+type NavActionId = ActiveView | 'playlists';
+
 const SIDEBAR_NAV_ITEMS: Array<{
-  id: ActiveView;
+  id: NavActionId;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'home', label: 'Home', icon: Home },
-  { id: 'search', label: 'Search', icon: Search },
-  { id: 'shield', label: 'YouTube', icon: Shield },
+  { id: 'home', label: 'Home', icon: MicaHomeIcon },
+  { id: 'search', label: 'Search', icon: MicaSearchIcon },
+  { id: 'playlists', label: 'Playlists', icon: MicaPlaylistsIcon },
+  { id: 'shield', label: 'YouTube', icon: MicaYouTubeIcon },
   ...(platformAdapter.isDesktop
-    ? [{ id: 'local-cinema' as ActiveView, label: 'Local PC', icon: HardDrive }]
+    ? [{ id: 'local-cinema' as NavActionId, label: 'Local PC', icon: HardDrive }]
     : []),
-  { id: 'library', label: 'Library', icon: Library },
-  { id: 'jam', label: 'Jam Sync', icon: Radio },
-  { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'library', label: 'Library', icon: MicaLibraryIcon },
+  { id: 'jam', label: 'Jam Sync', icon: MicaJamIcon },
+  { id: 'settings', label: 'Settings', icon: MicaSettingsIcon },
 ];
 
-const TOP_NAV_ITEMS = SIDEBAR_NAV_ITEMS.filter((item) => item.id !== 'settings');
+const TOP_NAV_ITEMS = SIDEBAR_NAV_ITEMS.filter(
+  (item) => item.id !== 'settings' && item.id !== 'jam'
+);
 
 const MicaShell: React.FC = () => {
   const {
@@ -53,13 +63,38 @@ const MicaShell: React.FC = () => {
     playlists,
     selectedPlaylistId,
     setSelectedPlaylistId,
+    libraryTab,
+    setLibraryTab,
     createPlaylist,
     jamRoom,
     toast,
   } = useMica();
 
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
+  const topSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [sidebarPlOpen, setSidebarPlOpen] = useState(false);
+
+  const handleNavSelect = (navId: NavActionId) => {
+    if (navId === 'playlists') {
+      setLibraryTab('playlists');
+      setActiveView('library');
+      return;
+    }
+    if (navId === 'library' && libraryTab === 'playlists' && !selectedPlaylistId) {
+      setLibraryTab('favorites');
+    }
+    setActiveView(navId);
+  };
+
+  const isNavActive = (navId: NavActionId): boolean => {
+    if (navId === 'playlists') {
+      return activeView === 'library' && libraryTab === 'playlists';
+    }
+    if (navId === 'library') {
+      return activeView === 'library' && libraryTab !== 'playlists';
+    }
+    return activeView === navId;
+  };
   const [sidebarPlName, setSidebarPlName] = useState('');
   const [tourOpen, setTourOpen] = useState(() => {
     try {
@@ -83,6 +118,12 @@ const MicaShell: React.FC = () => {
       if (e.altKey && e.key === 'ArrowLeft') {
         e.preventDefault();
         goBack();
+      } else if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const tag = (document.activeElement?.tagName || '').toLowerCase();
+        if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
+          e.preventDefault();
+          topSearchInputRef.current?.focus();
+        }
       } else if (e.key === 'Escape' && canGoBack) {
         const tag = (document.activeElement?.tagName || '').toLowerCase();
         if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
@@ -113,20 +154,20 @@ const MicaShell: React.FC = () => {
     <div className="h-screen w-screen overflow-hidden mica-canvas-bg flex flex-col">
       {/* Main Row: 248px Left Sidebar + Workspace */}
       <div className="flex-1 min-h-0 flex">
-        {/* 248px Desktop Sidebar */}
-        <aside className="mica-sidebar hidden lg:flex w-[248px] shrink-0 flex-col justify-between p-4">
-          <div className="space-y-6 min-h-0 flex flex-col">
+        {/* 248px Desktop/Laptop Sidebar */}
+        <aside className="mica-sidebar hidden md:flex w-[248px] shrink-0 flex-col justify-between p-4 gap-3">
+          <div className="space-y-5 flex-1 min-h-0 flex flex-col">
             {/* Brand mark */}
             <button
               type="button"
               onClick={() => setActiveView('home')}
-              className="flex items-center gap-3 px-2 py-1 text-left cursor-pointer group"
+              className="flex items-center gap-3 px-2 py-1 text-left cursor-pointer group shrink-0"
             >
-              <div className="w-12 h-12 rounded-xl overflow-hidden bg-[#03060C] border border-[var(--mica-border-strong)] shadow-md shrink-0">
+              <div className="w-11 h-11 rounded-xl overflow-hidden bg-[#03060C] border border-[var(--mica-border-strong)] shadow-md shrink-0">
                 <img
                   src="/mica-logo.png"
                   alt="MICA"
-                  className="w-full h-full object-cover scale-110 transition-transform duration-200 group-hover:scale-115"
+                  className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
                 />
               </div>
               <span className="font-display text-xl font-bold tracking-tight text-[var(--mica-text)] whitespace-nowrap">
@@ -135,14 +176,14 @@ const MicaShell: React.FC = () => {
             </button>
 
             {/* Primary Navigation */}
-            <nav aria-label="Sidebar navigation" className="space-y-1">
+            <nav aria-label="Sidebar navigation" className="space-y-1 shrink-0">
               {SIDEBAR_NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-                const active = activeView === id;
+                const active = isNavActive(id);
                 return (
                   <button
                     key={id}
                     type="button"
-                    onClick={() => setActiveView(id)}
+                    onClick={() => handleNavSelect(id)}
                     className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
                       active
                         ? 'mica-selected-glass text-[var(--mica-accent)]'
@@ -234,7 +275,7 @@ const MicaShell: React.FC = () => {
         <div className="flex-1 min-w-0 flex flex-col">
           {/* Clean 3-Zone Top Bar */}
           <header className="h-14 lg:h-16 px-4 lg:px-8 border-b border-[var(--mica-border)] flex items-center justify-between gap-8 shrink-0">
-            {/* Zone 1: Back Button (when nested) + Single-line Brand Lockup */}
+            {/* Zone 1: Back Button + Brand Lockup */}
             <div className="flex items-center gap-2 shrink-0">
               {canGoBack ? (
                 <button
@@ -250,13 +291,13 @@ const MicaShell: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveView('home')}
-                className="flex items-center gap-2.5 shrink-0 cursor-pointer group"
+                className="flex items-center gap-2.5 shrink-0 cursor-pointer group md:hidden"
               >
-                <div className="w-10 h-10 rounded-xl overflow-hidden bg-[#03060C] border border-[var(--mica-border-strong)] shadow-sm shrink-0">
+                <div className="w-9 h-9 rounded-xl overflow-hidden bg-[#03060C] border border-[var(--mica-border-strong)] shadow-sm shrink-0">
                   <img
                     src="/mica-logo.png"
                     alt="MICA"
-                    className="w-full h-full object-cover scale-110"
+                    className="w-full h-full object-cover"
                   />
                 </div>
                 <span className="font-display text-lg font-bold tracking-tight text-[var(--mica-text)] whitespace-nowrap">
@@ -265,40 +306,65 @@ const MicaShell: React.FC = () => {
               </button>
             </div>
 
-            {/* Zone 2: 5 Concise Single-Line Navigation Links */}
-            <nav
-              aria-label="Primary navigation"
-              className="hidden md:flex items-center gap-6 text-sm font-medium text-[var(--mica-text-secondary)]"
-            >
-              {TOP_NAV_ITEMS.map(({ id, label }) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setActiveView(id)}
-                  className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    activeView === id
-                      ? 'text-[var(--mica-text)] font-semibold'
-                      : 'hover:text-[var(--mica-text)]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </nav>
+            {/* Zone 2: Top Navigation Links (Home, Search, Playlists, YouTube, Library) + Quick Search */}
+            <div className="hidden md:flex items-center gap-4 lg:gap-5 flex-1 min-w-0">
+              <nav
+                aria-label="Primary navigation"
+                className="flex items-center gap-3 lg:gap-4 text-xs lg:text-sm font-medium text-[var(--mica-text-secondary)] shrink-0"
+              >
+                {TOP_NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+                  const active = isNavActive(id);
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => handleNavSelect(id)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        active
+                          ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] font-semibold'
+                          : 'hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      {label}
+                    </button>
+                  );
+                })}
+              </nav>
 
-            {/* Zone 3: 1 Primary Action (plus mobile settings access on < lg) */}
+              <div className="relative flex-1 max-w-xs hidden xl:block">
+                <MicaSearchIcon className="w-3.5 h-3.5 text-[var(--mica-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  ref={topSearchInputRef}
+                  type="text"
+                  value={quickSearchQuery}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setQuickSearchQuery(val);
+                    if (val.trim()) setActiveView('search');
+                  }}
+                  onFocus={() => {
+                    if (quickSearchQuery.trim()) setActiveView('search');
+                  }}
+                  placeholder="What do you want to play? (/)"
+                  className="w-full pl-8 pr-3 py-1.5 rounded-full bg-[var(--mica-surface)] border border-[var(--mica-border)] text-xs text-[var(--mica-text)] placeholder:text-[var(--mica-text-muted)] focus:outline-none focus:border-[var(--mica-accent)]"
+                />
+              </div>
+            </div>
+
+            {/* Zone 3: Settings (mobile) + Jam Sync */}
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setActiveView('settings')}
                 aria-label="Open settings"
-                className={`lg:hidden w-9 h-9 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                className={`md:hidden w-9 h-9 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
                   activeView === 'settings'
                     ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)]'
                     : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
                 }`}
               >
-                <Settings className="w-4 h-4" />
+                <MicaSettingsIcon className="w-4 h-4" />
               </button>
               <button
                 type="button"
@@ -335,8 +401,9 @@ const MicaShell: React.FC = () => {
         </div>
       </div>
 
-      {/* Rose-Glow Intro Feature Tour */}
+      {/* Rose-Glow Intro Feature Tour & Spotify-Style Now Playing Modal */}
       <IntroTourModal open={tourOpen} onClose={closeTour} />
+      <NowPlayingModal />
 
       {/* Slide-over Drawers (10-Band EQ, Synced Lyrics, Queue) */}
       <PlayerDrawers />
@@ -344,18 +411,18 @@ const MicaShell: React.FC = () => {
       {/* Persistent 80px Bottom Player Dock */}
       <PlayerDock />
 
-      {/* Mobile Bottom Navigation Bar (< lg) */}
+      {/* Mobile Bottom Navigation Bar (< md) */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden mica-dock border-t border-[var(--mica-border)] grid grid-cols-5 h-14 shrink-0 z-30"
+        className="md:hidden mica-dock border-t border-[var(--mica-border)] grid grid-cols-5 h-14 shrink-0 z-30"
       >
-        {TOP_NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-          const active = activeView === id;
+        {TOP_NAV_ITEMS.slice(0, 5).map(({ id, label, icon: Icon }) => {
+          const active = isNavActive(id);
           return (
             <button
               key={id}
               type="button"
-              onClick={() => setActiveView(id)}
+              onClick={() => handleNavSelect(id)}
               className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
                 active ? 'text-[var(--mica-accent)]' : 'text-[var(--mica-text-muted)]'
               }`}
