@@ -5,7 +5,6 @@ import {
   Pause,
   Play,
   Repeat1,
-  SlidersHorizontal,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -433,20 +432,6 @@ export const PlayerDock: React.FC = () => {
           }`}
         >
           <MicaLyricsIcon className="w-4 h-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => toggleDrawer('eq')}
-          aria-label="Toggle equalizer"
-          title="Equalizer"
-          className={`w-9 h-9 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
-            activeDrawer === 'eq'
-              ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)]'
-              : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
-          }`}
-        >
-          <SlidersHorizontal className="w-4 h-4" />
         </button>
 
         <button

@@ -5,7 +5,6 @@ import {
   Pause,
   Play,
   Repeat1,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import {
@@ -214,17 +213,6 @@ export const NowPlayingModal: React.FC = () => {
               >
                 <MicaShareIcon className="w-4 h-4" />
                 Share
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setNowPlayingOpen(false);
-                  toggleDrawer('eq');
-                }}
-                className="inline-flex items-center gap-1.5 text-xs hover:text-white cursor-pointer"
-              >
-                <SlidersHorizontal className="w-4 h-4" />
-                EQ
               </button>
             </div>
           </div>

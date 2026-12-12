@@ -45,6 +45,7 @@ const RECENT_STREAMS_KEY = 'mica:recent-network-streams';
 
 const YOUTUBE_FEED_TABS = [
   { id: 'tamil-4k', label: 'Tamil 4K', query: 'Anirudh AR Rahman Tamil official 4K video song' },
+  { id: 'shorts', label: 'Shorts', query: 'Tamil music trending #shorts' },
   { id: 'trending', label: 'Trending Music', query: 'Trending official music videos 2025' },
   { id: 'concerts', label: 'Live Concerts', query: 'AR Rahman Anirudh live concert 4K' },
   { id: 'hindi', label: 'Hindi Hits', query: 'Arijit Singh Pritam official 4K video song' },

@@ -1,11 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Compass,
+  Film,
   HardDrive,
   ListMusic,
   Plus,
-  Radio,
 } from 'lucide-react';
 import { MicaProvider, useMica, type ActiveView } from './context/MicaContext';
 import { platformAdapter } from './platform/adapter';
@@ -31,7 +30,7 @@ import { LibraryView } from './views/LibraryView';
 import { JamSyncView } from './views/JamSyncView';
 import { SettingsView } from './views/SettingsView';
 
-type NavActionId = ActiveView | 'playlists';
+type NavActionId = ActiveView | 'playlists' | 'shorts';
 
 const SIDEBAR_NAV_ITEMS: Array<{
   id: NavActionId;
@@ -42,6 +41,7 @@ const SIDEBAR_NAV_ITEMS: Array<{
   { id: 'search', label: 'Search', icon: MicaSearchIcon },
   { id: 'playlists', label: 'Playlists', icon: MicaPlaylistsIcon },
   { id: 'shield', label: 'YouTube', icon: MicaYouTubeIcon },
+  { id: 'shorts', label: 'Shorts', icon: Film },
   ...(platformAdapter.isDesktop
     ? [{ id: 'local-cinema' as NavActionId, label: 'Local PC', icon: HardDrive }]
     : []),
@@ -50,8 +50,8 @@ const SIDEBAR_NAV_ITEMS: Array<{
   { id: 'settings', label: 'Settings', icon: MicaSettingsIcon },
 ];
 
-const TOP_NAV_ITEMS = SIDEBAR_NAV_ITEMS.filter(
-  (item) => item.id !== 'settings' && item.id !== 'jam'
+const MOBILE_NAV_ITEMS = SIDEBAR_NAV_ITEMS.filter((item) =>
+  ['home', 'search', 'playlists', 'shield', 'library'].includes(item.id)
 );
 
 const MicaShell: React.FC = () => {
@@ -65,6 +65,7 @@ const MicaShell: React.FC = () => {
     setSelectedPlaylistId,
     libraryTab,
     setLibraryTab,
+    openInShield,
     createPlaylist,
     jamRoom,
     toast,
@@ -80,6 +81,10 @@ const MicaShell: React.FC = () => {
       setActiveView('library');
       return;
     }
+    if (navId === 'shorts') {
+      openInShield('Tamil music trending #shorts');
+      return;
+    }
     if (navId === 'library' && libraryTab === 'playlists' && !selectedPlaylistId) {
       setLibraryTab('favorites');
     }
@@ -89,6 +94,9 @@ const MicaShell: React.FC = () => {
   const isNavActive = (navId: NavActionId): boolean => {
     if (navId === 'playlists') {
       return activeView === 'library' && libraryTab === 'playlists';
+    }
+    if (navId === 'shorts') {
+      return false;
     }
     if (navId === 'library') {
       return activeView === 'library' && libraryTab !== 'playlists';
@@ -271,124 +279,75 @@ const MicaShell: React.FC = () => {
           </div>
         </aside>
 
-        {/* Right Workspace Column */}
+        {/* Right Workspace Column (Spotify Web-style full-height canvas, no top bar) */}
         <div className="flex-1 min-w-0 flex flex-col">
-          {/* Clean 3-Zone Top Bar */}
-          <header className="h-14 lg:h-16 px-4 lg:px-8 border-b border-[var(--mica-border)] flex items-center justify-between gap-8 shrink-0">
-            {/* Zone 1: Back Button + Brand Lockup */}
-            <div className="flex items-center gap-2 shrink-0">
-              {canGoBack ? (
-                <button
-                  type="button"
-                  onClick={goBack}
-                  aria-label="Go back"
-                  title="Go back (Alt + Left)"
-                  className="w-9 h-9 rounded-xl flex items-center justify-center border border-[var(--mica-border)] text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                </button>
-              ) : null}
-              <button
-                type="button"
-                onClick={() => setActiveView('home')}
-                className="flex items-center gap-2.5 shrink-0 cursor-pointer group md:hidden"
-              >
-                <div className="w-9 h-9 rounded-xl overflow-hidden bg-[#03060C] border border-[var(--mica-border-strong)] shadow-sm shrink-0">
-                  <img
-                    src="/mica-logo.png"
-                    alt="MICA"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <span className="font-display text-lg font-bold tracking-tight text-[var(--mica-text)] whitespace-nowrap">
-                  MICA
-                </span>
-              </button>
-            </div>
-
-            {/* Zone 2: Top Navigation Links (Home, Search, Playlists, YouTube, Library) + Quick Search */}
-            <div className="hidden md:flex items-center gap-4 lg:gap-5 flex-1 min-w-0">
-              <nav
-                aria-label="Primary navigation"
-                className="flex items-center gap-3 lg:gap-4 text-xs lg:text-sm font-medium text-[var(--mica-text-secondary)] shrink-0"
-              >
-                {TOP_NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-                  const active = isNavActive(id);
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => handleNavSelect(id)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        active
-                          ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] font-semibold'
-                          : 'hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                      {label}
-                    </button>
-                  );
-                })}
-              </nav>
-
-              <div className="relative flex-1 max-w-xs hidden xl:block">
-                <MicaSearchIcon className="w-3.5 h-3.5 text-[var(--mica-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  ref={topSearchInputRef}
-                  type="text"
-                  value={quickSearchQuery}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setQuickSearchQuery(val);
-                    if (val.trim()) setActiveView('search');
-                  }}
-                  onFocus={() => {
-                    if (quickSearchQuery.trim()) setActiveView('search');
-                  }}
-                  placeholder="What do you want to play? (/)"
-                  className="w-full pl-8 pr-3 py-1.5 rounded-full bg-[var(--mica-surface)] border border-[var(--mica-border)] text-xs text-[var(--mica-text)] placeholder:text-[var(--mica-text-muted)] focus:outline-none focus:border-[var(--mica-accent)]"
-                />
-              </div>
-            </div>
-
-            {/* Zone 3: Settings (mobile) + Jam Sync */}
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setActiveView('settings')}
-                aria-label="Open settings"
-                className={`md:hidden w-9 h-9 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
-                  activeView === 'settings'
-                    ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)]'
-                    : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
-                }`}
-              >
-                <MicaSettingsIcon className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView(activeView === 'jam' ? 'shield' : 'jam')}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {activeView === 'jam' ? (
-                  <>
-                    <Compass className="w-3.5 h-3.5" />
-                    YouTube Shield
-                  </>
-                ) : (
-                  <>
-                    <Radio className="w-3.5 h-3.5" />
-                    {jamRoom ? `Jam ${jamRoom.roomCode}` : 'Jam Sync'}
-                  </>
-                )}
-              </button>
-            </div>
-          </header>
-
           {/* Main Scrollable Viewport */}
-          <main className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 pt-6">
-            <div className="max-w-[1180px] mx-auto">
+          <main className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 pt-5">
+            <div className="max-w-[1220px] mx-auto space-y-5">
+              {/* Compact Inline Spotify-Style Action Strip (Back, Quick Search, Jam Pill) */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                  {canGoBack ? (
+                    <button
+                      type="button"
+                      onClick={goBack}
+                      aria-label="Go back"
+                      title="Go back (Alt + Left)"
+                      className="w-9 h-9 rounded-full flex items-center justify-center mica-surface text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer shrink-0"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('home')}
+                    className="flex items-center gap-2 md:hidden shrink-0 cursor-pointer"
+                  >
+                    <div className="w-8 h-8 rounded-lg overflow-hidden bg-[#03060C] border border-[var(--mica-border-strong)]">
+                      <img src="/mica-logo.png" alt="MICA" className="w-full h-full object-cover" />
+                    </div>
+                    <span className="font-display text-base font-bold text-[var(--mica-text)]">MICA</span>
+                  </button>
+                  <div className="relative flex-1 max-w-md hidden sm:block">
+                    <MicaSearchIcon className="w-4 h-4 text-[var(--mica-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      ref={topSearchInputRef}
+                      type="text"
+                      value={quickSearchQuery}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setQuickSearchQuery(val);
+                        if (val.trim()) setActiveView('search');
+                      }}
+                      onFocus={() => {
+                        if (quickSearchQuery.trim()) setActiveView('search');
+                      }}
+                      placeholder="What do you want to play? (/)"
+                      className="w-full pl-10 pr-4 py-2 rounded-full mica-surface text-xs sm:text-sm text-[var(--mica-text)] placeholder:text-[var(--mica-text-muted)] focus:outline-none focus:border-[var(--mica-accent)]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('settings')}
+                    aria-label="Open settings"
+                    className="md:hidden w-9 h-9 flex items-center justify-center rounded-full mica-surface text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+                  >
+                    <MicaSettingsIcon className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('jam')}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] transition-colors whitespace-nowrap cursor-pointer shadow-sm"
+                  >
+                    <MicaJamIcon className="w-3.5 h-3.5" />
+                    {jamRoom ? `Jam ${jamRoom.roomCode}` : 'Jam Sync'}
+                  </button>
+                </div>
+              </div>
+
               {activeView === 'home' && <HomeView onQuickSearch={handleQuickSearch} />}
               {activeView === 'search' && <SearchView initialQuery={quickSearchQuery} />}
               {activeView === 'shield' && <ShieldStreamView />}
@@ -416,7 +375,7 @@ const MicaShell: React.FC = () => {
         aria-label="Mobile navigation"
         className="md:hidden mica-dock border-t border-[var(--mica-border)] grid grid-cols-5 h-14 shrink-0 z-30"
       >
-        {TOP_NAV_ITEMS.slice(0, 5).map(({ id, label, icon: Icon }) => {
+        {MOBILE_NAV_ITEMS.map(({ id, label, icon: Icon }) => {
           const active = isNavActive(id);
           return (
             <button

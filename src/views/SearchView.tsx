@@ -159,30 +159,6 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start">
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl mica-surface overflow-x-auto max-w-full">
-            {(
-              [
-                ['all', 'All Sources'],
-                ['jiosaavn', 'JioSaavn'],
-                ['ytmusic', 'YT Music'],
-                ['audius', 'Audius'],
-                ['itunes', 'iTunes'],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setProvider(id)}
-                className={`px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  provider === id
-                    ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)]'
-                    : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
           <button
             type="button"
             onClick={() => openInShield(trimmedQuery || 'Trending Music Videos 2025')}
@@ -442,7 +418,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
             No matching tracks found for &ldquo;{query}&rdquo;
           </p>
           <p className="text-xs text-[var(--mica-text-muted)]">
-            Try switching source filter to All Sources or refining the artist name.
+            Try refining the song or artist name.
           </p>
         </div>
       ) : null}

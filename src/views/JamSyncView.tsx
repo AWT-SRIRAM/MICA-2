@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Check, Copy, Crown, Headphones, LogOut, Radio, Smartphone, Users } from 'lucide-react';
+import { Check, Copy, Crown, Headphones, LogOut, Smartphone, Users } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
+import { MicaJamIcon } from '../components/MicaIcons';
 import type { JamBridgeMode } from '../shared/types';
 import { TrackArtwork } from '../components/TrackArtwork';
 
@@ -48,7 +49,7 @@ export const JamSyncView: React.FC = () => {
           <div className="rounded-2xl mica-surface p-6 space-y-5">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-[var(--mica-accent)]">
-                <Radio className="w-4 h-4" />
+                <MicaJamIcon className="w-4 h-4" />
                 <span className="text-xs font-semibold">Host</span>
               </div>
               <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
@@ -79,7 +80,7 @@ export const JamSyncView: React.FC = () => {
                     : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
                 }`}
               >
-                <Radio className="w-3.5 h-3.5" />
+                <MicaJamIcon className="w-3.5 h-3.5" />
                 Web Room (6-Char)
               </button>
             </div>
