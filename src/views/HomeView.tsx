@@ -3,6 +3,7 @@ import { ArrowLeft, Compass, Heart, ListMusic, Loader2, Lock, Play, Sparkles } f
 import { useMica } from '../context/MicaContext';
 import type { AiDiscoverySection, OnlinePlaylist, Track } from '../shared/types';
 import { TrackArtwork } from '../components/TrackArtwork';
+import { MicaDiceShuffleIcon } from '../components/MicaIcons';
 import { TrackRow } from '../components/TrackRow';
 
 const MICA_CATEGORIES = [
@@ -227,14 +228,32 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
             </p>
           </div>
           {quickPicks.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => playTrack(quickPicks[0], quickPicks)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] cursor-pointer shrink-0"
-            >
-              <Play className="w-3.5 h-3.5 fill-current" />
-              Play All
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const pool = shelves.tamil.length > 0 ? shelves.tamil : quickPicks;
+                  const pick = pool[Math.floor(Math.random() * pool.length)];
+                  if (pick) {
+                    playTrack(pick, pool);
+                    notify(`Playing random Tamil pick: "${pick.title}"`, 'accent');
+                  }
+                }}
+                title="Play a random Tamil song"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full mica-surface border border-[var(--mica-border-strong)] text-xs font-semibold text-[var(--mica-accent)] hover:brightness-110 cursor-pointer"
+              >
+                <MicaDiceShuffleIcon className="w-3.5 h-3.5" />
+                Random Tamil
+              </button>
+              <button
+                type="button"
+                onClick={() => playTrack(quickPicks[0], quickPicks)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                Play All
+              </button>
+            </div>
           ) : null}
         </div>
 

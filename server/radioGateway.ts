@@ -12,13 +12,13 @@ export interface RadioStation {
 
 const CURATED_FOCUS_STATIONS: RadioStation[] = [
   {
-    id: 'radio:100-5-fm',
-    name: '100.5 FM',
-    genre: '100.5 FM • Live Hits',
-    country: 'Live Broadcast',
-    streamUrl: 'https://stream.revma.ihrhls.com/zc973',
+    id: 'radio:kodai-fm-100-5',
+    name: 'Kodai FM 100.5',
+    genre: 'Tamil Nadu • Akashvani 100.5 FM',
+    country: 'India',
+    streamUrl: 'https://air.pc.cdn.bitgravity.com/air/live/pbaudio051/chunklist.m3u8',
     artworkUrl: '',
-    bitrate: 'Live FM',
+    bitrate: 'Live HLS',
   },
   {
     id: 'radio:fcc-coderadio',
