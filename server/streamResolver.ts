@@ -253,27 +253,71 @@ async function searchYouTubeDirect(query: string, limit: number): Promise<YouTub
       for (const item of sec.itemSectionRenderer?.contents || []) {
         const vr = item.videoRenderer;
         const vid = vr?.videoId;
-        if (!vid || !/^[a-zA-Z0-9_-]{11}$/.test(vid) || seen.has(vid)) continue;
-        const title =
-          vr.title?.runs?.map((r) => r.text || '').join('').trim() ||
-          vr.title?.simpleText?.trim() ||
-          '';
-        if (!title) continue;
-        seen.add(vid);
-        const author =
-          vr.ownerText?.runs?.[0]?.text ||
-          vr.shortBylineText?.runs?.[0]?.text ||
-          'YouTube';
-        results.push({
-          videoId: vid,
-          title,
-          author,
-          durationSec: parseDurationLabelToSec(vr.lengthText?.simpleText),
-          thumbnailUrl: proxyArtwork(`https://i.ytimg.com/vi/${vid}/hqdefault.jpg`),
-          viewsText: vr.shortViewCountText?.simpleText || vr.viewCountText?.simpleText,
-          watchUrl: `https://www.youtube.com/watch?v=${vid}`,
-        });
-        if (results.length >= limit) return results;
+        if (vid && /^[a-zA-Z0-9_-]{11}$/.test(vid) && !seen.has(vid)) {
+          const title =
+            vr.title?.runs?.map((r) => r.text || '').join('').trim() ||
+            vr.title?.simpleText?.trim() ||
+            '';
+          if (title) {
+            seen.add(vid);
+            const author =
+              vr.ownerText?.runs?.[0]?.text ||
+              vr.shortBylineText?.runs?.[0]?.text ||
+              'YouTube';
+            results.push({
+              videoId: vid,
+              title,
+              author,
+              durationSec: parseDurationLabelToSec(vr.lengthText?.simpleText),
+              thumbnailUrl: proxyArtwork(`https://i.ytimg.com/vi/${vid}/hqdefault.jpg`),
+              viewsText: vr.shortViewCountText?.simpleText || vr.viewCountText?.simpleText,
+              watchUrl: `https://www.youtube.com/watch?v=${vid}`,
+            });
+            if (results.length >= limit) return results;
+          }
+        }
+
+        // Also extract Shorts from reelShelfRenderer / gridShelfViewModel
+        const itemAny = item as Record<string, unknown>;
+        const reelItems =
+          ((itemAny.reelShelfRenderer as { items?: unknown[] } | undefined)?.items) ||
+          ((itemAny.gridShelfViewModel as { contents?: unknown[] } | undefined)?.contents) ||
+          [];
+        for (const rItem of reelItems) {
+          const rObj = rItem as Record<string, unknown>;
+          const reel = rObj.reelItemRenderer as
+            | { videoId?: string; headline?: { simpleText?: string }; viewCountText?: { simpleText?: string } }
+            | undefined;
+          const lockup = rObj.shortsLockupViewModel as
+            | {
+                onTap?: { innertubeCommand?: { reelWatchEndpoint?: { videoId?: string } } };
+                overlayMetadata?: { primaryText?: { content?: string }; secondaryText?: { content?: string } };
+              }
+            | undefined;
+          const sVid =
+            reel?.videoId ||
+            lockup?.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId ||
+            '';
+          const sTitle =
+            reel?.headline?.simpleText ||
+            lockup?.overlayMetadata?.primaryText?.content ||
+            'YouTube Short';
+          if (sVid && /^[a-zA-Z0-9_-]{11}$/.test(sVid) && !seen.has(sVid)) {
+            seen.add(sVid);
+            results.push({
+              videoId: sVid,
+              title: sTitle,
+              author: 'YouTube Shorts',
+              durationSec: 45,
+              thumbnailUrl: proxyArtwork(`https://i.ytimg.com/vi/${sVid}/hqdefault.jpg`),
+              viewsText:
+                reel?.viewCountText?.simpleText ||
+                lockup?.overlayMetadata?.secondaryText?.content,
+              watchUrl: `https://www.youtube.com/shorts/${sVid}`,
+            });
+            if (results.length >= limit) return results;
+          }
+        }
       }
     }
     return results;
