@@ -20,6 +20,7 @@ const ALLOWED_MEDIA_SUFFIXES = [
   'ytimg.com',
   'kavin.rocks',
   'piped.video',
+  'archive.org',
 ];
 
 function isAllowedMediaUrl(raw: string): URL | null {

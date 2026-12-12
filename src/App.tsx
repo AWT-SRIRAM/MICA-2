@@ -5,6 +5,7 @@ import {
   HardDrive,
   ListMusic,
   Plus,
+  Radio,
 } from 'lucide-react';
 import { MicaProvider, useMica, type ActiveView } from './context/MicaContext';
 import { platformAdapter } from './platform/adapter';
@@ -24,6 +25,7 @@ import { PlayerDock } from './components/PlayerDock';
 import { PlayerDrawers } from './components/PlayerDrawers';
 import { HomeView } from './views/HomeView';
 import { SearchView } from './views/SearchView';
+import { RadioView } from './views/RadioView';
 import { ShieldStreamView } from './views/ShieldStreamView';
 import { DesktopCinemaView } from './views/DesktopCinemaView';
 import { LibraryView } from './views/LibraryView';
@@ -40,6 +42,7 @@ const SIDEBAR_NAV_ITEMS: Array<{
   { id: 'home', label: 'Home', icon: MicaHomeIcon },
   { id: 'search', label: 'Search', icon: MicaSearchIcon },
   { id: 'playlists', label: 'Playlists', icon: MicaPlaylistsIcon },
+  { id: 'radio', label: 'Radio', icon: Radio },
   { id: 'shield', label: 'YouTube', icon: MicaYouTubeIcon },
   { id: 'shorts', label: 'Shorts', icon: Film },
   ...(platformAdapter.isDesktop
@@ -350,6 +353,7 @@ const MicaShell: React.FC = () => {
 
               {activeView === 'home' && <HomeView onQuickSearch={handleQuickSearch} />}
               {activeView === 'search' && <SearchView initialQuery={quickSearchQuery} />}
+              {activeView === 'radio' && <RadioView />}
               {activeView === 'shield' && <ShieldStreamView />}
               {activeView === 'local-cinema' && platformAdapter.isDesktop && <DesktopCinemaView />}
               {activeView === 'library' && <LibraryView />}

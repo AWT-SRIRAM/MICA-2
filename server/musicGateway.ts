@@ -37,6 +37,7 @@ const ALLOWED_MEDIA_HOST_SUFFIXES = [
   'audius.metadata.fyi',
   'akamaized.net',
   'cloudfront.net',
+  'archive.org',
 ];
 
 function isPrivateOrLoopbackHost(hostname: string): boolean {
@@ -627,8 +628,8 @@ export async function importSpotifyCollection(rawUrl: string): Promise<SpotifyIm
                 if (!q) return null;
                 const found = await searchJioSaavn(q, 2);
                 if (found[0]) return found[0];
-                const itunesFound = await searchItunes(q, 1);
-                return itunesFound[0] || null;
+                const ytFound = await searchYouTubeMusic(q, 1);
+                return ytFound[0] || null;
               })
             );
 
@@ -697,7 +698,7 @@ export function deduplicateTracks(tracks: Track[]): Track[] {
     if (!t.title || isLikelyPodcastOrMix(t)) continue;
     const normTitle = normalizeTrackTitle(t.title) || t.title.toLowerCase().trim();
     const firstArtist = (t.artist || '').toLowerCase().split(/[,&•]/)[0]?.trim() || '';
-    const key = `${normTitle}::${firstArtist}`;
+    const key = normTitle.length >= 5 ? normTitle : `${normTitle}::${firstArtist}`;
     if (seen.has(key) || seen.has(`id:${t.id}`)) continue;
     seen.add(key);
     seen.add(`id:${t.id}`);
@@ -921,24 +922,22 @@ export async function unifiedMusicSearch(
     return { query, resolvedFromSpotify: false, tracks };
   }
 
-  // Default ('all'): JioSaavn primary -> YT Music/Invidious + Audius + iTunes fallback
+  // Default ('all'): JioSaavn primary -> YT Music/Invidious + Audius full-length fallback (no 30s previews)
   const jioTracks = deduplicateTracks(await searchJioSaavn(query, limit));
   if (jioTracks.length >= Math.min(limit, 8)) {
     return { query, resolvedFromSpotify: false, tracks: jioTracks.slice(0, limit) };
   }
 
   const remaining = Math.max(6, limit - jioTracks.length);
-  const [ytTracks, audiusTracks, itunesTracks] = await Promise.all([
+  const [ytTracks, audiusTracks] = await Promise.all([
     searchYouTubeMusic(query, remaining),
     searchAudius(query, Math.min(6, remaining)),
-    searchItunes(query, remaining),
   ]);
 
   const deduped = deduplicateTracks([
     ...jioTracks,
     ...ytTracks,
     ...audiusTracks,
-    ...itunesTracks,
   ]).slice(0, limit);
 
   return { query, resolvedFromSpotify: false, tracks: deduped };

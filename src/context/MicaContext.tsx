@@ -47,7 +47,7 @@ import {
   saveTrackOffline,
 } from '../storage/offlineAudio';
 
-export type ActiveView = 'home' | 'search' | 'shield' | 'local-cinema' | 'library' | 'jam' | 'settings';
+export type ActiveView = 'home' | 'search' | 'radio' | 'shield' | 'local-cinema' | 'library' | 'jam' | 'settings';
 export type LibraryTabId = 'favorites' | 'playlists' | 'downloaded' | 'history';
 export type ActiveDrawer = 'none' | 'eq' | 'lyrics' | 'queue';
 

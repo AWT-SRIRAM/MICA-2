@@ -26,6 +26,7 @@ import {
   unifiedMusicSearch,
   validateAllowedMediaUrl,
 } from './server/musicGateway.js';
+import { searchRadioStations, stationToTrack } from './server/radioGateway.js';
 import {
   resolveUniversalStream,
   searchYouTubeVideos,
@@ -132,6 +133,22 @@ app.get('/api/music/home', async (_req, res) => {
   } catch (err) {
     res.status(502).json({
       error: err instanceof Error ? err.message : 'Unable to load curated shelves.',
+    });
+  }
+});
+
+app.get('/api/music/radio', async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 120) : '';
+  const tag = typeof req.query.tag === 'string' ? req.query.tag.slice(0, 60) : '';
+  try {
+    const data = await searchRadioStations(q, tag);
+    res.json({
+      curated: data.curated.map(stationToTrack),
+      stations: data.stations.map(stationToTrack),
+    });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Unable to load live radio stations.',
     });
   }
 });
