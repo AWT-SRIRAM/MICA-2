@@ -21,9 +21,9 @@ const PIPED_INSTANCES = [
 ];
 
 const INVIDIOUS_HOSTS = [
-  'https://inv.nadeko.net',
-  'https://invidious.nerdvpn.de',
   'https://yewtu.be',
+  'https://invidious.nerdvpn.de',
+  'https://inv.nadeko.net',
 ];
 
 async function fetchWithTimeout(
@@ -336,96 +336,98 @@ export async function searchYouTubeVideos(
   const cleanQuery = query.trim();
   if (!cleanQuery) return [];
 
-  // Primary: Direct YouTube results (fast, reliable, zero third-party rate limits)
-  const directResults = await searchYouTubeDirect(cleanQuery, limit);
-  if (directResults.length > 0) return directResults;
+  const fromDirect = async (): Promise<YouTubeVideoResult[]> => {
+    const res = await searchYouTubeDirect(cleanQuery, limit);
+    if (res.length === 0) throw new Error('empty');
+    return res;
+  };
 
-  // Fallback 1: Piped mirrors (bounded fast timeout)
-  for (const instance of PIPED_INSTANCES) {
-    try {
-      const res = await fetchWithTimeout(
-        `${instance}/search?q=${encodeURIComponent(cleanQuery)}&filter=videos`,
-        {},
-        2600
-      );
-      if (!res.ok) continue;
-      const json = (await res.json()) as {
-        items?: Array<{
-          url?: string;
-          title?: string;
-          uploaderName?: string;
-          thumbnail?: string;
-          duration?: number;
-          views?: number;
-        }>;
-      };
-      const results: YouTubeVideoResult[] = [];
-      for (const item of json.items || []) {
-        const vid = item.url?.split('v=')[1]?.split('&')[0];
-        if (!vid || !/^[a-zA-Z0-9_-]{11}$/.test(vid) || !item.title) continue;
-        results.push({
-          videoId: vid,
-          title: item.title,
-          author: item.uploaderName || 'YouTube',
-          durationSec: Math.max(0, Number(item.duration) || 0),
-          thumbnailUrl: proxyArtwork(
-            item.thumbnail || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`
-          ),
-          viewsText: formatViews(item.views),
-          watchUrl: `https://www.youtube.com/watch?v=${vid}`,
-        });
-        if (results.length >= limit) break;
-      }
-      if (results.length > 0) return results;
-    } catch {
-      // Next Piped mirror
-    }
-  }
-
-  // Fallback 2: Invidious mirrors
-  for (const host of INVIDIOUS_HOSTS) {
-    try {
-      const res = await fetchWithTimeout(
-        `${host}/api/v1/search?q=${encodeURIComponent(cleanQuery)}&type=video`,
-        {},
-        2600
-      );
-      if (!res.ok) continue;
-      const items = (await res.json()) as Array<{
-        videoId?: string;
+  const fromPiped = async (instance: string): Promise<YouTubeVideoResult[]> => {
+    const res = await fetchWithTimeout(
+      `${instance}/search?q=${encodeURIComponent(cleanQuery)}&filter=videos`,
+      {},
+      5000
+    );
+    if (!res.ok) throw new Error('piped status');
+    const json = (await res.json()) as {
+      items?: Array<{
+        url?: string;
         title?: string;
-        author?: string;
-        lengthSeconds?: number;
-        viewCount?: number;
-        videoThumbnails?: Array<{ url?: string }>;
+        uploaderName?: string;
+        thumbnail?: string;
+        duration?: number;
+        views?: number;
       }>;
-      if (!Array.isArray(items)) continue;
-      const results: YouTubeVideoResult[] = [];
-      for (const item of items) {
-        if (!item.videoId || !item.title) continue;
-        let thumb = item.videoThumbnails?.[0]?.url || '';
-        if (thumb.startsWith('//')) thumb = `https:${thumb}`;
-        else if (thumb.startsWith('/')) thumb = `${host}${thumb}`;
-        if (!thumb) thumb = `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`;
-
-        results.push({
-          videoId: item.videoId,
-          title: item.title,
-          author: item.author || 'YouTube',
-          durationSec: Math.max(0, Number(item.lengthSeconds) || 0),
-          thumbnailUrl: proxyArtwork(thumb),
-          viewsText: formatViews(item.viewCount),
-          watchUrl: `https://www.youtube.com/watch?v=${item.videoId}`,
-        });
-        if (results.length >= limit) break;
-      }
-      if (results.length > 0) return results;
-    } catch {
-      // Next Invidious host
+    };
+    const results: YouTubeVideoResult[] = [];
+    for (const item of json.items || []) {
+      const vid = item.url?.split('v=')[1]?.split('&')[0];
+      if (!vid || !/^[a-zA-Z0-9_-]{11}$/.test(vid) || !item.title) continue;
+      results.push({
+        videoId: vid,
+        title: item.title,
+        author: item.uploaderName || 'YouTube',
+        durationSec: Math.max(0, Number(item.duration) || 0),
+        thumbnailUrl: proxyArtwork(
+          item.thumbnail || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`
+        ),
+        viewsText: formatViews(item.views),
+        watchUrl: `https://www.youtube.com/watch?v=${vid}`,
+      });
+      if (results.length >= limit) break;
     }
-  }
+    if (results.length === 0) throw new Error('empty');
+    return results;
+  };
 
-  return [];
+  const fromInvidious = async (host: string): Promise<YouTubeVideoResult[]> => {
+    const res = await fetchWithTimeout(
+      `${host}/api/v1/search?q=${encodeURIComponent(cleanQuery)}&type=video`,
+      {},
+      5000
+    );
+    if (!res.ok) throw new Error('invidious status');
+    const items = (await res.json()) as Array<{
+      videoId?: string;
+      title?: string;
+      author?: string;
+      lengthSeconds?: number;
+      viewCount?: number;
+      videoThumbnails?: Array<{ url?: string }>;
+    }>;
+    if (!Array.isArray(items)) throw new Error('invalid');
+    const results: YouTubeVideoResult[] = [];
+    for (const item of items) {
+      if (!item.videoId || !item.title) continue;
+      let thumb = item.videoThumbnails?.[0]?.url || '';
+      if (thumb.startsWith('//')) thumb = `https:${thumb}`;
+      else if (thumb.startsWith('/')) thumb = `${host}${thumb}`;
+      if (!thumb) thumb = `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`;
+
+      results.push({
+        videoId: item.videoId,
+        title: item.title,
+        author: item.author || 'YouTube',
+        durationSec: Math.max(0, Number(item.lengthSeconds) || 0),
+        thumbnailUrl: proxyArtwork(thumb),
+        viewsText: formatViews(item.viewCount),
+        watchUrl: `https://www.youtube.com/watch?v=${item.videoId}`,
+      });
+      if (results.length >= limit) break;
+    }
+    if (results.length === 0) throw new Error('empty');
+    return results;
+  };
+
+  try {
+    return await Promise.any([
+      fromDirect(),
+      ...INVIDIOUS_HOSTS.map((h) => fromInvidious(h)),
+      ...PIPED_INSTANCES.map((p) => fromPiped(p)),
+    ]);
+  } catch {
+    return [];
+  }
 }
 
 // ---------------------------------------------------------------------------
