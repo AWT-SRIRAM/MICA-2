@@ -247,32 +247,37 @@ export async function decodeAndResolveMicaShare(
   }
 
   const playlistName = lines[0].slice(0, 64) || 'Shared MICA Playlist';
-  const entryLines = lines.slice(1, 26); // Resolve up to 25 tracks cleanly
+  const entryLines = lines.slice(1, 101); // Resolve up to 100 tracks cleanly in batches
 
-  const resolvedList = await Promise.all(
-    entryLines.map(async (line) => {
-      const cols = line.split('\t');
-      const kind = cols[0];
-      let query = '';
-      if (kind === 'q') {
-        query = `${cols[1] || ''} ${cols[2] || ''}`.trim();
-      } else if (kind === 's') {
-        // s\tsaavnId\ttitle\tartist
-        query = `${cols[2] || ''} ${cols[3] || ''}`.trim() || cols[1] || '';
-      } else if (kind.startsWith('http')) {
-        query = cols[1] || '';
-      } else {
-        query = cols.join(' ').trim();
-      }
-      if (!query) return null;
-      try {
-        const found = await unifiedMusicSearch(query, 'all', 1);
-        return found.tracks[0] || null;
-      } catch {
-        return null;
-      }
-    })
-  );
+  const resolvedList: Array<Track | null> = [];
+  for (let i = 0; i < entryLines.length; i += 10) {
+    const batch = entryLines.slice(i, i + 10);
+    const batchRes = await Promise.all(
+      batch.map(async (line) => {
+        const cols = line.split('\t');
+        const kind = cols[0];
+        let query = '';
+        if (kind === 'q') {
+          query = `${cols[1] || ''} ${cols[2] || ''}`.trim();
+        } else if (kind === 's') {
+          // s\tsaavnId\ttitle\tartist
+          query = `${cols[2] || ''} ${cols[3] || ''}`.trim() || cols[1] || '';
+        } else if (kind.startsWith('http')) {
+          query = cols[1] || '';
+        } else {
+          query = cols.join(' ').trim();
+        }
+        if (!query) return null;
+        try {
+          const found = await unifiedMusicSearch(query, 'all', 1);
+          return found.tracks[0] || null;
+        } catch {
+          return null;
+        }
+      })
+    );
+    resolvedList.push(...batchRes);
+  }
 
   const tracks = resolvedList.filter((t): t is Track => Boolean(t));
   return {

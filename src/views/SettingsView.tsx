@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, KeyRound, Lock, Monitor, Palette, QrCode, ShieldCheck, Unlock } from 'lucide-react';
+import { Check, KeyRound, Lock, Monitor, Palette, QrCode, ShieldCheck, Sparkles, Unlock } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import type { AiSetupPayload, MicaThemeId } from '../shared/types';
 import { PWAInstallButton } from '../components/PWAInstallButton';
@@ -41,7 +41,7 @@ const MICA_THEMES: Array<{
   },
 ];
 
-export const SettingsView: React.FC = () => {
+export const SettingsView: React.FC<{ onReplayTour?: () => void }> = ({ onReplayTour }) => {
   const { theme, setTheme, aiStatus, unlockAi, lockAi, notify } = useMica();
 
   const [code, setCode] = useState('');
@@ -268,8 +268,8 @@ export const SettingsView: React.FC = () => {
         </div>
       </section>
 
-      {/* 3. App Installation */}
-      <section className="rounded-2xl mica-surface p-6">
+      {/* 3. App Installation & Feature Tour */}
+      <section className="rounded-2xl mica-surface p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <Monitor className="w-4 h-4 text-[var(--mica-accent)]" />
@@ -277,7 +277,19 @@ export const SettingsView: React.FC = () => {
               Install App
             </h2>
           </div>
-          <PWAInstallButton />
+          <div className="flex flex-wrap items-center gap-2.5">
+            {onReplayTour ? (
+              <button
+                type="button"
+                onClick={onReplayTour}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--mica-border-strong)] text-xs font-medium text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-pink-400" />
+                Feature Tour
+              </button>
+            ) : null}
+            <PWAInstallButton />
+          </div>
         </div>
       </section>
     </div>

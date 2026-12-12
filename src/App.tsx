@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   Compass,
+  HardDrive,
   Home,
   Library,
   ListMusic,
@@ -11,12 +13,15 @@ import {
   Shield,
 } from 'lucide-react';
 import { MicaProvider, useMica, type ActiveView } from './context/MicaContext';
+import { platformAdapter } from './platform/adapter';
+import { IntroTourModal } from './components/IntroTourModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PlayerDock } from './components/PlayerDock';
 import { PlayerDrawers } from './components/PlayerDrawers';
 import { HomeView } from './views/HomeView';
 import { SearchView } from './views/SearchView';
 import { ShieldStreamView } from './views/ShieldStreamView';
+import { DesktopCinemaView } from './views/DesktopCinemaView';
 import { LibraryView } from './views/LibraryView';
 import { JamSyncView } from './views/JamSyncView';
 import { SettingsView } from './views/SettingsView';
@@ -29,6 +34,9 @@ const SIDEBAR_NAV_ITEMS: Array<{
   { id: 'home', label: 'Home', icon: Home },
   { id: 'search', label: 'Search', icon: Search },
   { id: 'shield', label: 'YouTube', icon: Shield },
+  ...(platformAdapter.isDesktop
+    ? [{ id: 'local-cinema' as ActiveView, label: 'Local PC', icon: HardDrive }]
+    : []),
   { id: 'library', label: 'Library', icon: Library },
   { id: 'jam', label: 'Jam Sync', icon: Radio },
   { id: 'settings', label: 'Settings', icon: Settings },
@@ -40,6 +48,8 @@ const MicaShell: React.FC = () => {
   const {
     activeView,
     setActiveView,
+    canGoBack,
+    goBack,
     playlists,
     selectedPlaylistId,
     setSelectedPlaylistId,
@@ -51,6 +61,38 @@ const MicaShell: React.FC = () => {
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
   const [sidebarPlOpen, setSidebarPlOpen] = useState(false);
   const [sidebarPlName, setSidebarPlName] = useState('');
+  const [tourOpen, setTourOpen] = useState(() => {
+    try {
+      return !localStorage.getItem('mica:intro_seen_v1');
+    } catch {
+      return false;
+    }
+  });
+
+  const closeTour = () => {
+    setTourOpen(false);
+    try {
+      localStorage.setItem('mica:intro_seen_v1', '1');
+    } catch {
+      // ignore storage failure
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        goBack();
+      } else if (e.key === 'Escape' && canGoBack) {
+        const tag = (document.activeElement?.tagName || '').toLowerCase();
+        if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
+          goBack();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canGoBack, goBack]);
 
   const handleQuickSearch = (query: string) => {
     setQuickSearchQuery(query);
@@ -192,23 +234,36 @@ const MicaShell: React.FC = () => {
         <div className="flex-1 min-w-0 flex flex-col">
           {/* Clean 3-Zone Top Bar */}
           <header className="h-14 lg:h-16 px-4 lg:px-8 border-b border-[var(--mica-border)] flex items-center justify-between gap-8 shrink-0">
-            {/* Zone 1: Single-line Brand Lockup */}
-            <button
-              type="button"
-              onClick={() => setActiveView('home')}
-              className="flex items-center gap-2.5 shrink-0 cursor-pointer group"
-            >
-              <div className="w-10 h-10 rounded-xl overflow-hidden bg-[#03060C] border border-[var(--mica-border-strong)] shadow-sm shrink-0">
-                <img
-                  src="/mica-logo.png"
-                  alt="MICA"
-                  className="w-full h-full object-cover scale-110"
-                />
-              </div>
-              <span className="font-display text-lg font-bold tracking-tight text-[var(--mica-text)] whitespace-nowrap">
-                MICA
-              </span>
-            </button>
+            {/* Zone 1: Back Button (when nested) + Single-line Brand Lockup */}
+            <div className="flex items-center gap-2 shrink-0">
+              {canGoBack ? (
+                <button
+                  type="button"
+                  onClick={goBack}
+                  aria-label="Go back"
+                  title="Go back (Alt + Left)"
+                  className="w-9 h-9 rounded-xl flex items-center justify-center border border-[var(--mica-border)] text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setActiveView('home')}
+                className="flex items-center gap-2.5 shrink-0 cursor-pointer group"
+              >
+                <div className="w-10 h-10 rounded-xl overflow-hidden bg-[#03060C] border border-[var(--mica-border-strong)] shadow-sm shrink-0">
+                  <img
+                    src="/mica-logo.png"
+                    alt="MICA"
+                    className="w-full h-full object-cover scale-110"
+                  />
+                </div>
+                <span className="font-display text-lg font-bold tracking-tight text-[var(--mica-text)] whitespace-nowrap">
+                  MICA
+                </span>
+              </button>
+            </div>
 
             {/* Zone 2: 5 Concise Single-Line Navigation Links */}
             <nav
@@ -271,13 +326,17 @@ const MicaShell: React.FC = () => {
               {activeView === 'home' && <HomeView onQuickSearch={handleQuickSearch} />}
               {activeView === 'search' && <SearchView initialQuery={quickSearchQuery} />}
               {activeView === 'shield' && <ShieldStreamView />}
+              {activeView === 'local-cinema' && platformAdapter.isDesktop && <DesktopCinemaView />}
               {activeView === 'library' && <LibraryView />}
               {activeView === 'jam' && <JamSyncView />}
-              {activeView === 'settings' && <SettingsView />}
+              {activeView === 'settings' && <SettingsView onReplayTour={() => setTourOpen(true)} />}
             </div>
           </main>
         </div>
       </div>
+
+      {/* Rose-Glow Intro Feature Tour */}
+      <IntroTourModal open={tourOpen} onClose={closeTour} />
 
       {/* Slide-over Drawers (10-Band EQ, Synced Lyrics, Queue) */}
       <PlayerDrawers />

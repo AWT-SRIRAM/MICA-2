@@ -48,7 +48,9 @@ export const PlayerDock: React.FC = () => {
     toggleShuffle,
     cycleRepeat,
     favoriteIds,
+    offlineTrackIds,
     toggleFavorite,
+    toggleOfflineTrack,
     shareTrack,
     jamRoom,
     isJamHost,
@@ -210,15 +212,23 @@ export const PlayerDock: React.FC = () => {
             >
               <MicaShareIcon className="w-4 h-4" />
             </button>
-            <a
-              href={currentTrack.streamUrl}
-              download={`${currentTrack.title}.m4a`}
-              aria-label="Save track audio"
-              title="Save audio stream"
-              className="w-8 h-8 shrink-0 hidden xl:flex items-center justify-center rounded-lg text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] transition-colors"
+            <button
+              type="button"
+              onClick={() => void toggleOfflineTrack(currentTrack)}
+              aria-label="Save track offline"
+              title={
+                offlineTrackIds.has(currentTrack.id)
+                  ? 'Saved offline (click to remove)'
+                  : 'Save offline for Library → Downloaded'
+              }
+              className={`w-8 h-8 shrink-0 hidden xl:flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                offlineTrackIds.has(currentTrack.id)
+                  ? 'text-[var(--mica-accent)] bg-[var(--mica-accent-soft)]'
+                  : 'text-[var(--mica-text-muted)] hover:text-[var(--mica-text)]'
+              }`}
             >
               <MicaDownloadIcon className="w-4 h-4" />
-            </a>
+            </button>
           </>
         ) : (
           <div className="text-xs text-[var(--mica-text-muted)] truncate">

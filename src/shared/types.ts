@@ -33,9 +33,21 @@ export interface Playlist {
   id: string;
   name: string;
   description?: string;
+  sourceKey?: string;
+  coverUrl?: string;
   createdAt: number;
   updatedAt: number;
   tracks: Track[];
+}
+
+export interface OnlinePlaylist {
+  id: string;
+  key: string;
+  title: string;
+  subtitle: string;
+  coverUrl: string;
+  searchQuery: string;
+  songCount: number;
 }
 
 export interface HistoryEntry {

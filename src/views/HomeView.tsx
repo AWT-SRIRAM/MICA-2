@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Compass, Loader2, Lock, Play, Shield, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Compass, Heart, ListMusic, Loader2, Lock, Play, Shield, Sparkles } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
-import type { AiDiscoverySection, Track } from '../shared/types';
+import type { AiDiscoverySection, OnlinePlaylist, Track } from '../shared/types';
 import { TrackArtwork } from '../components/TrackArtwork';
 import { TrackRow } from '../components/TrackRow';
 
@@ -62,7 +62,22 @@ interface HomeViewProps {
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
-  const { playTrack, history, topArtists, aiStatus, setActiveView, notify } = useMica();
+  const {
+    playTrack,
+    history,
+    topArtists,
+    aiStatus,
+    setActiveView,
+    notify,
+    likedOnlinePlaylistKeys,
+    savingOnlinePlaylistKeys,
+    toggleLikeOnlinePlaylist,
+  } = useMica();
+
+  const [featuredPlaylists, setFeaturedPlaylists] = useState<OnlinePlaylist[]>([]);
+  const [selectedOnlinePlaylist, setSelectedOnlinePlaylist] = useState<OnlinePlaylist | null>(null);
+  const [playlistTracks, setPlaylistTracks] = useState<Track[]>([]);
+  const [playlistLoading, setPlaylistLoading] = useState(false);
 
   const [shelves, setShelves] = useState<{
     tamil: Track[];
@@ -97,10 +112,41 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
       .finally(() => {
         if (active) setShelvesLoading(false);
       });
+    fetch('/api/music/playlists')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data && Array.isArray(data.playlists)) {
+          setFeaturedPlaylists(data.playlists as OnlinePlaylist[]);
+        }
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
   }, []);
+
+  const openOnlinePlaylist = async (pl: OnlinePlaylist) => {
+    setSelectedOnlinePlaylist(pl);
+    setPlaylistTracks([]);
+    setPlaylistLoading(true);
+    try {
+      const params = new URLSearchParams({
+        id: pl.id,
+        title: pl.title,
+        q: pl.searchQuery,
+        limit: '50',
+      });
+      const res = await fetch(`/api/music/playlist?${params.toString()}`);
+      if (res.ok) {
+        const data = (await res.json()) as { tracks?: Track[] };
+        setPlaylistTracks(Array.isArray(data.tracks) ? data.tracks : []);
+      }
+    } catch {
+      notify(`Unable to load tracks for "${pl.title}".`, 'error');
+    } finally {
+      setPlaylistLoading(false);
+    }
+  };
 
   const handleAiDiscover = async () => {
     if (!aiStatus.unlocked) {
@@ -263,6 +309,157 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
                 </div>
               </button>
             ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Featured Online Playlists (with Like a Playlist Heart Toggle) */}
+      {selectedOnlinePlaylist ? (
+        <section className="rounded-2xl mica-surface p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setSelectedOnlinePlaylist(null)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back to Featured Playlists
+            </button>
+          </div>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-4 min-w-0">
+              <img
+                src={selectedOnlinePlaylist.coverUrl}
+                alt={selectedOnlinePlaylist.title}
+                referrerPolicy="no-referrer"
+                className="w-20 h-20 rounded-xl object-cover border border-[var(--mica-border)] shrink-0"
+              />
+              <div className="min-w-0">
+                <h2 className="font-display text-xl font-bold text-[var(--mica-text)] truncate">
+                  {selectedOnlinePlaylist.title}
+                </h2>
+                <p className="text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
+                  {selectedOnlinePlaylist.subtitle}
+                </p>
+                <p className="text-xs text-[var(--mica-accent)] font-medium mt-1">
+                  {playlistLoading ? 'Loading tracks…' : `${playlistTracks.length} Tracks`}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                disabled={playlistTracks.length === 0}
+                onClick={() => playTrack(playlistTracks[0], playlistTracks)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] disabled:opacity-50 cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                Play All
+              </button>
+              {(() => {
+                const isLiked = likedOnlinePlaylistKeys.has(selectedOnlinePlaylist.key);
+                const isSaving = savingOnlinePlaylistKeys.has(selectedOnlinePlaylist.key);
+                return (
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => void toggleLikeOnlinePlaylist(selectedOnlinePlaylist, playlistTracks)}
+                    className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                      isLiked
+                        ? 'bg-pink-500/15 border-pink-500/50 text-pink-400'
+                        : 'mica-surface text-[var(--mica-text)] hover:border-[var(--mica-border-strong)]'
+                    }`}
+                  >
+                    {isSaving ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-current text-pink-400' : ''}`} />
+                    )}
+                    {isSaving ? 'Saving…' : isLiked ? 'Liked' : 'Like'}
+                  </button>
+                );
+              })()}
+            </div>
+          </div>
+          {playlistLoading ? (
+            <div className="py-10 flex items-center justify-center text-xs text-[var(--mica-text-secondary)] gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-[var(--mica-accent)]" />
+              Resolving playlist tracks…
+            </div>
+          ) : (
+            <div className="space-y-1 max-h-96 overflow-y-auto pr-1">
+              {playlistTracks.map((track, idx) => (
+                <TrackRow
+                  key={`${track.id}-${idx}`}
+                  track={track}
+                  index={idx}
+                  contextQueue={playlistTracks}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      ) : featuredPlaylists.length > 0 ? (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <ListMusic className="w-4 h-4 text-[var(--mica-accent)]" />
+              <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
+                Featured Playlists
+              </h2>
+            </div>
+          </div>
+          <div className="flex gap-3.5 overflow-x-auto pb-2">
+            {featuredPlaylists.map((pl) => {
+              const isLiked = likedOnlinePlaylistKeys.has(pl.key);
+              const isSaving = savingOnlinePlaylistKeys.has(pl.key);
+              return (
+                <div
+                  key={pl.key}
+                  className="w-40 shrink-0 rounded-2xl mica-surface p-2.5 group hover:border-[var(--mica-border-strong)] transition-all"
+                >
+                  <div className="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-[var(--mica-canvas)]">
+                    <button
+                      type="button"
+                      onClick={() => void openOnlinePlaylist(pl)}
+                      className="w-full h-full block cursor-pointer"
+                    >
+                      <img
+                        src={pl.coverUrl}
+                        alt={pl.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => void toggleLikeOnlinePlaylist(pl)}
+                      aria-label={isLiked ? `Unlike ${pl.title}` : `Like ${pl.title}`}
+                      className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/55 backdrop-blur-md border border-white/20 flex items-center justify-center text-white hover:scale-105 transition-transform cursor-pointer"
+                    >
+                      {isSaving ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Heart className={`w-4 h-4 ${isLiked ? 'fill-pink-500 text-pink-500' : 'text-white'}`} />
+                      )}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void openOnlinePlaylist(pl)}
+                    className="w-full text-left cursor-pointer"
+                  >
+                    <div className="font-display text-xs font-semibold text-[var(--mica-text)] truncate">
+                      {pl.title}
+                    </div>
+                    <div className="text-[11px] text-[var(--mica-text-secondary)] truncate mt-0.5">
+                      {pl.subtitle}
+                    </div>
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </section>
       ) : null}

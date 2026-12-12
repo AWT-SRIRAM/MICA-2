@@ -17,9 +17,12 @@ import {
   encodeMicaSongShare,
 } from './server/micaShareCodec.js';
 import {
+  fetchOnlinePlaylistTracks,
   fetchSyncedLyrics,
   getCuratedHomeShelves,
+  getCuratedOnlinePlaylists,
   resolveYouTubeAudioUrl,
+  searchJioSaavnPlaylists,
   unifiedMusicSearch,
   validateAllowedMediaUrl,
 } from './server/musicGateway.js';
@@ -133,6 +136,35 @@ app.get('/api/music/home', async (_req, res) => {
   }
 });
 
+app.get('/api/music/playlists', async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 180) : '';
+  try {
+    const playlists = q.trim()
+      ? await searchJioSaavnPlaylists(q)
+      : getCuratedOnlinePlaylists();
+    res.json({ playlists });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Unable to load playlists.',
+    });
+  }
+});
+
+app.get('/api/music/playlist', async (req, res) => {
+  const id = typeof req.query.id === 'string' ? req.query.id.slice(0, 120) : '';
+  const title = typeof req.query.title === 'string' ? req.query.title.slice(0, 180) : '';
+  const searchQuery = typeof req.query.q === 'string' ? req.query.q.slice(0, 180) : '';
+  const limit = Math.min(120, Math.max(10, Number(req.query.limit) || 50));
+  try {
+    const tracks = await fetchOnlinePlaylistTracks({ id, title, searchQuery }, limit);
+    res.json({ tracks });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Unable to load playlist tracks.',
+    });
+  }
+});
+
 app.get('/api/music/search', async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 180) : '';
   const providerRaw = typeof req.query.provider === 'string' ? req.query.provider : 'all';
@@ -144,7 +176,7 @@ app.get('/api/music/search', async (req, res) => {
     providerRaw === 'itunes'
       ? providerRaw
       : 'all';
-  const limit = Math.min(25, Math.max(1, Number(req.query.limit) || 16));
+  const limit = Math.min(60, Math.max(1, Number(req.query.limit) || 24));
 
   if (!q.trim()) {
     res.json({ query: '', resolvedFromSpotify: false, tracks: [] });

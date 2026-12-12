@@ -96,7 +96,8 @@ export async function createNewPlaylist(name: string, description?: string): Pro
 export async function createPlaylistWithTracks(
   name: string,
   tracks: Track[],
-  description?: string
+  description?: string,
+  meta?: { sourceKey?: string; coverUrl?: string }
 ): Promise<Playlist> {
   const db = await getDb();
   const now = Date.now();
@@ -111,6 +112,8 @@ export async function createPlaylistWithTracks(
     id: `pl_${crypto.randomUUID()}`,
     name: name.trim().slice(0, 60) || 'Imported Playlist',
     description: description?.trim().slice(0, 140),
+    sourceKey: meta?.sourceKey,
+    coverUrl: meta?.coverUrl,
     createdAt: now,
     updatedAt: now,
     tracks: uniqueTracks,

@@ -10,14 +10,17 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
+import { TrackArtwork } from '../components/TrackArtwork';
 import { MicaShareIcon } from '../components/MicaIcons';
 import { TrackRow } from '../components/TrackRow';
 
-type LibraryTab = 'favorites' | 'playlists' | 'history';
+type LibraryTab = 'favorites' | 'playlists' | 'downloaded' | 'history';
 
 export const LibraryView: React.FC = () => {
   const {
     favorites,
+    offlineTracks,
+    toggleOfflineTrack,
     playlists,
     history,
     selectedPlaylistId,
@@ -76,16 +79,17 @@ export const LibraryView: React.FC = () => {
         <div className="space-y-1">
           <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">Library</h1>
           <p className="text-xs text-[var(--mica-text-secondary)] font-tabular">
-            {favorites.length} favorites · {playlists.length} playlists · {history.length} recent
+            {favorites.length} favorites · {playlists.length} playlists · {offlineTracks.length} downloaded · {history.length} recent
           </p>
         </div>
 
         {/* Segmented tabs */}
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl mica-surface self-start">
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl mica-surface self-start">
           {(
             [
               ['favorites', 'Favorites', Heart],
               ['playlists', 'Playlists', ListMusic],
+              ['downloaded', 'Downloaded', Download],
               ['history', 'History', History],
             ] as const
           ).map(([id, label, Icon]) => (
@@ -230,10 +234,19 @@ export const LibraryView: React.FC = () => {
                           : 'text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium truncate">{pl.name}</div>
-                        <div className="text-xs text-[var(--mica-text-muted)] font-tabular">
-                          {pl.tracks.length} {pl.tracks.length === 1 ? 'track' : 'tracks'}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {pl.coverUrl || pl.tracks[0]?.artworkUrl ? (
+                          <TrackArtwork
+                            src={pl.coverUrl || pl.tracks[0]?.artworkUrl}
+                            alt={pl.name}
+                            className="w-9 h-9 rounded-lg shrink-0"
+                          />
+                        ) : null}
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium truncate">{pl.name}</div>
+                          <div className="text-xs text-[var(--mica-text-muted)] font-tabular">
+                            {pl.tracks.length} {pl.tracks.length === 1 ? 'track' : 'tracks'}
+                          </div>
                         </div>
                       </div>
                     </button>
@@ -357,6 +370,30 @@ export const LibraryView: React.FC = () => {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Downloaded Tab */}
+      {tab === 'downloaded' && (
+        <div className="rounded-2xl mica-surface p-3">
+          {offlineTracks.length > 0 ? (
+            <div className="space-y-0.5">
+              {offlineTracks.map((track, idx) => (
+                <TrackRow
+                  key={track.id}
+                  track={track}
+                  index={idx}
+                  contextQueue={offlineTracks}
+                  onRemove={() => void toggleOfflineTrack(track)}
+                  removeLabel="Remove offline copy"
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="py-16 text-center text-sm text-[var(--mica-text-muted)]">
+              Save any playing track offline from the player dock to listen without internet.
+            </div>
+          )}
         </div>
       )}
 

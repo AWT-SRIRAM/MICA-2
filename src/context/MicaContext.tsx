@@ -20,6 +20,7 @@ import {
   type LyricsPayload,
   type MicaShareDecodeResult,
   type MicaThemeId,
+  type OnlinePlaylist,
   type Playlist,
   type Track,
 } from '../shared/types';
@@ -40,8 +41,13 @@ import {
   toggleFavoriteTrack,
 } from '../storage/libraryDb';
 import { applyAdaptiveMoodFromArtwork } from '../utils/moodColor';
+import {
+  loadOfflineTracks,
+  removeOfflineTrack,
+  saveTrackOffline,
+} from '../storage/offlineAudio';
 
-export type ActiveView = 'home' | 'search' | 'shield' | 'library' | 'jam' | 'settings';
+export type ActiveView = 'home' | 'search' | 'shield' | 'local-cinema' | 'library' | 'jam' | 'settings';
 export type ActiveDrawer = 'none' | 'eq' | 'lyrics' | 'queue';
 
 export interface TopArtistStat {
@@ -60,6 +66,8 @@ interface MicaContextValue {
   // Navigation & Drawers
   activeView: ActiveView;
   setActiveView: (v: ActiveView) => void;
+  canGoBack: boolean;
+  goBack: () => void;
   selectedPlaylistId: string | null;
   setSelectedPlaylistId: (id: string | null) => void;
   activeDrawer: ActiveDrawer;
@@ -119,6 +127,9 @@ interface MicaContextValue {
   // IndexedDB Library & Personalization
   favorites: Track[];
   favoriteIds: Set<string>;
+  offlineTracks: Track[];
+  offlineTrackIds: Set<string>;
+  toggleOfflineTrack: (track: Track) => Promise<void>;
   playlists: Playlist[];
   history: HistoryEntry[];
   searchHistory: string[];
@@ -128,7 +139,15 @@ interface MicaContextValue {
   clearSearchHistory: () => void;
   toggleFavorite: (track: Track) => Promise<void>;
   createPlaylist: (name: string, description?: string) => Promise<Playlist>;
-  importPlaylistWithTracks: (name: string, tracks: Track[], description?: string) => Promise<Playlist>;
+  importPlaylistWithTracks: (
+    name: string,
+    tracks: Track[],
+    description?: string,
+    meta?: { sourceKey?: string; coverUrl?: string }
+  ) => Promise<Playlist>;
+  likedOnlinePlaylistKeys: Set<string>;
+  savingOnlinePlaylistKeys: Set<string>;
+  toggleLikeOnlinePlaylist: (playlist: OnlinePlaylist, preloadedTracks?: Track[]) => Promise<void>;
   renamePlaylist: (id: string, name: string) => Promise<void>;
   deletePlaylist: (id: string) => Promise<void>;
   addToPlaylist: (playlistId: string, track: Track) => Promise<void>;
@@ -205,10 +224,48 @@ function loadStoredTopArtists(): TopArtistStat[] {
 const MicaContext = createContext<MicaContextValue | null>(null);
 
 export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [activeView, setActiveView] = useState<ActiveView>('home');
+  const [activeView, setActiveViewRaw] = useState<ActiveView>('home');
+  const [tabHistory, setTabHistory] = useState<ActiveView[]>([]);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>('none');
   const [pendingShieldUrl, setPendingShieldUrl] = useState('');
+  const [savingOnlinePlaylistKeys, setSavingOnlinePlaylistKeys] = useState<Set<string>>(new Set());
+
+  const setActiveView = useCallback(
+    (target: ActiveView) => {
+      setActiveViewRaw((current) => {
+        if (current === target) return current;
+        if (target === 'home') {
+          setTabHistory([]);
+        } else {
+          setTabHistory((prev) => [...prev.filter((t) => t !== current && t !== target), current].slice(-10));
+        }
+        return target;
+      });
+    },
+    []
+  );
+
+  const goBack = useCallback(() => {
+    if (activeDrawer !== 'none') {
+      setActiveDrawer('none');
+      return;
+    }
+    if (activeView === 'library' && selectedPlaylistId) {
+      setSelectedPlaylistId(null);
+      return;
+    }
+    if (activeView !== 'home') {
+      setTabHistory((prev) => {
+        const next = [...prev];
+        const target = next.pop() || 'home';
+        setActiveViewRaw(target);
+        return target === 'home' ? [] : next;
+      });
+    }
+  }, [activeDrawer, activeView, selectedPlaylistId]);
+
+  const canGoBack = activeDrawer !== 'none' || (activeView === 'library' && Boolean(selectedPlaylistId)) || activeView !== 'home';
 
   // 4 Signature MICA Themes (default: dark-liquid-glass)
   const [theme, setThemeState] = useState<MicaThemeId>(() => {
@@ -253,6 +310,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Offline-first IndexedDB Library & Personalization
   const [favorites, setFavorites] = useState<Track[]>([]);
+  const [offlineTracks, setOfflineTracks] = useState<Track[]>(() =>
+    typeof window !== 'undefined' ? loadOfflineTracks() : []
+  );
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [searchHistory, setSearchHistory] = useState<string[]>(() =>
@@ -1009,6 +1069,32 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [notify]
   );
 
+  const offlineTrackIds = useMemo(
+    () => new Set(offlineTracks.map((t) => t.id)),
+    [offlineTracks]
+  );
+
+  const toggleOfflineTrack = useCallback(
+    async (track: Track) => {
+      const exists = offlineTrackIds.has(track.id);
+      if (exists) {
+        const next = await removeOfflineTrack(track);
+        setOfflineTracks(next);
+        notify(`Removed "${track.title}" from Downloaded.`);
+      } else {
+        try {
+          notify(`Saving "${track.title}" for offline playback…`);
+          const next = await saveTrackOffline(track);
+          setOfflineTracks(next);
+          notify(`Saved "${track.title}" to Downloaded.`, 'accent');
+        } catch {
+          notify(`Unable to cache "${track.title}" offline.`, 'error');
+        }
+      }
+    },
+    [notify, offlineTrackIds]
+  );
+
   const createPlaylist = useCallback(
     async (name: string, description?: string) => {
       const pl = await createNewPlaylist(name, description);
@@ -1020,13 +1106,81 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const importPlaylistWithTracks = useCallback(
-    async (name: string, tracks: Track[], description?: string) => {
-      const pl = await createPlaylistWithTracks(name, tracks, description);
+    async (
+      name: string,
+      tracks: Track[],
+      description?: string,
+      meta?: { sourceKey?: string; coverUrl?: string }
+    ) => {
+      const pl = await createPlaylistWithTracks(name, tracks, description, meta);
       setPlaylists(await loadPlaylists());
-      notify(`Imported "${pl.name}" (${pl.tracks.length} tracks).`, 'accent');
+      notify(`Saved "${pl.name}" (${pl.tracks.length} tracks).`, 'accent');
       return pl;
     },
     [notify]
+  );
+
+  const likedOnlinePlaylistKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const pl of playlists) {
+      if (pl.sourceKey) keys.add(pl.sourceKey);
+    }
+    return keys;
+  }, [playlists]);
+
+  const toggleLikeOnlinePlaylist = useCallback(
+    async (onlinePl: OnlinePlaylist, preloadedTracks?: Track[]) => {
+      const key = onlinePl.key;
+      if (savingOnlinePlaylistKeys.has(key)) return;
+      const existing = playlists.find((p) => p.sourceKey === key);
+      setSavingOnlinePlaylistKeys((prev) => new Set(prev).add(key));
+      try {
+        if (existing) {
+          await deleteExistingPlaylist(existing.id);
+          setPlaylists(await loadPlaylists());
+          if (selectedPlaylistId === existing.id) setSelectedPlaylistId(null);
+          notify(`Removed "${existing.name}" from Your Playlists.`);
+        } else {
+          let tracks = Array.isArray(preloadedTracks) && preloadedTracks.length > 0 ? preloadedTracks : [];
+          if (tracks.length === 0) {
+            const params = new URLSearchParams({
+              id: onlinePl.id,
+              title: onlinePl.title,
+              q: onlinePl.searchQuery,
+              limit: '50',
+            });
+            const res = await fetch(`/api/music/playlist?${params.toString()}`);
+            if (res.ok) {
+              const data = (await res.json()) as { tracks?: Track[] };
+              tracks = Array.isArray(data.tracks) ? data.tracks : [];
+            }
+          }
+          if (tracks.length === 0) {
+            notify(`Couldn't load tracks for "${onlinePl.title}".`, 'error');
+            return;
+          }
+          const safeName =
+            /^(favorites|liked songs)$/i.test(onlinePl.title.trim())
+              ? `Saved ${onlinePl.title.trim()}`
+              : onlinePl.title.trim();
+          await createPlaylistWithTracks(safeName, tracks, onlinePl.subtitle, {
+            sourceKey: key,
+            coverUrl: onlinePl.coverUrl || tracks[0]?.artworkUrl,
+          });
+          setPlaylists(await loadPlaylists());
+          notify(`Saved "${safeName}" (${tracks.length} tracks) to Your Playlists.`, 'accent');
+        }
+      } catch {
+        notify(`Couldn't update "${onlinePl.title}".`, 'error');
+      } finally {
+        setSavingOnlinePlaylistKeys((prev) => {
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
+      }
+    },
+    [notify, playlists, savingOnlinePlaylistKeys, selectedPlaylistId]
   );
 
   const renamePlaylist = useCallback(async (id: string, name: string) => {
@@ -1389,6 +1543,8 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const value: MicaContextValue = {
     activeView,
     setActiveView,
+    canGoBack,
+    goBack,
     selectedPlaylistId,
     setSelectedPlaylistId,
     activeDrawer,
@@ -1440,6 +1596,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     lyricsLoading,
     favorites,
     favoriteIds,
+    offlineTracks,
+    offlineTrackIds,
+    toggleOfflineTrack,
     playlists,
     history,
     searchHistory,
@@ -1450,6 +1609,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     toggleFavorite,
     createPlaylist,
     importPlaylistWithTracks,
+    likedOnlinePlaylistKeys,
+    savingOnlinePlaylistKeys,
+    toggleLikeOnlinePlaylist,
     renamePlaylist,
     deletePlaylist,
     addToPlaylist,

@@ -214,6 +214,141 @@ export default {
       );
     }
 
+    if (url.pathname === '/api/ai/status' && request.method === 'GET') {
+      const cookieHeader = request.headers.get('cookie') || '';
+      const hasSession = cookieHeader.includes(`${AI_COOKIE_NAME}=`);
+      return Response.json({
+        unlocked: hasSession,
+        configuredViaEnv: Boolean(env.MICA_AI_TOTP_SECRET),
+        needsSetup: !env.MICA_AI_TOTP_SECRET,
+      });
+    }
+
+    if (url.pathname === '/api/music/search' && request.method === 'GET') {
+      const q = (url.searchParams.get('q') || '').trim().slice(0, 180);
+      const limit = Math.min(60, Math.max(1, Number(url.searchParams.get('limit')) || 24));
+      if (!q) return Response.json({ query: '', resolvedFromSpotify: false, tracks: [] });
+      try {
+        const res = await fetch(
+          `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(q)}&page=0&limit=${limit}`
+        );
+        const json = (await res.json()) as { data?: { results?: Array<Record<string, unknown>> } };
+        const results = Array.isArray(json?.data?.results) ? json.data.results : [];
+        const tracks = results
+          .map((item) => {
+            const downloads = Array.isArray(item.downloadUrl)
+              ? (item.downloadUrl as Array<{ url?: string; link?: string; quality?: string }>)
+              : [];
+            const bestDl =
+              downloads.find((d) => d.quality === '320kbps') || downloads[downloads.length - 1];
+            const rawStream = bestDl?.url || bestDl?.link || '';
+            if (!rawStream) return null;
+            const imgs = Array.isArray(item.image)
+              ? (item.image as Array<{ url?: string; link?: string }>)
+              : [];
+            const rawArt = imgs[imgs.length - 1]?.url || imgs[imgs.length - 1]?.link || '';
+            return {
+              id: `jiosaavn:${String(item.id || '')}`,
+              provider: 'jiosaavn',
+              title: String(item.name || item.title || 'Untitled'),
+              artist: String(item.primaryArtists || 'Unknown Artist'),
+              album: 'Single',
+              language: String(item.language || 'Global'),
+              durationSec: Number(item.duration) || 0,
+              artworkUrl: rawArt ? `/api/music/artwork?url=${encodeURIComponent(rawArt)}` : '',
+              streamUrl: `/api/music/stream?url=${encodeURIComponent(rawStream)}`,
+              bitrate: bestDl?.quality || '320kbps',
+            };
+          })
+          .filter(Boolean);
+        return Response.json({ query: q, resolvedFromSpotify: false, tracks });
+      } catch {
+        return Response.json({ error: 'Edge music search failed' }, { status: 502 });
+      }
+    }
+
+    if (url.pathname === '/api/music/playlists' && request.method === 'GET') {
+      const q = (url.searchParams.get('q') || '').trim();
+      if (!q) {
+        return Response.json({
+          playlists: [
+            {
+              id: '1302055776',
+              key: 'id:1302055776',
+              title: 'Top 100 Tamil Today',
+              subtitle: 'Weekly Most Streamed Hits',
+              coverUrl: `/api/music/artwork?url=${encodeURIComponent('https://c.saavncdn.com/artists/Anirudh_Ravichander_003_20260121134149_500x500.jpg')}`,
+              searchQuery: 'Top Tamil Songs Anirudh 2026',
+              songCount: 100,
+            },
+            {
+              id: '158221976',
+              key: 'id:158221976',
+              title: 'A.R. Rahman Maestro',
+              subtitle: 'Oscar Winning Melodies',
+              coverUrl: `/api/music/artwork?url=${encodeURIComponent('https://c.saavncdn.com/artists/AR_Rahman_002_20210120084455_500x500.jpg')}`,
+              searchQuery: 'AR Rahman Greatest Tamil Hits',
+              songCount: 100,
+            },
+          ],
+        });
+      }
+      try {
+        const res = await fetch(
+          `https://saavn.sumit.co/api/search/playlists?query=${encodeURIComponent(q)}&limit=12`
+        );
+        const json = (await res.json()) as { data?: { results?: Array<Record<string, unknown>> } };
+        const items = Array.isArray(json?.data?.results) ? json.data.results : [];
+        const playlists = items.map((item) => {
+          const id = String(item.id || '');
+          const title = String(item.name || item.title || 'Playlist');
+          const imgs = Array.isArray(item.image)
+            ? (item.image as Array<{ url?: string; link?: string }>)
+            : [];
+          const rawArt = imgs[imgs.length - 1]?.url || imgs[imgs.length - 1]?.link || '';
+          return {
+            id,
+            key: `id:${id.toLowerCase()}`,
+            title,
+            subtitle: String(item.subtitle || 'Playlist'),
+            coverUrl: rawArt ? `/api/music/artwork?url=${encodeURIComponent(rawArt)}` : '',
+            searchQuery: title,
+            songCount: Number(item.songCount) || 40,
+          };
+        });
+        return Response.json({ playlists });
+      } catch {
+        return Response.json({ playlists: [] });
+      }
+    }
+
+    if (url.pathname === '/api/music/lyrics' && request.method === 'GET') {
+      const title = (url.searchParams.get('title') || '').trim();
+      const artist = (url.searchParams.get('artist') || '').trim();
+      if (!title) return Response.json({ synced: false, lines: [], source: 'Unavailable' });
+      try {
+        const res = await fetch(
+          `https://lrclib.net/api/search?q=${encodeURIComponent(`${title} ${artist}`)}`
+        );
+        const list = (await res.json()) as Array<{ syncedLyrics?: string; plainLyrics?: string }>;
+        const first = Array.isArray(list) ? list.find((x) => x.syncedLyrics) || list[0] : null;
+        if (!first?.plainLyrics && !first?.syncedLyrics) {
+          return Response.json({ synced: false, lines: [], source: 'Unavailable' });
+        }
+        return Response.json({
+          synced: Boolean(first.syncedLyrics),
+          lines: (first.plainLyrics || '')
+            .split('\n')
+            .filter(Boolean)
+            .map((text, idx) => ({ timeSec: idx * 4, text })),
+          plainLyrics: first.plainLyrics,
+          source: 'LRCLIB',
+        });
+      } catch {
+        return Response.json({ synced: false, lines: [], source: 'Unavailable' });
+      }
+    }
+
     return Response.json({ service: 'MICA Cloudflare Gateway', status: 'ready' });
   },
 };

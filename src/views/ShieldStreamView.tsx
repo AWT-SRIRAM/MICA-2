@@ -3,6 +3,7 @@ import Hls from 'hls.js';
 import {
   Clock,
   Headphones,
+  Languages,
   Loader2,
   Maximize2,
   PictureInPicture2,
@@ -10,11 +11,14 @@ import {
   Repeat,
   Search,
   Shield,
+  Sparkles,
   Trash2,
   Upload,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
+import { platformAdapter } from '../platform/adapter';
 import type {
   ResolvedStreamPayload,
   SubtitleCue,
@@ -105,12 +109,28 @@ export const ShieldStreamView: React.FC = () => {
   const [loopB, setLoopB] = useState<number | null>(null);
   const [videoTimeSec, setVideoTimeSec] = useState(0);
 
-  // Subtitle overlay (.srt / .vtt)
+  // Subtitle overlay (.srt / .vtt), styling, dual subtitles & AI translation
   const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[]>([]);
+  const [secondaryCues, setSecondaryCues] = useState<SubtitleCue[]>([]);
   const [subtitlesEnabled, setSubtitlesEnabled] = useState(true);
   const [subtitleName, setSubtitleName] = useState('');
+  const [rawSubtitleText, setRawSubtitleText] = useState('');
+  const [subtitleScale, setSubtitleScale] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('mica:subtitle_scale'));
+      return saved >= 50 && saved <= 300 ? saved : 100;
+    } catch {
+      return 100;
+    }
+  });
+  const [subtitleBgEnabled, setSubtitleBgEnabled] = useState(true);
+  const [translatingSubtitles, setTranslatingSubtitles] = useState(false);
+  const [translateTargetLang, setTranslateTargetLang] = useState('Tamil');
   const [ccPanelOpen, setCcPanelOpen] = useState(false);
   const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
+  const [videoZoom, setVideoZoom] = useState(1);
+  const [seekHud, setSeekHud] = useState<string | null>(null);
+  const seekHudTimerRef = useRef<number | null>(null);
 
   const saveRecentStream = useCallback((item: RecentStreamItem) => {
     setRecentStreams((prev) => {
@@ -328,7 +348,7 @@ export const ShieldStreamView: React.FC = () => {
     }
   }, [videoSpeed]);
 
-  // Active subtitle cue computation
+  // Active subtitle cue computation (primary + optional dual secondary track)
   const activeCueText = useMemo(() => {
     if (!subtitlesEnabled || subtitleCues.length === 0) return '';
     const cue = subtitleCues.find(
@@ -336,6 +356,14 @@ export const ShieldStreamView: React.FC = () => {
     );
     return cue?.text || '';
   }, [subtitlesEnabled, subtitleCues, videoTimeSec]);
+
+  const activeSecondaryCueText = useMemo(() => {
+    if (!subtitlesEnabled || secondaryCues.length === 0) return '';
+    const cue = secondaryCues.find(
+      (c) => videoTimeSec >= c.startSec && videoTimeSec <= c.endSec
+    );
+    return cue?.text || '';
+  }, [subtitlesEnabled, secondaryCues, videoTimeSec]);
 
   const handleVideoTimeUpdate = () => {
     const v = videoRef.current;
@@ -401,14 +429,66 @@ export const ShieldStreamView: React.FC = () => {
         notify('No valid SRT/VTT subtitle cues found in file.', 'error');
         return;
       }
+      setRawSubtitleText(text);
       setSubtitleCues(parsed);
+      setSecondaryCues([]);
       setSubtitleName(file.name);
       setSubtitlesEnabled(true);
-      setCcPanelOpen(false);
       notify(`Loaded ${parsed.length} subtitle cues from ${file.name}.`, 'accent');
     } catch {
       notify('Could not read subtitle file.', 'error');
     }
+  };
+
+  const handleTranslateSubtitles = async () => {
+    if (!rawSubtitleText.trim()) {
+      notify('Load an .SRT or .VTT subtitle file first.', 'error');
+      return;
+    }
+    setTranslatingSubtitles(true);
+    try {
+      const res = await fetch('/api/ai/subtitles/translate', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'MICA',
+        },
+        body: JSON.stringify({
+          srtContent: rawSubtitleText.slice(0, 12000),
+          targetLanguage: translateTargetLang,
+        }),
+      });
+      const data = (await res.json()) as { translated?: string; error?: string };
+      if (!res.ok || !data.translated) {
+        notify(data.error || 'Unlock AI Access in Settings to translate subtitles.', 'error');
+        return;
+      }
+      const parsed = parseSubtitleCues(data.translated);
+      if (parsed.length > 0) {
+        setSecondaryCues(parsed);
+        setSubtitlesEnabled(true);
+        notify(`Dual ${translateTargetLang} subtitles ready (${parsed.length} cues).`, 'accent');
+      } else {
+        notify('Translated subtitle text could not be parsed.', 'error');
+      }
+    } catch {
+      notify('Subtitle translation request failed.', 'error');
+    } finally {
+      setTranslatingSubtitles(false);
+    }
+  };
+
+  const handleStageDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const v = videoRef.current;
+    if (!v || useShieldEmbed) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const isLeft = e.clientX - rect.left < rect.width / 2;
+    const delta = isLeft ? -10 : 10;
+    v.currentTime = Math.max(0, Math.min(v.duration || Infinity, v.currentTime + delta));
+    setSeekHud(isLeft ? '<< 10s' : '10s >>');
+    if (seekHudTimerRef.current) window.clearTimeout(seekHudTimerRef.current);
+    seekHudTimerRef.current = window.setTimeout(() => setSeekHud(null), 900);
   };
 
   const handleToggleFullscreen = async () => {
@@ -523,6 +603,7 @@ export const ShieldStreamView: React.FC = () => {
         <section className="rounded-2xl mica-surface overflow-hidden">
           <div
             ref={stageRef}
+            onDoubleClick={handleStageDoubleClick}
             className="relative aspect-video bg-black w-full overflow-hidden flex items-center justify-center"
           >
             {useShieldEmbed && resolved.embedUrl ? (
@@ -543,11 +624,28 @@ export const ShieldStreamView: React.FC = () => {
                   crossOrigin="anonymous"
                   onTimeUpdate={handleVideoTimeUpdate}
                   onError={handleVideoError}
-                  className={videoObjectClass}
+                  style={{ transform: videoZoom > 1 ? `scale(${videoZoom})` : undefined }}
+                  className={`${videoObjectClass} transition-transform duration-150`}
                 />
-                {activeCueText ? (
-                  <div className="pointer-events-none absolute bottom-14 left-1/2 -translate-x-1/2 max-w-[85%] px-4 py-1.5 rounded-lg bg-black/78 text-white text-sm sm:text-base font-medium text-center leading-snug whitespace-pre-line shadow-lg">
-                    {activeCueText}
+                {seekHud ? (
+                  <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 px-4 py-2 rounded-full bg-black/75 border border-white/20 text-white text-sm font-bold shadow-lg">
+                    {seekHud}
+                  </div>
+                ) : null}
+                {(activeCueText || activeSecondaryCueText) ? (
+                  <div
+                    style={{
+                      fontSize: `${Math.round((15 * subtitleScale) / 100)}px`,
+                      textShadow: '0 1px 3px rgba(0,0,0,0.95), 0 0 6px rgba(0,0,0,0.85)',
+                    }}
+                    className={`pointer-events-none absolute bottom-14 left-1/2 -translate-x-1/2 max-w-[88%] px-3.5 py-1.5 rounded-lg text-white font-semibold text-center leading-snug whitespace-pre-line ${
+                      subtitleBgEnabled ? 'bg-black/75 shadow-lg' : 'bg-transparent'
+                    }`}
+                  >
+                    {activeCueText ? <div>{activeCueText}</div> : null}
+                    {activeSecondaryCueText ? (
+                      <div className="text-[var(--mica-accent)] mt-0.5">{activeSecondaryCueText}</div>
+                    ) : null}
                   </div>
                 ) : null}
               </>
@@ -670,9 +768,20 @@ export const ShieldStreamView: React.FC = () => {
                       <MicaCcIcon className="w-4 h-4" />
                     </button>
                     {ccPanelOpen ? (
-                      <div className="absolute right-0 mt-1.5 z-30 w-60 rounded-xl mica-surface-elevated p-3 space-y-2.5">
-                        <div className="text-xs font-semibold text-[var(--mica-text)]">
-                          Subtitles (.srt / .vtt)
+                      <div className="absolute right-0 mt-1.5 z-30 w-72 rounded-xl mica-surface-elevated p-3.5 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-[var(--mica-text)]">
+                            Subtitles &amp; Style
+                          </span>
+                          {subtitleCues.length > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => setSubtitlesEnabled((v) => !v)}
+                              className="text-[11px] text-[var(--mica-accent)] font-medium cursor-pointer"
+                            >
+                              {subtitlesEnabled ? 'Hide CC' : 'Show CC'}
+                            </button>
+                          ) : null}
                         </div>
                         <input
                           ref={subtitleFileInputRef}
@@ -689,23 +798,116 @@ export const ShieldStreamView: React.FC = () => {
                           <Upload className="w-3.5 h-3.5" />
                           Load .SRT / .VTT File
                         </button>
-                        {subtitleCues.length > 0 ? (
-                          <div className="flex items-center justify-between pt-1 text-xs">
-                            <span className="text-[var(--mica-text-secondary)] truncate">
-                              {subtitleCues.length} cues
+
+                        {/* Scale 50% - 300% + Background toggle */}
+                        <div className="space-y-1.5 pt-1 border-t border-[var(--mica-border)]">
+                          <div className="flex items-center justify-between text-[11px] text-[var(--mica-text-secondary)]">
+                            <span>Subtitle Size</span>
+                            <span className="font-tabular font-semibold text-[var(--mica-text)]">
+                              {subtitleScale}%
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => setSubtitlesEnabled((v) => !v)}
-                              className="text-[var(--mica-accent)] font-medium cursor-pointer"
-                            >
-                              {subtitlesEnabled ? 'Hide CC' : 'Show CC'}
-                            </button>
+                          </div>
+                          <input
+                            type="range"
+                            min={50}
+                            max={300}
+                            step={10}
+                            value={subtitleScale}
+                            onChange={(e) => {
+                              const next = Number(e.target.value);
+                              setSubtitleScale(next);
+                              try {
+                                localStorage.setItem('mica:subtitle_scale', String(next));
+                              } catch {
+                                // ignore
+                              }
+                            }}
+                            className="w-full accent-[var(--mica-accent)] cursor-pointer"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setSubtitleBgEnabled((v) => !v)}
+                            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border border-[var(--mica-border)] text-[11px] text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] cursor-pointer"
+                          >
+                            <span>Subtitle Backdrop</span>
+                            <span className="text-[var(--mica-accent)] font-medium">
+                              {subtitleBgEnabled ? 'On' : 'Outline Only'}
+                            </span>
+                          </button>
+                        </div>
+
+                        {/* AI Dual Subtitle Translation */}
+                        {subtitleCues.length > 0 ? (
+                          <div className="space-y-2 pt-1.5 border-t border-[var(--mica-border)]">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--mica-text-secondary)]">
+                              <Languages className="w-3.5 h-3.5 text-[var(--mica-accent)]" />
+                              AI Dual Subtitles
+                            </div>
+                            <div className="flex gap-1.5">
+                              <select
+                                value={translateTargetLang}
+                                onChange={(e) => setTranslateTargetLang(e.target.value)}
+                                className="flex-1 min-w-0 px-2 py-1.5 rounded-lg bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-[11px] text-[var(--mica-text)]"
+                              >
+                                <option value="Tamil">Tamil</option>
+                                <option value="English">English</option>
+                                <option value="Hindi">Hindi</option>
+                                <option value="Spanish">Spanish</option>
+                                <option value="Japanese">Japanese</option>
+                              </select>
+                              <button
+                                type="button"
+                                disabled={translatingSubtitles}
+                                onClick={() => void handleTranslateSubtitles()}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                              >
+                                {translatingSubtitles ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Sparkles className="w-3 h-3" />
+                                )}
+                                Translate
+                              </button>
+                            </div>
                           </div>
                         ) : null}
                       </div>
                     ) : null}
                   </div>
+                ) : null}
+
+                {/* Video Zoom (1x / 1.25x / 1.5x / 2x) */}
+                {!useShieldEmbed ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setVideoZoom((z) => (z === 1 ? 1.25 : z === 1.25 ? 1.5 : z === 1.5 ? 2 : 1))
+                    }
+                    title={`Video Zoom (${videoZoom}x)`}
+                    className={`w-9 h-9 flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+                      videoZoom > 1
+                        ? 'border-[var(--mica-accent)] text-[var(--mica-accent)] bg-[var(--mica-accent-soft)]'
+                        : 'border-[var(--mica-border-strong)] text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                    }`}
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                  </button>
+                ) : null}
+
+                {/* Desktop Floating Ad-Blocked PiP Window */}
+                {platformAdapter.isDesktop && resolved.embedUrl ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void platformAdapter.invokeDesktop('open_shield_pip_window', {
+                        targetUrl: resolved.embedUrl || resolved.originalUrl,
+                      })
+                    }
+                    title="Open Floating Desktop Shield PiP"
+                    className="w-9 h-9 flex items-center justify-center rounded-xl border border-[var(--mica-border-strong)] text-[var(--mica-accent)] hover:bg-[var(--mica-accent-soft)] cursor-pointer"
+                  >
+                    <Shield className="w-4 h-4" />
+                  </button>
                 ) : null}
 
                 {/* Picture-in-Picture */}

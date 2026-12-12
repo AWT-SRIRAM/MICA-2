@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Clock, ListPlus, Loader2, Play, Search, Shield, Sparkles, X } from 'lucide-react';
+import { Clock, Heart, ListMusic, ListPlus, Loader2, Play, Search, Shield, Sparkles, X } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
-import type { MusicProvider, SpotifyImportResult, Track } from '../shared/types';
+import type { MusicProvider, OnlinePlaylist, SpotifyImportResult, Track } from '../shared/types';
 import { TrackArtwork } from '../components/TrackArtwork';
 import { TrackRow } from '../components/TrackRow';
 
@@ -31,12 +31,16 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
     clearSearchHistory,
     decodeAndApplyShare,
     openInShield,
+    likedOnlinePlaylistKeys,
+    savingOnlinePlaylistKeys,
+    toggleLikeOnlinePlaylist,
   } = useMica();
   const [query, setQuery] = useState(initialQuery);
   const [provider, setProvider] = useState<'all' | MusicProvider>('all');
   const [decodingShare, setDecodingShare] = useState(false);
   const [loading, setLoading] = useState(false);
   const [tracks, setTracks] = useState<Track[]>([]);
+  const [matchingPlaylists, setMatchingPlaylists] = useState<OnlinePlaylist[]>([]);
   const [resolvedSpotify, setResolvedSpotify] = useState(false);
   const [spotifyImport, setSpotifyImport] = useState<SpotifyImportResult | null>(null);
   const [savingSpotify, setSavingSpotify] = useState(false);
@@ -81,15 +85,22 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
           provider,
           limit: '18',
         });
-        const res = await fetch(`/api/music/search?${params.toString()}`, {
-          signal: controller.signal,
-        });
+        const [res, plRes] = await Promise.all([
+          fetch(`/api/music/search?${params.toString()}`, { signal: controller.signal }),
+          fetch(`/api/music/playlists?q=${encodeURIComponent(trimmed)}`, { signal: controller.signal }).catch(() => null),
+        ]);
         const data = (await res.json()) as {
           tracks?: Track[];
           resolvedFromSpotify?: boolean;
           spotifyImport?: SpotifyImportResult;
           error?: string;
         };
+        if (plRes && plRes.ok) {
+          const plData = (await plRes.json()) as { playlists?: OnlinePlaylist[] };
+          setMatchingPlaylists(Array.isArray(plData.playlists) ? plData.playlists.slice(0, 6) : []);
+        } else {
+          setMatchingPlaylists([]);
+        }
         if (!res.ok) {
           setError(data.error || 'Search request failed.');
           setTracks([]);
@@ -351,6 +362,52 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
         </div>
       ) : resolvedSpotify ? (
         <div className="text-xs text-[var(--mica-accent)]">Matched from Spotify link</div>
+      ) : null}
+
+      {matchingPlaylists.length > 0 ? (
+        <section className="space-y-2.5">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--mica-text-muted)]">
+            <ListMusic className="w-3.5 h-3.5 text-[var(--mica-accent)]" />
+            Playlists
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {matchingPlaylists.map((pl) => {
+              const isLiked = likedOnlinePlaylistKeys.has(pl.key);
+              const isSaving = savingOnlinePlaylistKeys.has(pl.key);
+              return (
+                <div
+                  key={pl.key}
+                  className="rounded-xl mica-surface p-2.5 flex items-center justify-between gap-3"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setQuery(pl.searchQuery)}
+                    className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                  >
+                    <TrackArtwork src={pl.coverUrl} alt={pl.title} className="w-11 h-11 rounded-lg shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[var(--mica-text)] truncate">{pl.title}</div>
+                      <div className="text-[11px] text-[var(--mica-text-secondary)] truncate">{pl.subtitle}</div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => void toggleLikeOnlinePlaylist(pl)}
+                    aria-label={isLiked ? `Unlike ${pl.title}` : `Like ${pl.title}`}
+                    className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-[var(--mica-surface-hover)] shrink-0 cursor-pointer"
+                  >
+                    {isSaving ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-[var(--mica-accent)]" />
+                    ) : (
+                      <Heart className={`w-4 h-4 ${isLiked ? 'fill-pink-500 text-pink-500' : 'text-[var(--mica-text-secondary)]'}`} />
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       ) : null}
 
       {error ? (

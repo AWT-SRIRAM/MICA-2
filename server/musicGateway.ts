@@ -3,6 +3,7 @@ import type {
   LyricLine,
   LyricsPayload,
   MusicProvider,
+  OnlinePlaylist,
   SpotifyImportResult,
   Track,
 } from '../src/shared/types.js';
@@ -135,6 +136,62 @@ function decryptJioSaavnUrl(encryptedBase64: string): string | null {
 // ---------------------------------------------------------------------------
 // 1. PRIMARY: JioSaavn (Direct 320kbps full-track audio, strong Tamil / Hindi / English)
 // ---------------------------------------------------------------------------
+type SumitSongPayload = {
+  id?: string;
+  name?: string;
+  title?: string;
+  album?: { name?: string } | string;
+  year?: string;
+  duration?: number | string;
+  language?: string;
+  artists?: { primary?: Array<{ name?: string }> };
+  primaryArtists?: string;
+  image?: Array<{ url?: string; link?: string; quality?: string }>;
+  downloadUrl?: Array<{ url?: string; link?: string; quality?: string }>;
+};
+
+function mapSumitSongToTrack(item: SumitSongPayload): Track | null {
+  const downloads = Array.isArray(item.downloadUrl) ? item.downloadUrl : [];
+  const bestDownload =
+    downloads.find((d) => d.quality === '320kbps') ||
+    downloads.find((d) => d.quality === '160kbps') ||
+    downloads[downloads.length - 1];
+  const rawStream = bestDownload?.url || bestDownload?.link || '';
+  if (!rawStream) return null;
+
+  const images = Array.isArray(item.image) ? item.image : [];
+  const bestImage =
+    images.find((img) => img.quality === '500x500') || images[images.length - 1];
+  const rawArtwork = bestImage?.url || bestImage?.link || '';
+
+  const primaryArtist =
+    item.artists?.primary
+      ?.map((a) => a.name)
+      .filter(Boolean)
+      .join(', ') ||
+    item.primaryArtists ||
+    'Unknown Artist';
+
+  const albumName =
+    typeof item.album === 'string'
+      ? item.album
+      : item.album?.name || 'Single';
+
+  return {
+    id: `jiosaavn:${item.id || crypto.randomUUID()}`,
+    provider: 'jiosaavn',
+    title: decodeHtmlEntities(item.name || item.title || 'Untitled'),
+    artist: decodeHtmlEntities(primaryArtist),
+    album: decodeHtmlEntities(albumName),
+    language: item.language ? item.language.charAt(0).toUpperCase() + item.language.slice(1) : 'Global',
+    durationSec: Number(item.duration) || 0,
+    artworkUrl: proxyArtwork(rawArtwork),
+    streamUrl: proxyStream(rawStream),
+    releaseYear: item.year || undefined,
+    bitrate: bestDownload?.quality || '320kbps',
+  };
+}
+
 async function searchJioSaavn(query: string, limit = 16): Promise<Track[]> {
   const mirrors = [
     `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&page=0&limit=${limit}`,
@@ -165,48 +222,9 @@ async function searchJioSaavn(query: string, limit = 16): Promise<Track[]> {
       const results = json?.data?.results;
       if (!Array.isArray(results) || results.length === 0) continue;
 
-      const tracks: Track[] = [];
-      for (const item of results) {
-        const downloads = Array.isArray(item.downloadUrl) ? item.downloadUrl : [];
-        const bestDownload =
-          downloads.find((d) => d.quality === '320kbps') ||
-          downloads.find((d) => d.quality === '160kbps') ||
-          downloads[downloads.length - 1];
-        const rawStream = bestDownload?.url || bestDownload?.link || '';
-        if (!rawStream) continue;
-
-        const images = Array.isArray(item.image) ? item.image : [];
-        const bestImage =
-          images.find((img) => img.quality === '500x500') || images[images.length - 1];
-        const rawArtwork = bestImage?.url || bestImage?.link || '';
-
-        const primaryArtist =
-          item.artists?.primary
-            ?.map((a) => a.name)
-            .filter(Boolean)
-            .join(', ') ||
-          item.primaryArtists ||
-          'Unknown Artist';
-
-        const albumName =
-          typeof item.album === 'string'
-            ? item.album
-            : item.album?.name || 'Single';
-
-        tracks.push({
-          id: `jiosaavn:${item.id || crypto.randomUUID()}`,
-          provider: 'jiosaavn',
-          title: decodeHtmlEntities(item.name || item.title || 'Untitled'),
-          artist: decodeHtmlEntities(primaryArtist),
-          album: decodeHtmlEntities(albumName),
-          language: item.language ? item.language.charAt(0).toUpperCase() + item.language.slice(1) : 'Global',
-          durationSec: Number(item.duration) || 0,
-          artworkUrl: proxyArtwork(rawArtwork),
-          streamUrl: proxyStream(rawStream),
-          releaseYear: item.year || undefined,
-          bitrate: bestDownload?.quality || '320kbps',
-        });
-      }
+      const tracks = results
+        .map((item) => mapSumitSongToTrack(item))
+        .filter((t): t is Track => Boolean(t));
       if (tracks.length > 0) return tracks;
     } catch {
       // Try next mirror
@@ -652,6 +670,207 @@ export async function importSpotifyCollection(rawUrl: string): Promise<SpotifyIm
 }
 
 // ---------------------------------------------------------------------------
+// Smart Track Normalization, Podcast/Mix Filtering & Deduplication
+// ---------------------------------------------------------------------------
+export function normalizeTrackTitle(rawTitle: string): string {
+  return rawTitle
+    .replace(/\((?:from|feat\.?|ft\.?|with|official|lyrical|audio|video|remix|reverb|slowed|320\s*kbps|hd)[^)]*\)/gi, ' ')
+    .replace(/\[(?:from|feat\.?|ft\.?|official|lyrical|audio|video)[^\]]*\]/gi, ' ')
+    .replace(/\s*[-–|]\s*(?:best of|from|full song|lyrical|official|audio).*$/i, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export function isLikelyPodcastOrMix(track: Track): boolean {
+  const lower = `${track.title} ${track.album}`.toLowerCase();
+  if (track.durationSec > 15 * 60) return true; // >15 min mixes/jukeboxes
+  return (
+    /\b(jukebox|nonstop|mashup mix|1 hour|2 hours|podcast|episode\s+\d+|full album audio)\b/i.test(lower)
+  );
+}
+
+export function deduplicateTracks(tracks: Track[]): Track[] {
+  const seen = new Set<string>();
+  const out: Track[] = [];
+  for (const t of tracks) {
+    if (!t.title || isLikelyPodcastOrMix(t)) continue;
+    const normTitle = normalizeTrackTitle(t.title) || t.title.toLowerCase().trim();
+    const firstArtist = (t.artist || '').toLowerCase().split(/[,&•]/)[0]?.trim() || '';
+    const key = `${normTitle}::${firstArtist}`;
+    if (seen.has(key) || seen.has(`id:${t.id}`)) continue;
+    seen.add(key);
+    seen.add(`id:${t.id}`);
+    out.push(t);
+  }
+  return out;
+}
+
+export function canonicalOnlinePlaylistKey(id: string, title: string): string {
+  const cleanId = id.trim().toLowerCase();
+  if (cleanId) return `id:${cleanId}`;
+  const norm = title.trim().toLowerCase().replace(/\s+/g, ' ');
+  return `title:${norm}`;
+}
+
+export function getCuratedOnlinePlaylists(): OnlinePlaylist[] {
+  const raw: Array<Omit<OnlinePlaylist, 'key'>> = [
+    {
+      id: '1170578779',
+      title: 'Tamil 1990s Chartbusters',
+      subtitle: '100 Golden Retro Hits',
+      coverUrl: proxyArtwork('https://c.saavncdn.com/editorial/charts_Tamil1990s_190250_20240408062124_500x500.jpg'),
+      searchQuery: 'Tamil 1990s Classic Golden Hits',
+      songCount: 100,
+    },
+    {
+      id: '1170578783',
+      title: 'Tamil 2000s Melodies',
+      subtitle: 'Romantic & Dance Beats',
+      coverUrl: proxyArtwork('https://c.saavncdn.com/editorial/charts_Tamil2000s_171230_20240408062044_500x500.jpg'),
+      searchQuery: 'Tamil 2000s Hits Harris AR Rahman',
+      songCount: 100,
+    },
+    {
+      id: '1170578788',
+      title: 'Tamil 2010s Viral Hits',
+      subtitle: 'Modern Chartbusters',
+      coverUrl: proxyArtwork('https://c.saavncdn.com/editorial/charts_Tamil2010s_138543_20240408061942_500x500.jpg'),
+      searchQuery: 'Tamil 2010s Anirudh Yuvan Hits',
+      songCount: 100,
+    },
+    {
+      id: '1302055776',
+      title: 'Top 100 Tamil Today',
+      subtitle: 'Weekly Most Streamed Hits',
+      coverUrl: proxyArtwork('https://c.saavncdn.com/artists/Anirudh_Ravichander_003_20260121134149_500x500.jpg'),
+      searchQuery: 'Top Tamil Songs Anirudh 2026',
+      songCount: 100,
+    },
+    {
+      id: '158221976',
+      title: 'A.R. Rahman Maestro',
+      subtitle: 'Oscar Winning Melodies',
+      coverUrl: proxyArtwork('https://c.saavncdn.com/artists/AR_Rahman_002_20210120084455_500x500.jpg'),
+      searchQuery: 'AR Rahman Greatest Tamil Hits',
+      songCount: 100,
+    },
+    {
+      id: '82903723',
+      title: 'Harris Jayaraj Magic',
+      subtitle: 'Melody & Romance',
+      coverUrl: proxyArtwork('https://c.saavncdn.com/artists/Harris_Jayaraj_002_20230718071330_500x500.jpg'),
+      searchQuery: 'Harris Jayaraj Best Tamil Songs',
+      songCount: 100,
+    },
+    {
+      id: '1134543202',
+      title: 'Top Global & Tamil Hits',
+      subtitle: 'Viral Chartbusters',
+      coverUrl: proxyArtwork('https://c.saavncdn.com/artists/Arijit_Singh_004_20241118063717_500x500.jpg'),
+      searchQuery: 'Tamil and Global Top Hit Songs',
+      songCount: 100,
+    },
+  ];
+  return raw.map((p) => ({
+    ...p,
+    key: canonicalOnlinePlaylistKey(p.id, p.title),
+  }));
+}
+
+export async function searchJioSaavnPlaylists(query: string): Promise<OnlinePlaylist[]> {
+  if (!query.trim()) return getCuratedOnlinePlaylists();
+  const q = encodeURIComponent(query.trim());
+  const mirrors = [
+    `https://saavn.sumit.co/api/search/playlists?query=${q}&limit=12`,
+    `https://jiosaavn-api-privatecvc2.vercel.app/search/playlists?query=${q}&limit=12`,
+  ];
+  for (const endpoint of mirrors) {
+    try {
+      const res = await fetchWithTimeout(endpoint);
+      if (!res.ok) continue;
+      const json = (await res.json()) as {
+        data?: { results?: Array<Record<string, unknown>> };
+      };
+      const items = json?.data?.results || [];
+      if (!Array.isArray(items) || items.length === 0) continue;
+      return items
+        .map((item) => {
+          const id = String(item.id || '');
+          const title = decodeHtmlEntities(String(item.name || item.title || 'Playlist'));
+          const subtitle = decodeHtmlEntities(String(item.subtitle || item.language || 'JioSaavn Playlist'));
+          const imgs = Array.isArray(item.image) ? (item.image as Array<{ url?: string; link?: string }>) : [];
+          const rawImg = imgs[imgs.length - 1]?.url || imgs[imgs.length - 1]?.link || '';
+          const songCount = Number(item.songCount) || 40;
+          return {
+            id,
+            key: canonicalOnlinePlaylistKey(id, title),
+            title,
+            subtitle,
+            coverUrl: rawImg ? proxyArtwork(rawImg) : '',
+            searchQuery: title,
+            songCount,
+          };
+        })
+        .filter((p) => p.id && p.title);
+    } catch {
+      // try next mirror
+    }
+  }
+  return [];
+}
+
+async function fetchJioSaavnPlaylistById(listId: string): Promise<Track[]> {
+  if (!listId.trim()) return [];
+  const encodedId = encodeURIComponent(listId.trim());
+  const mirrors = [
+    `https://saavn.sumit.co/api/playlists?id=${encodedId}&limit=100`,
+    `https://jiosaavn-api-privatecvc2.vercel.app/playlists?id=${encodedId}&limit=100`,
+  ];
+  for (const endpoint of mirrors) {
+    try {
+      const res = await fetchWithTimeout(endpoint);
+      if (!res.ok) continue;
+      const json = (await res.json()) as { data?: { songs?: Array<Record<string, unknown>> } };
+      const songs = (json?.data?.songs || []) as SumitSongPayload[];
+      if (!Array.isArray(songs) || songs.length === 0) continue;
+      const mapped = songs
+        .map((s) => mapSumitSongToTrack(s))
+        .filter((t): t is Track => Boolean(t));
+      if (mapped.length > 0) return mapped;
+    } catch {
+      // try next mirror
+    }
+  }
+  return [];
+}
+
+export async function fetchOnlinePlaylistTracks(
+  playlist: { id?: string; title?: string; searchQuery?: string },
+  targetCount = 50
+): Promise<Track[]> {
+  const collected: Track[] = [];
+  if (playlist.id) {
+    collected.push(...(await fetchJioSaavnPlaylistById(playlist.id)));
+  }
+  let deduped = deduplicateTracks(collected);
+  const baseQuery = (playlist.searchQuery || playlist.title || 'Tamil Hits').trim();
+
+  if (deduped.length < targetCount) {
+    const queries = [baseQuery, `${baseQuery} hits`, `${playlist.title || baseQuery} tamil`].filter(
+      (v, i, a) => Boolean(v) && a.indexOf(v) === i
+    );
+    for (const q of queries) {
+      if (deduped.length >= targetCount) break;
+      const more = await searchJioSaavn(q, 25);
+      collected.push(...more);
+      deduped = deduplicateTracks(collected);
+    }
+  }
+  return deduped.slice(0, targetCount);
+}
+
+// ---------------------------------------------------------------------------
 // Unified Search Orchestrator: JioSaavn Primary -> YT Music/Invidious -> Audius -> iTunes
 // ---------------------------------------------------------------------------
 export async function unifiedMusicSearch(
@@ -671,7 +890,7 @@ export async function unifiedMusicSearch(
         query: imported.title,
         resolvedFromSpotify: true,
         spotifyImport: imported,
-        tracks: imported.tracks,
+        tracks: deduplicateTracks(imported.tracks),
       };
     }
   }
@@ -682,30 +901,30 @@ export async function unifiedMusicSearch(
   }
 
   if (providerFilter === 'jiosaavn') {
-    const tracks = await searchJioSaavn(query, limit);
+    const tracks = deduplicateTracks(await searchJioSaavn(query, limit)).slice(0, limit);
     return { query, resolvedFromSpotify: false, tracks };
   }
   if (providerFilter === 'ytmusic') {
-    const tracks = await searchYouTubeMusic(query, limit);
+    const tracks = deduplicateTracks(await searchYouTubeMusic(query, limit)).slice(0, limit);
     return { query, resolvedFromSpotify: false, tracks };
   }
   if (providerFilter === 'invidious') {
-    const tracks = await searchInvidious(query, limit);
+    const tracks = deduplicateTracks(await searchInvidious(query, limit)).slice(0, limit);
     return { query, resolvedFromSpotify: false, tracks };
   }
   if (providerFilter === 'audius') {
-    const tracks = await searchAudius(query, limit);
+    const tracks = deduplicateTracks(await searchAudius(query, limit)).slice(0, limit);
     return { query, resolvedFromSpotify: false, tracks };
   }
   if (providerFilter === 'itunes') {
-    const tracks = await searchItunes(query, limit);
+    const tracks = deduplicateTracks(await searchItunes(query, limit)).slice(0, limit);
     return { query, resolvedFromSpotify: false, tracks };
   }
 
   // Default ('all'): JioSaavn primary -> YT Music/Invidious + Audius + iTunes fallback
-  const jioTracks = await searchJioSaavn(query, limit);
-  if (jioTracks.length >= 6) {
-    return { query, resolvedFromSpotify: false, tracks: jioTracks };
+  const jioTracks = deduplicateTracks(await searchJioSaavn(query, limit));
+  if (jioTracks.length >= Math.min(limit, 8)) {
+    return { query, resolvedFromSpotify: false, tracks: jioTracks.slice(0, limit) };
   }
 
   const remaining = Math.max(6, limit - jioTracks.length);
@@ -715,16 +934,12 @@ export async function unifiedMusicSearch(
     searchItunes(query, remaining),
   ]);
 
-  const combined = [...jioTracks, ...ytTracks, ...audiusTracks, ...itunesTracks];
-  const seen = new Set<string>();
-  const deduped: Track[] = [];
-  for (const t of combined) {
-    const key = `${t.title.toLowerCase()}::${t.artist.toLowerCase().split(',')[0]}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    deduped.push(t);
-    if (deduped.length >= limit) break;
-  }
+  const deduped = deduplicateTracks([
+    ...jioTracks,
+    ...ytTracks,
+    ...audiusTracks,
+    ...itunesTracks,
+  ]).slice(0, limit);
 
   return { query, resolvedFromSpotify: false, tracks: deduped };
 }
@@ -738,9 +953,9 @@ export async function getCuratedHomeShelves(): Promise<{
   hindi: Track[];
 }> {
   const [tamil, english, hindi] = await Promise.all([
-    unifiedMusicSearch('Anirudh AR Rahman Tamil hits', 'all', 8).then((r) => r.tracks),
-    unifiedMusicSearch('The Weeknd Coldplay acoustic chill', 'all', 8).then((r) => r.tracks),
-    unifiedMusicSearch('Arijit Singh Pritam Hindi melody', 'all', 8).then((r) => r.tracks),
+    unifiedMusicSearch('Anirudh AR Rahman Tamil hits', 'all', 16).then((r) => r.tracks),
+    unifiedMusicSearch('The Weeknd Coldplay acoustic chill', 'all', 16).then((r) => r.tracks),
+    unifiedMusicSearch('Arijit Singh Pritam Hindi melody', 'all', 16).then((r) => r.tracks),
   ]);
   return { tamil, english, hindi };
 }
