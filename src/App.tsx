@@ -1,11 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Film,
   HardDrive,
   ListMusic,
   Plus,
-  Radio,
 } from 'lucide-react';
 import { MicaProvider, useMica, type ActiveView } from './context/MicaContext';
 import { platformAdapter } from './platform/adapter';
@@ -14,8 +12,10 @@ import {
   MicaJamIcon,
   MicaLibraryIcon,
   MicaPlaylistsIcon,
+  MicaRadioIcon,
   MicaSearchIcon,
   MicaSettingsIcon,
+  MicaShortsIcon,
   MicaYouTubeIcon,
 } from './components/MicaIcons';
 import { IntroTourModal } from './components/IntroTourModal';
@@ -42,9 +42,9 @@ const SIDEBAR_NAV_ITEMS: Array<{
   { id: 'home', label: 'Home', icon: MicaHomeIcon },
   { id: 'search', label: 'Search', icon: MicaSearchIcon },
   { id: 'playlists', label: 'Playlists', icon: MicaPlaylistsIcon },
-  { id: 'radio', label: 'Radio', icon: Radio },
+  { id: 'radio', label: 'Radio', icon: MicaRadioIcon },
   { id: 'shield', label: 'YouTube', icon: MicaYouTubeIcon },
-  { id: 'shorts', label: 'Shorts', icon: Film },
+  { id: 'shorts', label: 'Shorts', icon: MicaShortsIcon },
   ...(platformAdapter.isDesktop
     ? [{ id: 'local-cinema' as NavActionId, label: 'Local PC', icon: HardDrive }]
     : []),

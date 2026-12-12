@@ -12,6 +12,15 @@ export interface RadioStation {
 
 const CURATED_FOCUS_STATIONS: RadioStation[] = [
   {
+    id: 'radio:100-5-fm',
+    name: '100.5 FM',
+    genre: '100.5 FM • Live Hits',
+    country: 'Live Broadcast',
+    streamUrl: 'https://stream.revma.ihrhls.com/zc973',
+    artworkUrl: '',
+    bitrate: 'Live FM',
+  },
+  {
     id: 'radio:fcc-coderadio',
     name: 'freeCodeCamp Code Radio',
     genre: 'Focus • Instrumental Beats',

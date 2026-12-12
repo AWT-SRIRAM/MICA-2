@@ -101,57 +101,90 @@ export const MicaHdIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => 
 export const MicaHomeIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
     <path
-      d="M4.5 10.6L11.2 4.6a1.2 1.2 0 0 1 1.6 0l6.7 6a1.2 1.2 0 0 1 .4.9v7.2a1.8 1.8 0 0 1-1.8 1.8h-3.6a.9.9 0 0 1-.9-.9v-4.2a1.6 1.6 0 0 0-3.2 0v4.2a.9.9 0 0 1-.9.9H5.9a1.8 1.8 0 0 1-1.8-1.8v-7.2c0-.34.15-.67.4-.9Z"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      d="M11.3 3.4a1.1 1.1 0 0 1 1.4 0l7.5 6.4c.38.32.6.8.6 1.3v8.1a1.8 1.8 0 0 1-1.8 1.8h-4.1a.9.9 0 0 1-.9-.9v-4.6a2 2 0 0 0-4 0v4.6a.9.9 0 0 1-.9.9H5a1.8 1.8 0 0 1-1.8-1.8v-8.1c0-.5.22-.98.6-1.3l7.5-6.4Z"
+      fill="currentColor"
     />
   </svg>
 );
 
 export const MicaSearchIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
-    <circle cx="11" cy="11" r="6.8" stroke="currentColor" strokeWidth="1.9" />
-    <path d="M16.2 16.2L20.2 20.2" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+    <path
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M10.5 3.2a7.3 7.3 0 1 0 4.53 13.03l3.92 3.92a1.1 1.1 0 0 0 1.55-1.55l-3.92-3.92A7.3 7.3 0 0 0 10.5 3.2ZM5.4 10.5a5.1 5.1 0 1 1 10.2 0 5.1 5.1 0 0 1-10.2 0Z"
+      fill="currentColor"
+    />
   </svg>
 );
 
 export const MicaPlaylistsIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
-    <path d="M4 6.5h11M4 11.5h11M4 16.5h7" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-    <path d="M16.5 17.5V10l4-1.2v6.9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    <circle cx="15" cy="17.8" r="1.8" fill="currentColor" />
+    <path
+      d="M4 6a1 1 0 0 1 1-1h10a1 1 0 1 1 0 2H5a1 1 0 0 1-1-1Zm0 4.5a1 1 0 0 1 1-1h10a1 1 0 1 1 0 2H5a1 1 0 0 1-1-1Zm0 4.5a1 1 0 0 1 1-1h6.5a1 1 0 1 1 0 2H5a1 1 0 0 1-1-1Zm12.8-5.1 4.2-1.1a.9.9 0 0 1 1.1.87V17a2.8 2.8 0 1 1-1.8-2.61V10.9l-2.7.7V18a2.8 2.8 0 1 1-1.8-2.61V10.7a.9.9 0 0 1 .68-.87Z"
+      fill="currentColor"
+    />
   </svg>
 );
 
 export const MicaYouTubeIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
-    <rect x="2.8" y="5.2" width="18.4" height="13.6" rx="4.2" stroke="currentColor" strokeWidth="1.9" />
-    <path d="M10.2 9.2l5.2 2.8-5.2 2.8V9.2Z" fill="currentColor" />
+    <path
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M6.2 4.5h11.6A3.7 3.7 0 0 1 21.5 8.2v7.6a3.7 3.7 0 0 1-3.7 3.7H6.2a3.7 3.7 0 0 1-3.7-3.7V8.2a3.7 3.7 0 0 1 3.7-3.7Zm3.9 4.4a.8.8 0 0 0-1.2.7v4.8a.8.8 0 0 0 1.2.7l4.6-2.4a.8.8 0 0 0 0-1.4l-4.6-2.4Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaShortsIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M15.6 2.8a2.9 2.9 0 0 1 2.5 4.38l-.9 1.54a2.9 2.9 0 0 1 1.3 3.92l-.7 1.26a2.9 2.9 0 0 1-1.1 1.14l-6.9 4a2.9 2.9 0 0 1-4.3-2.51c0-.98.5-1.9 1.32-2.43l.92-.6A2.9 2.9 0 0 1 6.5 9.8l.7-1.26c.28-.5.7-.92 1.2-1.2l6.9-4c.44-.25.93-.39 1.43-.39Zm-5.1 6.7v5l4.4-2.5-4.4-2.5Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaRadioIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M12 9.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Zm-4.9-1.9a1 1 0 0 1 0 1.4 3.8 3.8 0 0 0 0 5.4 1 1 0 1 1-1.4 1.4 5.8 5.8 0 0 1 0-8.2 1 1 0 0 1 1.4 0Zm9.8 0a1 1 0 0 1 1.4 0 5.8 5.8 0 0 1 0 8.2 1 1 0 1 1-1.4-1.4 3.8 3.8 0 0 0 0-5.4 1 1 0 0 1 0-1.4ZM4.2 5a1 1 0 0 1 0 1.4 8 8 0 0 0 0 11.2 1 1 0 0 1-1.4 1.4 10 10 0 0 1 0-14 1 1 0 0 1 1.4 0Zm15.6 0a1 1 0 0 1 1.4 0 10 10 0 0 1 0 14 1 1 0 0 1-1.4-1.4 8 8 0 0 0 0-11.2 1 1 0 0 1 0-1.4Z"
+      fill="currentColor"
+    />
   </svg>
 );
 
 export const MicaLibraryIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
-    <rect x="4" y="4.5" width="7" height="7" rx="1.8" stroke="currentColor" strokeWidth="1.8" />
-    <rect x="13" y="4.5" width="7" height="7" rx="1.8" stroke="currentColor" strokeWidth="1.8" />
-    <rect x="4" y="13.5" width="7" height="7" rx="1.8" stroke="currentColor" strokeWidth="1.8" />
-    <rect x="13" y="13.5" width="7" height="7" rx="1.8" stroke="currentColor" strokeWidth="1.8" />
+    <rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2" fill="currentColor" />
+    <rect x="13" y="3.5" width="7.5" height="7.5" rx="2" fill="currentColor" />
+    <rect x="3.5" y="13" width="7.5" height="7.5" rx="2" fill="currentColor" />
+    <rect x="13" y="13" width="7.5" height="7.5" rx="2" fill="currentColor" />
   </svg>
 );
 
 export const MicaJamIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
-    <circle cx="12" cy="12" r="2.2" fill="currentColor" />
-    <path d="M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    <path d="M4.8 19.2a10.2 10.2 0 0 1 0-14.4M19.2 4.8a10.2 10.2 0 0 1 0 14.4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    <path
+      d="M9 12a3 3 0 1 1 6 0 3 3 0 0 1-6 0Zm-4.2 5.4a9.2 9.2 0 0 1 0-10.8 1 1 0 1 1 1.6 1.2 7.2 7.2 0 0 0 0 8.4 1 1 0 1 1-1.6 1.2Zm14.4 0a1 1 0 1 1-1.6-1.2 7.2 7.2 0 0 0 0-8.4 1 1 0 1 1 1.6-1.2 9.2 9.2 0 0 1 0 10.8Z"
+      fill="currentColor"
+    />
   </svg>
 );
 
 export const MicaSettingsIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
-    <circle cx="12" cy="12" r="3.2" stroke="currentColor" strokeWidth="1.9" />
-    <path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6L18 18M18 6l-1.4 1.4M7.4 16.6L6 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    <path
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M10.3 3.2a1.7 1.7 0 0 1 3.4 0l.2 1.2c.5.15.98.35 1.43.6l1-.7a1.7 1.7 0 0 1 2.4 2.4l-.7 1c.25.45.45.93.6 1.43l1.2.2a1.7 1.7 0 0 1 0 3.4l-1.2.2a6.9 6.9 0 0 1-.6 1.43l.7 1a1.7 1.7 0 0 1-2.4 2.4l-1-.7c-.45.25-.93.45-1.43.6l-.2 1.2a1.7 1.7 0 0 1-3.4 0l-.2-1.2a6.9 6.9 0 0 1-1.43-.6l-1 .7a1.7 1.7 0 0 1-2.4-2.4l.7-1a6.9 6.9 0 0 1-.6-1.43l-1.2-.2a1.7 1.7 0 0 1 0-3.4l1.2-.2c.15-.5.35-.98.6-1.43l-.7-1a1.7 1.7 0 0 1 2.4-2.4l1 .7c.45-.25.93-.45 1.43-.6l.2-1.2ZM12 9.1a2.9 2.9 0 1 0 0 5.8 2.9 2.9 0 0 0 0-5.8Z"
+      fill="currentColor"
+    />
   </svg>
 );

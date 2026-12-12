@@ -243,10 +243,19 @@ export const ShieldStreamView: React.FC = () => {
     }
   }, []);
 
-  // Auto-resolve URL or run YouTube search when navigated here from Search/Home
+  // Auto-resolve URL or run YouTube search when navigated here from Search/Home/Shorts
   useEffect(() => {
     if (pendingShieldUrl) {
       const target = pendingShieldUrl.trim();
+      if (target === 'shorts') {
+        const shortsTab = YOUTUBE_FEED_TABS.find((t) => t.id === 'shorts') || YOUTUBE_FEED_TABS[1];
+        setActiveFeedTab('shorts');
+        setInput('');
+        setResolved(null);
+        void searchYouTube(shortsTab.query, true);
+        clearPendingShieldUrl();
+        return;
+      }
       setInput(target);
       const looksLikeUrl =
         /https?:\/\//i.test(target) ||
