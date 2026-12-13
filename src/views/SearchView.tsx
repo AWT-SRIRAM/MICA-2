@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Clock, Heart, ListMusic, ListPlus, Loader2, Play, Search, Shield, Sparkles, X } from 'lucide-react';
+import { Clock, Flame, Headphones, Heart, ListMusic, ListPlus, Loader2, Play, Search, Shield, Sparkles, Tv, X } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import type { MusicProvider, OnlinePlaylist, SpotifyImportResult, Track } from '../shared/types';
 import { TrackArtwork } from '../components/TrackArtwork';
@@ -214,7 +214,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
             onBlur={() => {
               window.setTimeout(() => setShowSuggestions(false), 160);
             }}
-            placeholder="Search songs, artists, albums, or paste a Spotify / YouTube playlist URL…"
+            placeholder="What do you want to listen or watch?"
             aria-label="Search music"
             className="w-full pl-11 pr-10 py-3 rounded-xl mica-surface text-sm text-[var(--mica-text)] placeholder:text-[var(--mica-text-muted)] focus:outline-none focus:border-[var(--mica-accent)]"
           />
@@ -351,19 +351,104 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
             </div>
           ) : null}
 
+          {/* Browse all (matching S:\mica\samples SearchHubScreen) */}
           <div className="space-y-3">
-            <div className="text-xs font-medium text-[var(--mica-text-secondary)]">
-              Quick Searches
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {QUICK_PROMPTS.map((term) => (
+            <h2 className="font-display text-base font-bold text-[var(--mica-text)]">
+              Browse all
+            </h2>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+              {[
+                {
+                  label: 'Music',
+                  query: 'Latest Tamil hits 2025',
+                  gradient: 'from-rose-600 to-pink-600',
+                  Icon: Headphones,
+                },
+                {
+                  label: 'Videos',
+                  action: () => openInShield('Trending Tamil 4K video songs'),
+                  gradient: 'from-emerald-600 to-teal-600',
+                  Icon: Play,
+                },
+                {
+                  label: 'Tamil Hits',
+                  query: 'Anirudh Ravichander Tamil hits',
+                  gradient: 'from-blue-600 to-indigo-600',
+                  Icon: Tv,
+                },
+                {
+                  label: '90s Retro',
+                  query: 'Ilaiyaraaja 1990s Tamil classics',
+                  gradient: 'from-violet-600 to-purple-600',
+                  Icon: Flame,
+                },
+                {
+                  label: 'Playlists',
+                  query: 'Tamil Top 100 playlist',
+                  gradient: 'from-indigo-600 to-blue-700',
+                  Icon: ListMusic,
+                },
+                {
+                  label: 'Made for you',
+                  query: 'AR Rahman Tamil melody hits',
+                  gradient: 'from-fuchsia-600 to-purple-600',
+                  Icon: Sparkles,
+                },
+              ].map((tile) => (
                 <button
-                  key={term}
+                  key={tile.label}
                   type="button"
-                  onClick={() => setQuery(term)}
-                  className="px-3.5 py-2 rounded-xl mica-surface text-xs font-medium text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] transition-colors whitespace-nowrap cursor-pointer"
+                  onClick={() => (tile.action ? tile.action() : setQuery(tile.query || ''))}
+                  className={`relative h-24 rounded-2xl bg-gradient-to-br ${tile.gradient} p-4 text-left overflow-hidden shadow-md hover:brightness-110 transition-all cursor-pointer`}
                 >
-                  {term}
+                  <span className="font-display text-sm sm:text-base font-bold text-white">
+                    {tile.label}
+                  </span>
+                  <tile.Icon className="w-8 h-8 text-white/85 absolute right-3.5 bottom-3" />
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Discover something new (matching S:\mica\samples) */}
+          <div className="space-y-3">
+            <h2 className="font-display text-base font-bold text-[var(--mica-text)]">
+              Discover something new
+            </h2>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {[
+                {
+                  title: 'Workout',
+                  subtitle: 'Energy Booster',
+                  query: 'Anirudh mass Tamil workout beats',
+                  gradient: 'from-orange-500 to-amber-600',
+                },
+                {
+                  title: 'Relax',
+                  subtitle: 'Calm & Unwind',
+                  query: 'Harris Jayaraj Tamil calm melody',
+                  gradient: 'from-rose-600 to-pink-600',
+                },
+                {
+                  title: 'Feel Good',
+                  subtitle: 'Breezy Hits',
+                  query: 'Tamil feel good acoustic hits',
+                  gradient: 'from-teal-600 to-emerald-700',
+                },
+              ].map((card) => (
+                <button
+                  key={card.title}
+                  type="button"
+                  onClick={() => setQuery(card.query)}
+                  className={`relative h-36 rounded-2xl bg-gradient-to-br ${card.gradient} p-4 flex flex-col justify-between text-left hover:brightness-110 transition-all cursor-pointer shadow-md`}
+                >
+                  <div>
+                    <div className="font-display text-base font-bold text-white">{card.title}</div>
+                    <div className="text-xs text-white/85 mt-1">{card.subtitle}</div>
+                  </div>
+                  <span className="w-8 h-8 rounded-full bg-white text-black flex items-center justify-center shadow">
+                    <Play className="w-4 h-4 fill-current ml-0.5" />
+                  </span>
                 </button>
               ))}
             </div>

@@ -24,6 +24,7 @@ export function formatProviderName(provider: MusicProvider): string {
 interface TrackRowProps {
   track: Track;
   index?: number;
+  showRank?: boolean;
   contextQueue?: Track[];
   onRemove?: () => void;
   removeLabel?: string;
@@ -32,6 +33,7 @@ interface TrackRowProps {
 export const TrackRow: React.FC<TrackRowProps> = ({
   track,
   index,
+  showRank = false,
   contextQueue,
   onRemove,
   removeLabel = 'Remove',
@@ -75,65 +77,59 @@ export const TrackRow: React.FC<TrackRowProps> = ({
 
   return (
     <div
-      className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors duration-150 ${
+      className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-2xl transition-colors duration-150 ${
         isCurrent
           ? 'mica-selected-glass'
-          : 'hover:bg-[var(--mica-surface-hover)] border border-transparent'
+          : 'bg-[var(--mica-surface)]/70 border border-[var(--mica-border)] hover:bg-[var(--mica-surface-hover)] hover:border-[var(--mica-border-strong)]'
       }`}
     >
-      {/* Index / PlayingAudioWaveBars / Play button (desktop) */}
-      <button
-        type="button"
-        onClick={handlePlayClick}
-        aria-label={isCurrent && isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-        className="hidden sm:flex w-8 h-8 shrink-0 items-center justify-center rounded-lg text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] transition-colors cursor-pointer"
-      >
-        {isCurrent ? (
-          <>
-            <span className="group-hover:hidden flex items-center justify-center">
-              <PlayingAudioWaveBars isPlaying={isPlaying} height={15} />
-            </span>
-            <span className="hidden group-hover:flex items-center justify-center text-[var(--mica-accent)]">
-              {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
-            </span>
-          </>
-        ) : (
-          <>
-            {typeof index === 'number' ? (
-              <span className="font-tabular text-xs group-hover:hidden">
-                {String(index + 1).padStart(2, '0')}
-              </span>
-            ) : null}
-            <Play
-              className={`w-4 h-4 fill-current ${
-                typeof index === 'number' ? 'hidden group-hover:block' : 'block'
-              }`}
-            />
-          </>
-        )}
-      </button>
+      {/* Rank #1..#50 (when showRank) or Desktop Index */}
+      {showRank && typeof index === 'number' ? (
+        <span
+          className={`w-7 shrink-0 text-center font-display text-xs font-bold tabular-nums ${
+            index === 0
+              ? 'text-amber-400'
+              : index === 1
+                ? 'text-zinc-300'
+                : index === 2
+                  ? 'text-amber-600'
+                  : 'text-[var(--mica-accent)]'
+          }`}
+        >
+          #{index + 1}
+        </span>
+      ) : null}
 
       {/* Artwork */}
       <button
         type="button"
         onClick={handlePlayClick}
-        className="w-12 h-12 sm:w-10 sm:h-10 shrink-0 rounded-lg overflow-hidden cursor-pointer"
+        className="w-12 h-12 shrink-0 rounded-xl overflow-hidden cursor-pointer border border-white/10"
       >
-        <TrackArtwork src={track.artworkUrl} alt={track.title} className="w-full h-full" size="sm" />
+        <TrackArtwork
+          src={track.artworkUrl}
+          trackId={track.id}
+          alt={track.title}
+          className="w-full h-full"
+          size="sm"
+        />
       </button>
 
-      {/* Primary title & zero-pill unboxed metadata */}
+      {/* Primary title & artist */}
       <button
         type="button"
         onClick={handlePlayClick}
         className="min-w-0 flex-1 text-left cursor-pointer"
       >
-        <div
-          className={`text-sm font-medium truncate ${
-            isCurrent ? 'text-[var(--mica-accent)]' : 'text-[var(--mica-text)]'
-          }`}
-        >
-          {track.title}
+        <div className="flex items-center gap-2 min-w-0">
+          {isCurrent ? <PlayingAudioWaveBars isPlaying={isPlaying} height={13} /> : null}
+          <span
+            className={`text-sm font-semibold truncate ${
+              isCurrent ? 'text-[var(--mica-accent)]' : 'text-[var(--mica-text)]'
+            }`}
+          >
+            {track.title}
+          </span>
         </div>
         <div className="flex items-center gap-1.5 text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
           <span className="truncate">{track.artist}</span>
@@ -147,11 +143,11 @@ export const TrackRow: React.FC<TrackRowProps> = ({
       </button>
 
       {/* Duration (tabular numerals) */}
-      <div className="font-tabular text-xs text-[var(--mica-text-muted)] shrink-0 hidden sm:block w-11 text-right">
+      <div className="font-tabular text-xs text-[var(--mica-text-muted)] shrink-0 hidden md:block w-11 text-right">
         {formatDuration(track.durationSec)}
       </div>
 
-      {/* Actions (44x44px Heart visible on mobile & desktop, stops propagation so row never expands) */}
+      {/* Actions (44x44px Heart + Circular Play button matching samples) */}
       <div className="flex items-center gap-1 shrink-0">
         <button
           type="button"
@@ -161,13 +157,30 @@ export const TrackRow: React.FC<TrackRowProps> = ({
             void toggleFavorite(track);
           }}
           aria-label={isFav ? 'Remove from favorites' : 'Save to favorites'}
-          className={`w-11 h-11 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg transition-transform active:scale-90 cursor-pointer ${
+          className={`w-10 h-10 flex items-center justify-center rounded-full transition-transform active:scale-90 cursor-pointer ${
             isFav
-              ? 'text-pink-500'
+              ? 'text-rose-400'
               : 'text-[var(--mica-text-muted)] hover:text-[var(--mica-text)]'
           }`}
         >
           <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
+        </button>
+
+        <button
+          type="button"
+          onClick={handlePlayClick}
+          aria-label={isCurrent && isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
+          className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+            isCurrent
+              ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)]'
+              : 'bg-white/10 text-[var(--mica-text)] hover:bg-white/20'
+          }`}
+        >
+          {isCurrent && isPlaying ? (
+            <Pause className="w-4 h-4 fill-current" />
+          ) : (
+            <Play className="w-4 h-4 fill-current ml-0.5" />
+          )}
         </button>
 
         <button

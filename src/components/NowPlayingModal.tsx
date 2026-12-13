@@ -7,6 +7,7 @@ import {
   Repeat1,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import {
@@ -62,6 +63,7 @@ export const NowPlayingModal: React.FC = () => {
 
   const [dragY, setDragY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
   const [rightTab, setRightTab] = useState<'upnext' | 'lyrics'>('upnext');
   const touchStartYRef = useRef(0);
   const touchStartTimeRef = useRef(0);
@@ -306,23 +308,34 @@ export const NowPlayingModal: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={cycleRepeat}
-                aria-label={`Repeat: ${repeat}`}
+                onClick={() => setSleepSheetOpen(true)}
+                aria-label="Sleep Timer"
                 className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer ${
-                  repeat !== 'off' ? 'text-[var(--mica-accent)]' : 'text-white/65 hover:text-white'
+                  sleepTimerSec ? 'text-[var(--mica-accent)]' : 'text-white/65 hover:text-white'
                 }`}
               >
-                {repeat === 'one' ? (
-                  <Repeat1 className="w-4 h-4" />
-                ) : (
-                  <MicaLoopIcon className="w-4 h-4" />
-                )}
+                <MicaSleepMoonIcon className="w-4 h-4" />
               </button>
             </div>
 
             {/* Utility Actions + Desktop Volume */}
             <div className="flex items-center justify-center lg:justify-between gap-5 pt-1 text-white/75">
               <div className="flex items-center gap-5">
+                <button
+                  type="button"
+                  onClick={cycleRepeat}
+                  aria-label={`Repeat: ${repeat}`}
+                  className={`inline-flex items-center gap-1.5 text-xs cursor-pointer ${
+                    repeat !== 'off' ? 'text-[var(--mica-accent)]' : 'hover:text-white'
+                  }`}
+                >
+                  {repeat === 'one' ? (
+                    <Repeat1 className="w-4 h-4" />
+                  ) : (
+                    <MicaLoopIcon className="w-4 h-4" />
+                  )}
+                  {repeat === 'one' ? 'Repeat 1' : repeat === 'all' ? 'Repeat All' : 'Repeat'}
+                </button>
                 <button
                   type="button"
                   onClick={() => void toggleOfflineTrack(currentTrack)}
@@ -332,16 +345,6 @@ export const NowPlayingModal: React.FC = () => {
                 >
                   <MicaDownloadIcon className="w-4 h-4" />
                   {isOffline ? 'Saved' : 'Download'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSleepTimerMinutes(sleepTimerSec ? 0 : 30)}
-                  className={`inline-flex items-center gap-1.5 text-xs cursor-pointer ${
-                    sleepTimerSec ? 'text-[var(--mica-accent)]' : 'hover:text-white'
-                  }`}
-                >
-                  <MicaSleepMoonIcon className="w-4 h-4" />
-                  {sleepTimerSec ? `${Math.ceil(sleepTimerSec / 60)}m` : 'Sleep'}
                 </button>
                 <button
                   type="button"
@@ -378,6 +381,26 @@ export const NowPlayingModal: React.FC = () => {
                 />
               </div>
             </div>
+
+            {/* Mobile Queue Pill Card (matching S:\mica\samples) */}
+            <button
+              type="button"
+              onClick={() => {
+                setNowPlayingOpen(false);
+                toggleDrawer('queue');
+              }}
+              className="lg:hidden w-full rounded-2xl bg-white/[0.08] border border-white/12 px-4 py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-white/[0.12] transition-colors"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-white">
+                  Queue · {upNextTracks.length + 1} songs
+                </div>
+                <div className="text-[11px] text-white/65 truncate">
+                  Next: {upNextTracks[0]?.title || 'Auto Radio'}
+                </div>
+              </div>
+              <MicaQueueIcon className="w-4 h-4 text-white/80 shrink-0" />
+            </button>
           </div>
         </div>
 
@@ -497,6 +520,65 @@ export const NowPlayingModal: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Sleep Timer Bottom Sheet (matching S:\mica\samples) */}
+      {sleepSheetOpen ? (
+        <div
+          onClick={() => setSleepSheetOpen(false)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl bg-[#141821] border border-white/15 p-5 space-y-3 shadow-2xl"
+          >
+            <div className="w-10 h-1 rounded-full bg-white/25 mx-auto sm:hidden" />
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold text-white">Sleep Timer</h3>
+              <button
+                type="button"
+                onClick={() => setSleepSheetOpen(false)}
+                aria-label="Close Sleep Timer"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-white/70 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-white/65">Stop audio playback automatically after:</p>
+            <div className="space-y-2 pt-1">
+              {[
+                { label: '15 minutes', mins: 15 },
+                { label: '30 minutes', mins: 30 },
+                { label: '45 minutes', mins: 45 },
+                { label: '1 hour', mins: 60 },
+              ].map((opt) => (
+                <button
+                  key={opt.mins}
+                  type="button"
+                  onClick={() => {
+                    setSleepTimerMinutes(opt.mins);
+                    setSleepSheetOpen(false);
+                  }}
+                  className="w-full py-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/10 text-sm font-semibold text-white cursor-pointer transition-colors"
+                >
+                  {opt.label}
+                </button>
+              ))}
+              {sleepTimerSec ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSleepTimerMinutes(0);
+                    setSleepSheetOpen(false);
+                  }}
+                  className="w-full py-3 rounded-xl bg-rose-500/20 border border-rose-500/40 text-sm font-semibold text-rose-300 cursor-pointer"
+                >
+                  Turn off timer
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 };

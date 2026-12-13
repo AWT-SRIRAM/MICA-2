@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react';
 import {
+  Check,
   Download,
+  Flame,
   Heart,
   History,
   ListMusic,
@@ -8,6 +10,7 @@ import {
   Play,
   Plus,
   Trash2,
+  TrendingUp,
   Upload,
 } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
@@ -166,6 +169,94 @@ export const LibraryView: React.FC = () => {
               className="hidden"
             />
           </div>
+        </div>
+
+        {/* 2x2 Collection Cards + MICA Jam & Recent (matching S:\mica\samples) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              dismissMobileKeypad();
+              setTab('favorites');
+              setSelectedPlaylistId(null);
+            }}
+            className="relative h-24 rounded-2xl bg-gradient-to-br from-violet-600 to-purple-700 p-4 text-left overflow-hidden shadow-md hover:brightness-110 transition-all cursor-pointer"
+          >
+            <div className="font-display text-sm sm:text-base font-bold text-white">Liked Songs</div>
+            <div className="text-xs text-white/80 mt-1 font-tabular">{favorites.length} tracks</div>
+            <Heart className="w-10 h-10 text-white/25 fill-current absolute right-3 bottom-2.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              dismissMobileKeypad();
+              setTab('downloaded');
+              setSelectedPlaylistId(null);
+            }}
+            className="relative h-24 rounded-2xl bg-gradient-to-br from-slate-700 to-slate-800 p-4 text-left overflow-hidden shadow-md hover:brightness-110 transition-all cursor-pointer"
+          >
+            <div className="font-display text-sm sm:text-base font-bold text-white">Downloaded</div>
+            <div className="text-xs text-white/80 mt-1 font-tabular">{offlineTracks.length} tracks</div>
+            <Check className="w-10 h-10 text-white/25 absolute right-3 bottom-2.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveView('home')}
+            className="relative h-24 rounded-2xl bg-gradient-to-br from-orange-500 to-red-600 p-4 text-left overflow-hidden shadow-md hover:brightness-110 transition-all cursor-pointer"
+          >
+            <div className="font-display text-sm sm:text-base font-bold text-white">Trending Hits</div>
+            <div className="text-xs text-white/80 mt-1">Tamil charts</div>
+            <Flame className="w-10 h-10 text-white/25 absolute right-3 bottom-2.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              dismissMobileKeypad();
+              setTab('history');
+              setSelectedPlaylistId(null);
+            }}
+            className="relative h-24 rounded-2xl bg-gradient-to-br from-teal-600 to-emerald-700 p-4 text-left overflow-hidden shadow-md hover:brightness-110 transition-all cursor-pointer"
+          >
+            <div className="font-display text-sm sm:text-base font-bold text-white">My Top 50</div>
+            <div className="text-xs text-white/80 mt-1">Most played</div>
+            <TrendingUp className="w-10 h-10 text-white/25 absolute right-3 bottom-2.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              dismissMobileKeypad();
+              setTab('jam');
+              setSelectedPlaylistId(null);
+            }}
+            className={`rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 p-4 text-left shadow-md hover:brightness-110 transition-all cursor-pointer ${
+              tab === 'jam' ? 'ring-2 ring-white/50' : ''
+            }`}
+          >
+            <MicaJamIcon className="w-5 h-5 text-white mb-2" />
+            <div className="font-display text-sm sm:text-base font-bold text-white">MICA Jam</div>
+            <div className="text-xs text-white/80 mt-0.5">Listen together worldwide</div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              dismissMobileKeypad();
+              setTab('playlists');
+            }}
+            className={`rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 p-4 text-left shadow-md hover:brightness-110 transition-all cursor-pointer ${
+              tab === 'playlists' ? 'ring-2 ring-white/50' : ''
+            }`}
+          >
+            <ListMusic className="w-5 h-5 text-white mb-2" />
+            <div className="font-display text-sm sm:text-base font-bold text-white">Your Playlists</div>
+            <div className="text-xs text-white/80 mt-0.5 font-tabular">{playlists.length} saved</div>
+          </button>
         </div>
 
         {/* Pill Tabs */}

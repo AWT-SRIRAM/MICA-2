@@ -1,9 +1,28 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Copy, Heart, ListMusic, Loader2, Play, Radio } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronRight,
+  Dumbbell,
+  Flame,
+  Heart,
+  Home,
+  ListMusic,
+  Loader2,
+  Moon,
+  Play,
+  Search,
+  Smile,
+  Sparkles,
+  Target,
+  TrendingUp,
+  Waves,
+} from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import type { OnlinePlaylist, Track } from '../shared/types';
 import { MicaDiceShuffleIcon } from '../components/MicaIcons';
+import { TrackArtwork } from '../components/TrackArtwork';
 import { TrackRow } from '../components/TrackRow';
+import { dismissMobileKeypad } from '../utils/keypad';
 import {
   getTimeOfDayTamilMoodQuery,
   getTopAffinityArtists,
@@ -12,36 +31,36 @@ import {
   rankTamilTop10,
 } from '../utils/tamilAffinityEngine';
 
-const MICA_CATEGORIES = [
-  { label: 'For You', query: '' },
-  { label: 'Kollywood', query: 'Latest Tamil Kollywood hits' },
-  { label: 'Anirudh', query: 'Anirudh Ravichander Tamil hits' },
-  { label: 'AR Rahman', query: 'AR Rahman Tamil classics' },
-  { label: 'Harris', query: 'Harris Jayaraj Tamil melodies' },
-  { label: 'Yuvan', query: 'Yuvan Shankar Raja Tamil hits' },
-  { label: '90s Retro', query: 'Ilayaraja 1990s Tamil hits' },
-  { label: 'BGM / OST', query: 'Tamil movie BGM orchestral OST' },
-];
+const MICA_PILLS = [
+  { id: 'Home', label: 'Home', query: '', icon: Home },
+  { id: 'Top Hits', label: 'Top Hits', query: '__top_hits__', icon: Flame },
+  { id: 'Playlists', label: 'Playlists', query: '__playlists__', icon: ListMusic },
+  { id: 'For You', label: 'For You', query: 'Latest Tamil Kollywood hits', icon: Sparkles },
+  { id: 'Feel Good', label: 'Feel Good', query: 'Tamil feel good melody hits', icon: Smile },
+  { id: 'Workout', label: 'Workout', query: 'Anirudh Tamil mass energetic hits', icon: Dumbbell },
+  { id: 'Relax', label: 'Relax', query: 'AR Rahman Tamil calm melody', icon: Waves },
+  { id: 'Sleep', label: 'Sleep', query: 'Ilaiyaraaja soothing Tamil night melody', icon: Moon },
+  { id: 'Focus', label: 'Focus', query: 'Tamil instrumental movie BGM OST', icon: Target },
+  { id: '#trending', label: '#trending', query: 'Tamil viral trending songs 2025', icon: TrendingUp },
+] as const;
 
 interface HomeViewProps {
   onQuickSearch?: (query: string) => void;
 }
 
-export const HomeView: React.FC<HomeViewProps> = () => {
+export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
   const {
     playTrack,
-    playKodaiFm,
     playRandomTamilSong,
-    currentTrack,
-    notify,
     likedOnlinePlaylistKeys,
     savingOnlinePlaylistKeys,
     toggleLikeOnlinePlaylist,
   } = useMica();
 
+  const [homeQuery, setHomeQuery] = useState('');
   const [tamilChart, setTamilChart] = useState<Track[]>([]);
   const [shelvesLoading, setShelvesLoading] = useState(true);
-  const [activeCategory, setActiveCategory] = useState('For You');
+  const [activePill, setActivePill] = useState<string>('Home');
   const [quickPicks, setQuickPicks] = useState<Track[]>([]);
   const [quickPicksLoading, setQuickPicksLoading] = useState(false);
 
@@ -63,310 +82,195 @@ export const HomeView: React.FC<HomeViewProps> = () => {
         ? fetch(`/api/music/search?q=${encodeURIComponent(`${topAffinities[0]} Tamil`)}&limit=12`)
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null)
-        : fetch(`/api/music/search?q=${encodeURIComponent(moodQuery)}&limit=12`)
-            .then((r) => (r.ok ? r.json() : null))
-            .catch(() => null);
+        : Promise.resolve(null);
+    const moodPromise = fetch(`/api/music/search?q=${encodeURIComponent(moodQuery)}&limit=12`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
 
-    Promise.all([homePromise, affinityPromise])
-      .then(([homeData, affinityData]) => {
-        if (!active) return;
-        const baseTamil = Array.isArray(homeData?.tamil) ? (homeData.tamil as Track[]) : [];
-        const extraTamil = Array.isArray(affinityData?.tracks) ? (affinityData.tracks as Track[]) : [];
-        const strictlyTamil = [...extraTamil, ...baseTamil].filter((t) => isStrictlyTamilTrack(t));
-        const rankedTop10 = rankTamilTop10(strictlyTamil, profile);
-        setTamilChart(baseTamil.filter((t) => isStrictlyTamilTrack(t)).slice(0, 50));
-        setQuickPicks(rankedTop10.slice(0, 10));
+    Promise.all([homePromise, affinityPromise, moodPromise])
+      .then(([homeData, affinityData, moodData]) => {
+        if (!active || !homeData) return;
+        const rawChart = Array.isArray(homeData.tamilChart) ? (homeData.tamilChart as Track[]) : [];
+        const rawQuick = Array.isArray(homeData.quickPicks) ? (homeData.quickPicks as Track[]) : [];
+        const affinityTracks = Array.isArray(affinityData?.tracks) ? (affinityData.tracks as Track[]) : [];
+        const moodTracks = Array.isArray(moodData?.tracks) ? (moodData.tracks as Track[]) : [];
+
+        const strictChart = rawChart.filter(isStrictlyTamilTrack);
+        const top10 = rankTamilTop10([...affinityTracks, ...moodTracks, ...rawQuick, ...strictChart], profile);
+
+        setTamilChart(strictChart.length > 0 ? strictChart : rawChart);
+        setQuickPicks(top10);
+        setFeaturedPlaylists(
+          Array.isArray(homeData.featuredPlaylists) ? (homeData.featuredPlaylists as OnlinePlaylist[]) : []
+        );
       })
       .catch(() => {})
       .finally(() => {
         if (active) setShelvesLoading(false);
       });
 
-    fetch('/api/music/playlists')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (active && data && Array.isArray(data.playlists)) {
-          setFeaturedPlaylists(data.playlists as OnlinePlaylist[]);
-        }
-      })
-      .catch(() => {});
     return () => {
       active = false;
     };
   }, []);
 
-  const handleSelectCategory = async (label: string, query: string) => {
-    setActiveCategory(label);
-    if (label === 'For You') {
-      const profile = loadTamilTasteProfile();
-      setQuickPicks(rankTamilTop10(tamilChart, profile).slice(0, 10));
+  const handleSelectPill = async (id: string, query: string) => {
+    setActivePill(id);
+    setSelectedOnlinePlaylist(null);
+    if (!query || query === '__top_hits__' || query === '__playlists__') {
       return;
     }
     setQuickPicksLoading(true);
     try {
-      const res = await fetch(`/api/music/search?q=${encodeURIComponent(query)}&limit=16`);
+      const res = await fetch(`/api/music/search?q=${encodeURIComponent(query)}&limit=20`);
       if (res.ok) {
         const data = (await res.json()) as { tracks?: Track[] };
-        const filtered = (Array.isArray(data.tracks) ? data.tracks : []).filter((t) =>
-          isStrictlyTamilTrack(t)
-        );
-        if (filtered.length > 0) {
-          setQuickPicks(filtered.slice(0, 10));
+        if (Array.isArray(data.tracks)) {
+          const tamilOnly = data.tracks.filter(isStrictlyTamilTrack);
+          setQuickPicks((tamilOnly.length > 0 ? tamilOnly : data.tracks).slice(0, 15));
         }
       }
-    } catch {
-      notify('Unable to load Tamil category songs.', 'error');
     } finally {
       setQuickPicksLoading(false);
     }
   };
 
-  const openOnlinePlaylist = async (pl: OnlinePlaylist) => {
+  const handleOpenPlaylist = async (pl: OnlinePlaylist) => {
     setSelectedOnlinePlaylist(pl);
     setPlaylistTracks([]);
     setPlaylistLoading(true);
     try {
-      const params = new URLSearchParams({
-        id: pl.id,
-        title: pl.title,
-        q: pl.searchQuery,
-        limit: '50',
-      });
-      const res = await fetch(`/api/music/playlist?${params.toString()}`);
+      const res = await fetch(
+        `/api/music/search?q=${encodeURIComponent(pl.searchQuery)}&limit=35`
+      );
       if (res.ok) {
         const data = (await res.json()) as { tracks?: Track[] };
-        setPlaylistTracks(Array.isArray(data.tracks) ? data.tracks : []);
+        if (Array.isArray(data.tracks)) {
+          const tamilOnly = data.tracks.filter(isStrictlyTamilTrack);
+          setPlaylistTracks(tamilOnly.length > 0 ? tamilOnly : data.tracks);
+        }
       }
-    } catch {
-      notify(`Unable to load tracks for "${pl.title}".`, 'error');
     } finally {
       setPlaylistLoading(false);
     }
   };
 
-  const handleCopyKodaiLink = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const url = `${window.location.origin}/kodai`;
-    try {
-      await navigator.clipboard.writeText(url);
-      notify('Copied Kodai FM 100.5 direct link.', 'accent');
-    } catch {
-      notify(url);
-    }
-  };
-
-  const isKodaiPlaying = currentTrack?.id === 'radio:kodai-fm-100-5';
+  const showTopHitsOnly = activePill === 'Top Hits';
+  const showPlaylistsOnly = activePill === 'Playlists';
 
   return (
-    <div className="space-y-6 pb-10">
-      {/* 1. Single-Tap Kodai 100.5 FM Live Card */}
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={playKodaiFm}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            playKodaiFm();
+    <div className="space-y-5 pb-20">
+      {/* 1. Audio Search Pill (matching S:\mica\samples) */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          dismissMobileKeypad();
+          if (homeQuery.trim() && onQuickSearch) {
+            onQuickSearch(homeQuery.trim());
           }
         }}
-        className={`w-full rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-3 border transition-all cursor-pointer ${
-          isKodaiPlaying
-            ? 'mica-selected-glass border-[var(--mica-accent)]'
-            : 'mica-surface border-[var(--mica-border)] hover:border-[var(--mica-accent)]'
-        }`}
+        className="relative"
       >
-        <div className="flex items-center gap-3 min-w-0 flex-1">
-          <img
-            src="/kodai-fm-logo.png"
-            alt="Kodai FM 100.5"
-            className="w-12 h-12 rounded-xl object-cover border border-white/15 shrink-0"
-          />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="font-display text-sm sm:text-base font-bold text-[var(--mica-text)] truncate">
-                Kodai FM 100.5
-              </span>
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-[10px] font-bold uppercase tracking-wider shrink-0">
-                <Radio className="w-2.5 h-2.5" />
-                Live
-              </span>
-            </div>
-            <p className="text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
-              Akashvani 100.5 FM
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={(e) => void handleCopyKodaiLink(e)}
-            aria-label="Copy Kodai FM direct link"
-            title="Copy /kodai direct link"
-            className="w-10 h-10 rounded-full mica-surface flex items-center justify-center text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
-          >
-            <Copy className="w-4 h-4" />
-          </button>
-          <span className="w-10 h-10 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] flex items-center justify-center shadow-md">
-            <Play className="w-4 h-4 fill-current ml-0.5" />
-          </span>
-        </div>
-      </div>
+        <Search className="w-4 h-4 text-[var(--mica-accent)] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="text"
+          enterKeyHint="search"
+          value={homeQuery}
+          onChange={(e) => setHomeQuery(e.target.value)}
+          placeholder="Search Songs, Artists or paste link..."
+          aria-label="Search Songs, Artists or paste link"
+          className="w-full pl-11 pr-4 py-3 rounded-full bg-[var(--mica-surface)] border border-[var(--mica-border)] text-sm text-[var(--mica-text)] placeholder:text-[var(--mica-text-muted)] focus:outline-none focus:border-[var(--mica-accent)]"
+        />
+      </form>
 
-      {/* 2. Strictly Tamil Category Chips */}
+      {/* 2. Monochrome-Icon Category Pills */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {MICA_CATEGORIES.map((cat) => {
-          const active = activeCategory === cat.label;
+        {MICA_PILLS.map(({ id, label, query, icon: Icon }) => {
+          const active = activePill === id;
           return (
             <button
-              key={cat.label}
+              key={id}
               type="button"
-              onClick={() => void handleSelectCategory(cat.label, cat.query)}
-              className={`px-3.5 py-2 rounded-full text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              onClick={() => void handleSelectPill(id, query)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
                 active
-                  ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] font-semibold'
-                  : 'mica-surface text-[var(--mica-text)] hover:border-[var(--mica-border-strong)]'
+                  ? 'bg-[var(--mica-accent-soft)] border-[var(--mica-accent)] text-[var(--mica-text)] font-semibold'
+                  : 'bg-[var(--mica-surface)] border-[var(--mica-border)] text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
               }`}
             >
-              {cat.label}
+              <Icon className={`w-3.5 h-3.5 ${active ? 'text-[var(--mica-accent)]' : ''}`} />
+              {label}
             </button>
           );
         })}
       </div>
 
-      {/* 3. TOP 10 TAMIL SONGS (No Artists at top!) */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="font-display text-xl sm:text-2xl font-bold text-[var(--mica-text)] truncate">
-              {activeCategory === 'For You' ? 'Top 10 Tamil Songs' : `${activeCategory} · Tamil`}
-            </h1>
-          </div>
-          {quickPicks.length > 0 ? (
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => void playRandomTamilSong()}
-                title="Play a random Tamil song"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full mica-surface border border-[var(--mica-border-strong)] text-xs font-semibold text-[var(--mica-accent)] hover:brightness-110 cursor-pointer"
-              >
-                <MicaDiceShuffleIcon className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Random Tamil</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => playTrack(quickPicks[0], quickPicks)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] cursor-pointer"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                Play All
-              </button>
-            </div>
-          ) : null}
-        </div>
-
-        <div className="rounded-2xl mica-surface p-2 sm:p-3">
-          {quickPicksLoading || (shelvesLoading && quickPicks.length === 0) ? (
-            <div className="space-y-2 p-2">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <div
-                  key={n}
-                  className="h-14 rounded-xl bg-[var(--mica-surface-hover)] animate-pulse"
-                />
-              ))}
-            </div>
-          ) : quickPicks.length > 0 ? (
-            <div className="space-y-0.5">
-              {quickPicks.slice(0, 10).map((track, idx) => (
-                <TrackRow
-                  key={`${track.id}-${idx}`}
-                  track={track}
-                  index={idx}
-                  contextQueue={quickPicks}
-                />
-              ))}
-            </div>
-          ) : (
-            <div className="py-10 text-center text-xs text-[var(--mica-text-muted)]">
-              Unable to load Tamil songs right now. Try searching directly.
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* 4. PLAYLISTS THIRD (Featured Online Playlists + Like a Playlist + Detail) */}
+      {/* 3. Selected Playlist Detail */}
       {selectedOnlinePlaylist ? (
-        <section className="rounded-2xl mica-surface p-5 space-y-4">
+        <section className="rounded-2xl mica-surface p-4 sm:p-5 space-y-4">
           <button
             type="button"
             onClick={() => setSelectedOnlinePlaylist(null)}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
-            Back to Playlists
+            Back
           </button>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4 min-w-0">
-              <img
-                src={selectedOnlinePlaylist.coverUrl}
-                alt={selectedOnlinePlaylist.title}
-                referrerPolicy="no-referrer"
-                className="w-20 h-20 rounded-xl object-cover border border-[var(--mica-border)] shrink-0"
-              />
+              <div className="w-16 h-16 rounded-2xl overflow-hidden border border-white/10 shrink-0">
+                <TrackArtwork
+                  src={selectedOnlinePlaylist.coverUrl}
+                  alt={selectedOnlinePlaylist.title}
+                  className="w-full h-full"
+                />
+              </div>
               <div className="min-w-0">
-                <h2 className="font-display text-xl font-bold text-[var(--mica-text)] truncate">
+                <h2 className="font-display text-lg font-bold text-[var(--mica-text)] truncate">
                   {selectedOnlinePlaylist.title}
                 </h2>
-                <p className="text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
+                <p className="text-xs text-[var(--mica-text-secondary)] truncate">
                   {selectedOnlinePlaylist.subtitle}
-                </p>
-                <p className="text-xs text-[var(--mica-accent)] font-medium mt-1">
-                  {playlistLoading ? 'Loading tracks…' : `${playlistTracks.length} Tracks`}
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                disabled={playlistTracks.length === 0}
-                onClick={() => playTrack(playlistTracks[0], playlistTracks)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] disabled:opacity-50 cursor-pointer"
+                disabled={savingOnlinePlaylistKeys.has(selectedOnlinePlaylist.key)}
+                onClick={() => void toggleLikeOnlinePlaylist(selectedOnlinePlaylist, playlistTracks)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-semibold cursor-pointer ${
+                  likedOnlinePlaylistKeys.has(selectedOnlinePlaylist.key)
+                    ? 'border-rose-500/40 bg-rose-500/15 text-rose-400'
+                    : 'border-[var(--mica-border-strong)] text-[var(--mica-text)]'
+                }`}
               >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                Play All
+                <Heart
+                  className={`w-3.5 h-3.5 ${
+                    likedOnlinePlaylistKeys.has(selectedOnlinePlaylist.key) ? 'fill-current' : ''
+                  }`}
+                />
+                {likedOnlinePlaylistKeys.has(selectedOnlinePlaylist.key) ? 'Saved' : 'Save'}
               </button>
-              {(() => {
-                const isLiked = likedOnlinePlaylistKeys.has(selectedOnlinePlaylist.key);
-                const isSaving = savingOnlinePlaylistKeys.has(selectedOnlinePlaylist.key);
-                return (
-                  <button
-                    type="button"
-                    disabled={isSaving}
-                    onClick={() => void toggleLikeOnlinePlaylist(selectedOnlinePlaylist, playlistTracks)}
-                    className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border text-xs font-semibold transition-colors cursor-pointer ${
-                      isLiked
-                        ? 'bg-pink-500/15 border-pink-500/50 text-pink-400'
-                        : 'mica-surface text-[var(--mica-text)] hover:border-[var(--mica-border-strong)]'
-                    }`}
-                  >
-                    {isSaving ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-current text-pink-400' : ''}`} />
-                    )}
-                    {isSaving ? 'Saving…' : isLiked ? 'Liked' : 'Like'}
-                  </button>
-                );
-              })()}
+              {playlistTracks.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => playTrack(playlistTracks[0], playlistTracks)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  Play All
+                </button>
+              ) : null}
             </div>
           </div>
+
           {playlistLoading ? (
-            <div className="py-10 flex items-center justify-center text-xs text-[var(--mica-text-secondary)] gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-[var(--mica-accent)]" />
-              Loading playlist songs…
+            <div className="py-10 flex items-center justify-center">
+              <Loader2 className="w-5 h-5 animate-spin text-[var(--mica-accent)]" />
             </div>
           ) : (
-            <div className="space-y-1 max-h-96 overflow-y-auto pr-1">
+            <div className="space-y-2">
               {playlistTracks.map((track, idx) => (
                 <TrackRow
                   key={`${track.id}-${idx}`}
@@ -378,62 +282,105 @@ export const HomeView: React.FC<HomeViewProps> = () => {
             </div>
           )}
         </section>
-      ) : featuredPlaylists.length > 0 ? (
-        <section className="space-y-4">
-          <div className="flex items-center gap-2">
-            <ListMusic className="w-4 h-4 text-[var(--mica-accent)]" />
-            <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
-              Featured Playlists
-            </h2>
+      ) : null}
+
+      {/* 4. Quick Picks (Home / Mood Pills) */}
+      {!showTopHitsOnly && !showPlaylistsOnly && !selectedOnlinePlaylist ? (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-[var(--mica-text)] truncate">
+              {activePill === 'Home' ? 'Quick Picks' : activePill}
+            </h1>
+            {quickPicks.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => playTrack(quickPicks[0], quickPicks)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] cursor-pointer shrink-0"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                Play All
+              </button>
+            ) : null}
           </div>
-          <div className="flex gap-3.5 overflow-x-auto pb-2">
+
+          {quickPicksLoading || (shelvesLoading && quickPicks.length === 0) ? (
+            <div className="space-y-2">
+              {[1, 2, 3, 4, 5, 6].map((n) => (
+                <div
+                  key={n}
+                  className="h-16 rounded-2xl bg-[var(--mica-surface)] animate-pulse"
+                />
+              ))}
+            </div>
+          ) : quickPicks.length > 0 ? (
+            <div className="space-y-2">
+              {quickPicks.slice(0, 10).map((track, idx) => (
+                <TrackRow
+                  key={`${track.id}-${idx}`}
+                  track={track}
+                  index={idx}
+                  contextQueue={quickPicks}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-2xl mica-surface py-10 text-center text-xs text-[var(--mica-text-muted)]">
+              Unable to load Tamil songs right now.
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {/* 5. Featured Playlists (matching S:\mica\samples row cards) */}
+      {!showTopHitsOnly && !selectedOnlinePlaylist && featuredPlaylists.length > 0 ? (
+        <section className="space-y-3">
+          <h2 className="font-display text-xl font-bold text-[var(--mica-text)]">
+            Featured Playlists
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {featuredPlaylists.map((pl) => {
               const isLiked = likedOnlinePlaylistKeys.has(pl.key);
               const isSaving = savingOnlinePlaylistKeys.has(pl.key);
               return (
                 <div
-                  key={pl.key}
-                  className="w-40 shrink-0 rounded-2xl mica-surface p-2.5 group hover:border-[var(--mica-border-strong)] transition-all"
+                  key={pl.id}
+                  onClick={() => void handleOpenPlaylist(pl)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      void handleOpenPlaylist(pl);
+                    }
+                  }}
+                  className="flex items-center gap-3 p-3 rounded-2xl bg-[var(--mica-surface)]/80 border border-[var(--mica-border)] hover:bg-[var(--mica-surface-hover)] hover:border-[var(--mica-border-strong)] transition-colors cursor-pointer"
                 >
-                  <div className="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-[var(--mica-canvas)]">
-                    <button
-                      type="button"
-                      onClick={() => void openOnlinePlaylist(pl)}
-                      className="w-full h-full block cursor-pointer"
-                    >
-                      <img
-                        src={pl.coverUrl}
-                        alt={pl.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                      />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isSaving}
-                      onClick={() => void toggleLikeOnlinePlaylist(pl)}
-                      aria-label={isLiked ? `Unlike ${pl.title}` : `Like ${pl.title}`}
-                      className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/55 backdrop-blur-md border border-white/20 flex items-center justify-center text-white hover:scale-105 transition-transform cursor-pointer"
-                    >
-                      {isSaving ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Heart className={`w-4 h-4 ${isLiked ? 'fill-pink-500 text-pink-500' : 'text-white'}`} />
-                      )}
-                    </button>
+                  <div className="w-12 h-12 rounded-xl overflow-hidden border border-white/10 shrink-0">
+                    <TrackArtwork src={pl.coverUrl} alt={pl.title} className="w-full h-full" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-[var(--mica-text)] truncate">
+                      {pl.title}
+                    </div>
+                    <div className="text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
+                      {pl.subtitle}
+                    </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => void openOnlinePlaylist(pl)}
-                    className="w-full text-left cursor-pointer"
+                    disabled={isSaving}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void toggleLikeOnlinePlaylist(pl);
+                    }}
+                    aria-label={isLiked ? `Remove ${pl.title}` : `Save ${pl.title}`}
+                    className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
+                      isLiked ? 'text-rose-400' : 'text-[var(--mica-text-muted)] hover:text-[var(--mica-text)]'
+                    }`}
                   >
-                    <div className="font-display text-xs font-semibold text-[var(--mica-text)] truncate">
-                      {pl.title}
-                    </div>
-                    <div className="text-[11px] text-[var(--mica-text-secondary)] truncate mt-0.5">
-                      {pl.subtitle}
-                    </div>
+                    <Heart className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} />
                   </button>
+                  <ChevronRight className="w-4 h-4 text-[var(--mica-text-muted)] shrink-0" />
                 </div>
               );
             })}
@@ -441,45 +388,48 @@ export const HomeView: React.FC<HomeViewProps> = () => {
         </section>
       ) : null}
 
-      {/* 5. TOP 50 TAMIL CHARTBUSTERS */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
-            Top 50 Tamil Chartbusters
-          </h2>
-          {tamilChart.length > 0 ? (
+      {/* 6. Top 50 Chartbusters (#1, #2, #3 ranks matching S:\mica\samples) */}
+      {!showPlaylistsOnly && !selectedOnlinePlaylist && tamilChart.length > 0 ? (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Flame className="w-5 h-5 text-[var(--mica-accent)]" />
+              <h2 className="font-display text-xl font-bold text-[var(--mica-text)]">
+                Top 50 Chartbusters
+              </h2>
+            </div>
             <button
               type="button"
               onClick={() => playTrack(tamilChart[0], tamilChart)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full mica-surface text-xs font-semibold text-[var(--mica-accent)] hover:border-[var(--mica-accent)] cursor-pointer"
+              className="text-xs font-semibold text-[var(--mica-accent)] hover:underline cursor-pointer"
             >
-              <Play className="w-3 h-3 fill-current" />
-              Play Chart
+              Play All
             </button>
-          ) : null}
-        </div>
+          </div>
+          <div className="space-y-2">
+            {tamilChart.slice(0, 50).map((track, idx) => (
+              <TrackRow
+                key={`${track.id}-${idx}`}
+                track={track}
+                index={idx}
+                showRank
+                contextQueue={tamilChart}
+              />
+            ))}
+          </div>
+        </section>
+      ) : null}
 
-        <div className="rounded-2xl mica-surface p-2 sm:p-3">
-          {shelvesLoading ? (
-            <div className="space-y-2 p-2">
-              {[1, 2, 3, 4].map((n) => (
-                <div key={n} className="h-14 rounded-xl bg-[var(--mica-surface-hover)] animate-pulse" />
-              ))}
-            </div>
-          ) : (
-            <div className="space-y-0.5">
-              {tamilChart.map((track, idx) => (
-                <TrackRow
-                  key={track.id}
-                  track={track}
-                  index={idx}
-                  contextQueue={tamilChart}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
+      {/* Floating Monochrome Dice FAB (Random Tamil Song) */}
+      <button
+        type="button"
+        onClick={() => void playRandomTamilSong()}
+        aria-label="Play random Tamil song"
+        title="Random Tamil Song"
+        className="fixed bottom-32 md:bottom-24 right-5 z-20 w-12 h-12 rounded-full mica-surface-elevated border border-[var(--mica-border-strong)] flex items-center justify-center text-[var(--mica-accent)] shadow-xl hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+      >
+        <MicaDiceShuffleIcon className="w-5 h-5" />
+      </button>
     </div>
   );
 };

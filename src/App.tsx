@@ -12,6 +12,7 @@ import { platformAdapter } from './platform/adapter';
 import {
   MicaHomeIcon,
   MicaLibraryIcon,
+  MicaMonoLogo,
   MicaPlaylistsIcon,
   MicaRadioIcon,
   MicaSearchIcon,
@@ -54,9 +55,12 @@ const SIDEBAR_NAV_ITEMS: Array<{
   { id: 'settings', label: 'Settings', icon: MicaSettingsIcon },
 ];
 
-const MOBILE_NAV_ITEMS = SIDEBAR_NAV_ITEMS.filter((item) =>
-  ['home', 'search', 'shield', 'library'].includes(item.id)
-);
+const MOBILE_NAV_ITEMS = [
+  { id: 'shield' as NavActionId, label: 'Video', icon: MicaYouTubeIcon },
+  { id: 'home' as NavActionId, label: 'Music', icon: MicaHomeIcon },
+  { id: 'search' as NavActionId, label: 'Search', icon: MicaSearchIcon },
+  { id: 'library' as NavActionId, label: 'Library', icon: MicaLibraryIcon },
+];
 
 const MicaShell: React.FC = () => {
   const {
@@ -182,18 +186,14 @@ const MicaShell: React.FC = () => {
         {/* 248px Desktop/Laptop Sidebar */}
         <aside className="mica-sidebar hidden md:flex w-[248px] shrink-0 flex-col justify-between p-4 gap-3 overflow-hidden">
           <div className="space-y-4 flex-1 min-h-0 flex flex-col overflow-y-auto pr-0.5">
-            {/* Brand mark */}
+            {/* Brand mark (Monochrome MICA Logo) */}
             <button
               type="button"
               onClick={() => setActiveView('home')}
               className="flex items-center gap-3 px-2 py-1 text-left cursor-pointer group shrink-0"
             >
-              <div className="w-11 h-11 rounded-xl overflow-hidden bg-[#03060C] border border-[var(--mica-border-strong)] shadow-md shrink-0">
-                <img
-                  src="/mica-logo.png"
-                  alt="MICA"
-                  className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
-                />
+              <div className="w-10 h-10 rounded-xl bg-white/5 border border-[var(--mica-border-strong)] flex items-center justify-center text-[var(--mica-text)] shrink-0 group-hover:border-[var(--mica-accent)] transition-colors">
+                <MicaMonoLogo className="w-6 h-6" />
               </div>
               <span className="font-display text-xl font-bold tracking-tight text-[var(--mica-text)] whitespace-nowrap">
                 MICA
@@ -228,25 +228,6 @@ const MicaShell: React.FC = () => {
                 );
               })}
             </nav>
-
-            {/* Pinned Kodai 100.5 FM One-Tap Launcher */}
-            <button
-              type="button"
-              onClick={playKodaiFm}
-              className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer border ${
-                currentTrack?.id === 'kodai-fm-1005'
-                  ? 'bg-[var(--mica-accent-soft)] border-[var(--mica-accent)] text-[var(--mica-accent)]'
-                  : 'mica-surface border-[var(--mica-border)] text-[var(--mica-text)] hover:border-[var(--mica-accent)]'
-              }`}
-            >
-              <span className="flex items-center gap-2.5 min-w-0">
-                <Radio className="w-4 h-4 text-[var(--mica-accent)] shrink-0" />
-                <span className="truncate">Kodai 100.5 FM</span>
-              </span>
-              <span className="px-1.5 py-0.5 rounded bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-[9px] font-bold uppercase tracking-wider shrink-0">
-                Live
-              </span>
-            </button>
 
             {/* Custom Playlists */}
             <div className="pt-4 border-t border-[var(--mica-border)] flex-1 min-h-0 flex flex-col">
@@ -350,8 +331,8 @@ const MicaShell: React.FC = () => {
                     onClick={() => setActiveView('home')}
                     className="flex items-center gap-2 md:hidden shrink-0 cursor-pointer"
                   >
-                    <div className="w-8 h-8 rounded-lg overflow-hidden bg-[#03060C] border border-[var(--mica-border-strong)]">
-                      <img src="/mica-logo.png" alt="MICA" className="w-full h-full object-cover" />
+                    <div className="w-8 h-8 rounded-lg bg-white/5 border border-[var(--mica-border-strong)] flex items-center justify-center text-[var(--mica-text)]">
+                      <MicaMonoLogo className="w-5 h-5" />
                     </div>
                     <span className="font-display text-base font-bold text-[var(--mica-text)]">MICA</span>
                   </button>
