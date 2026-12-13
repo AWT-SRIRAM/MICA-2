@@ -509,17 +509,23 @@ export const ShieldStreamView: React.FC = () => {
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const onFullscreenChange = () => {
-      const active = Boolean(document.fullscreenElement);
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      const active = Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
       setIsNativeFullscreen(active);
       void lockMobileLandscape(active);
       if (!active) setIsCssFullscreen(false);
     };
     document.addEventListener('fullscreenchange', onFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', onFullscreenChange);
+    };
   }, [lockMobileLandscape]);
 
   const handleToggleFullscreen = async () => {
     const el = stageRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> }) | null;
+    const vid = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
     if (!el) return;
     if (isCssFullscreen) {
       setIsCssFullscreen(false);
@@ -527,11 +533,18 @@ export const ShieldStreamView: React.FC = () => {
       return;
     }
     try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void>;
+      };
+      if (document.fullscreenElement || doc.webkitFullscreenElement) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else await doc.webkitExitFullscreen?.();
         void lockMobileLandscape(false);
+      } else if (!useShieldEmbed && vid && typeof vid.webkitEnterFullscreen === 'function' && typeof el.requestFullscreen !== 'function') {
+        vid.webkitEnterFullscreen();
       } else if (typeof el.requestFullscreen === 'function') {
-        await el.requestFullscreen();
+        await el.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
         void lockMobileLandscape(true);
       } else if (typeof el.webkitRequestFullscreen === 'function') {
         await el.webkitRequestFullscreen();
@@ -698,9 +711,22 @@ export const ShieldStreamView: React.FC = () => {
           <div
             ref={stageRef}
             onDoubleClick={handleStageDoubleClick}
+            style={
+              isCssFullscreen && typeof window !== 'undefined' && window.innerHeight > window.innerWidth
+                ? {
+                    position: 'fixed',
+                    top: '50%',
+                    left: '50%',
+                    width: '100dvh',
+                    height: '100vw',
+                    transform: 'translate(-50%, -50%) rotate(90deg)',
+                    zIndex: 9999,
+                  }
+                : undefined
+            }
             className={
               isCssFullscreen || isNativeFullscreen
-                ? 'fixed inset-0 z-50 w-screen h-screen bg-black flex items-center justify-center overflow-hidden'
+                ? 'fixed inset-0 z-[9999] w-screen h-[100dvh] bg-black flex items-center justify-center overflow-hidden'
                 : 'relative w-full aspect-video min-h-[210px] bg-black overflow-hidden rounded-t-2xl flex items-center justify-center'
             }
           >
