@@ -245,6 +245,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const clearAutoplayBlocked = useCallback(() => setAutoplayBlocked(false), []);
   const reported30sRef = useRef<string | null>(null);
   const reported70Ref = useRef<string | null>(null);
+  const currentTimeRef = useRef(0);
+  const durationRef = useRef(0);
+  const didHandleBootDeepLinkRef = useRef(false);
 
   // Sync mobile full-screen player with browser history so Android Back closes it cleanly
   useEffect(() => {
@@ -667,7 +670,14 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const playTrack = useCallback(
     (track: Track, newQueue?: Track[]) => {
       const prev = currentTrackRef.current;
-      if (prev && prev.id !== track.id && !prev.isLive && currentTime > 0 && currentTime < 15 && duration > 30) {
+      if (
+        prev &&
+        prev.id !== track.id &&
+        !prev.isLive &&
+        currentTimeRef.current > 0 &&
+        currentTimeRef.current < 15 &&
+        durationRef.current > 30
+      ) {
         recordTamilSignal('skip_early', { track: prev });
       }
       reported30sRef.current = null;
@@ -681,6 +691,8 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCurrentTrack(track);
       setDuration(track.durationSec || 0);
       setCurrentTime(0);
+      currentTimeRef.current = 0;
+      durationRef.current = track.durationSec || 0;
       setAutoplayBlocked(false);
       setRightPanelOpen(true);
       if (typeof window !== 'undefined' && window.innerWidth < 768) {
@@ -699,11 +711,13 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         queue: ensuredQueue,
       });
     },
-    [broadcastJamPlayback, currentTime, duration, recordArtistPlay]
+    [broadcastJamPlayback, recordArtistPlay]
   );
 
-  // Record 30s listen and 70% completion signals locally for zero-key Tamil personalization
+  // Keep refs in sync + record 30s listen and 70% completion signals locally
   useEffect(() => {
+    currentTimeRef.current = currentTime;
+    durationRef.current = duration;
     if (!currentTrack || currentTrack.isLive) return;
     if (currentTime >= 30 && reported30sRef.current !== currentTrack.id) {
       reported30sRef.current = currentTrack.id;
@@ -1265,6 +1279,8 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Auto-resolve deep-linked MICA share hash (#s=... / #p=...) or direct Kodai 100.5 FM route (/kodai, ?radio=kodai, #fm=kodai)
   useEffect(() => {
+    if (didHandleBootDeepLinkRef.current) return;
+    didHandleBootDeepLinkRef.current = true;
     const hash = window.location.hash.toLowerCase();
     const search = window.location.search.toLowerCase();
     const pathname = window.location.pathname.toLowerCase();
