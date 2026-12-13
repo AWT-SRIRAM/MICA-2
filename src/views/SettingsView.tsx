@@ -278,9 +278,6 @@ export const SettingsView: React.FC = () => {
         <h2 className="font-display text-sm font-semibold text-[var(--mica-text)]">
           MICA · The Universe of Entertainment
         </h2>
-        <p className="text-xs text-[var(--mica-text-secondary)]">
-          Tamil Music, Kodai 100.5 FM &amp; Ad-Free Video
-        </p>
         <CreatorCrest variant="about" />
       </section>
     </div>

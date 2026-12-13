@@ -68,7 +68,9 @@ export const NowPlayingModal: React.FC = () => {
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [rightTab, setRightTab] = useState<'upnext' | 'lyrics'>('upnext');
+  const touchStartXRef = useRef(0);
   const touchStartYRef = useRef(0);
+  const touchDeltaXRef = useRef(0);
   const touchStartTimeRef = useRef(0);
 
   const upNextTracks = useMemo(() => {
@@ -100,23 +102,36 @@ export const NowPlayingModal: React.FC = () => {
   const handleTouchStart = (e: React.TouchEvent) => {
     const target = e.target as HTMLElement | null;
     if (target?.closest('[data-mica-seekbar], button, input, [data-scrollable-pane]')) return;
+    touchStartXRef.current = e.touches[0].clientX;
     touchStartYRef.current = e.touches[0].clientY;
+    touchDeltaXRef.current = 0;
     touchStartTimeRef.current = Date.now();
     setIsDragging(true);
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
     if (!isDragging) return;
-    const delta = Math.max(0, e.touches[0].clientY - touchStartYRef.current);
-    setDragY(delta);
+    const dx = e.touches[0].clientX - touchStartXRef.current;
+    const dy = Math.max(0, e.touches[0].clientY - touchStartYRef.current);
+    touchDeltaXRef.current = dx;
+    if (Math.abs(dx) <= dy + 12) {
+      setDragY(dy);
+    }
   };
 
   const handleTouchEnd = () => {
     if (!isDragging) return;
+    const dx = touchDeltaXRef.current;
     const elapsed = Math.max(1, Date.now() - touchStartTimeRef.current);
     const velocity = dragY / elapsed;
     setIsDragging(false);
-    if (dragY > 80 || velocity > 0.4) {
+    if (Math.abs(dx) > 55 && Math.abs(dx) > dragY * 1.2) {
+      setDragY(0);
+      if (dx < 0) playNext();
+      else playPrev();
+      return;
+    }
+    if (dragY > 70 || velocity > 0.35) {
       setDragY(0);
       setNowPlayingOpen(false);
     } else {
@@ -126,7 +141,11 @@ export const NowPlayingModal: React.FC = () => {
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if (e.pointerType === 'touch') return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[data-mica-seekbar], button, input, [data-scrollable-pane]')) return;
+    touchStartXRef.current = e.clientX;
     touchStartYRef.current = e.clientY;
+    touchDeltaXRef.current = 0;
     touchStartTimeRef.current = Date.now();
     setIsDragging(true);
   };

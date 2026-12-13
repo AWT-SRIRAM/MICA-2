@@ -76,6 +76,7 @@ export const ShieldStreamView: React.FC = () => {
   } = useMica();
 
   const [backgroundContinuity, setBackgroundContinuity] = useState(true);
+  const [isCssFullscreen, setIsCssFullscreen] = useState(false);
 
   const [input, setInput] = useState('');
   const [activeFeedTab, setActiveFeedTab] = useState(YOUTUBE_FEED_TABS[0].id);
@@ -488,17 +489,58 @@ export const ShieldStreamView: React.FC = () => {
     seekHudTimerRef.current = window.setTimeout(() => setSeekHud(null), 900);
   };
 
+  const lockMobileLandscape = useCallback(async (lock: boolean) => {
+    try {
+      const orientation = screen.orientation as ScreenOrientation & {
+        lock?: (type: string) => Promise<void>;
+        unlock?: () => void;
+      };
+      if (lock && typeof window !== 'undefined' && window.innerWidth < 1024) {
+        await orientation?.lock?.('landscape');
+      } else if (!lock) {
+        orientation?.unlock?.();
+      }
+    } catch {
+      // Orientation lock unsupported in desktop or non-fullscreen context
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onFullscreenChange = () => {
+      const active = Boolean(document.fullscreenElement);
+      void lockMobileLandscape(active);
+      if (!active) setIsCssFullscreen(false);
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, [lockMobileLandscape]);
+
   const handleToggleFullscreen = async () => {
-    const el = stageRef.current;
+    const el = stageRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> }) | null;
     if (!el) return;
+    if (isCssFullscreen) {
+      setIsCssFullscreen(false);
+      void lockMobileLandscape(false);
+      return;
+    }
     try {
       if (document.fullscreenElement) {
         await document.exitFullscreen();
-      } else {
+        void lockMobileLandscape(false);
+      } else if (typeof el.requestFullscreen === 'function') {
         await el.requestFullscreen();
+        void lockMobileLandscape(true);
+      } else if (typeof el.webkitRequestFullscreen === 'function') {
+        await el.webkitRequestFullscreen();
+        void lockMobileLandscape(true);
+      } else {
+        setIsCssFullscreen(true);
+        void lockMobileLandscape(true);
       }
     } catch {
-      // Fullscreen unavailable in restricted iframe
+      setIsCssFullscreen(true);
+      void lockMobileLandscape(true);
     }
   };
 
@@ -654,8 +696,22 @@ export const ShieldStreamView: React.FC = () => {
           <div
             ref={stageRef}
             onDoubleClick={handleStageDoubleClick}
-            className="relative w-full aspect-video min-h-[210px] bg-black overflow-hidden rounded-t-2xl flex items-center justify-center"
+            className={
+              isCssFullscreen
+                ? 'fixed inset-0 z-50 bg-black flex items-center justify-center'
+                : 'relative w-full aspect-video min-h-[210px] bg-black overflow-hidden rounded-t-2xl flex items-center justify-center'
+            }
           >
+            {isCssFullscreen ? (
+              <button
+                type="button"
+                onClick={() => void handleToggleFullscreen()}
+                aria-label="Exit fullscreen"
+                className="absolute top-4 right-4 z-50 px-3 py-1.5 rounded-full bg-black/75 border border-white/25 text-xs font-semibold text-white cursor-pointer"
+              >
+                Exit Fullscreen
+              </button>
+            ) : null}
             {useShieldEmbed && resolved.embedUrl ? (
               <iframe
                 src={resolved.embedUrl}
