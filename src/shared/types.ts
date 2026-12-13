@@ -1,7 +1,7 @@
 export type MusicProvider = 'jiosaavn' | 'ytmusic' | 'invidious' | 'audius' | 'itunes';
 
 export type MicaThemeId =
-  | 'spotify-dark'
+  | 'rose'
   | 'dark-liquid-glass'
   | 'dark'
   | 'white-liquid-glass'

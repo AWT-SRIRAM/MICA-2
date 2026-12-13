@@ -4,6 +4,7 @@ import { useMica } from '../context/MicaContext';
 import type { MusicProvider, OnlinePlaylist, SpotifyImportResult, Track } from '../shared/types';
 import { TrackArtwork } from '../components/TrackArtwork';
 import { TrackRow } from '../components/TrackRow';
+import { dismissMobileKeypad } from '../utils/keypad';
 
 const QUICK_PROMPTS = [
   'Anirudh Tamil',
@@ -190,12 +191,20 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
     <div className="space-y-6 pb-10">
       <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">Search</h1>
 
-      {/* Search Bar & Provider Filter */}
+      {/* Search Bar */}
       <div className="flex flex-col md:flex-row gap-3">
-        <div className="relative flex-1">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            dismissMobileKeypad();
+            setShowSuggestions(false);
+          }}
+          className="relative flex-1"
+        >
           <Search className="w-4 h-4 text-[var(--mica-text-muted)] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
+            enterKeyHint="search"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -217,6 +226,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
+                    dismissMobileKeypad();
                     setQuery(item);
                     setShowSuggestions(false);
                   }}
@@ -238,7 +248,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
               <X className="w-4 h-4" />
             </button>
           ) : null}
-        </div>
+        </form>
 
         <div className="flex flex-wrap items-center gap-2 self-start">
           <button
@@ -479,7 +489,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
         <div className="rounded-2xl mica-surface p-3 space-y-2">
           <div className="flex items-center gap-2 px-2 py-1 text-xs text-[var(--mica-text-secondary)]">
             <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--mica-accent)]" />
-            Querying streaming providers…
+            Searching MICA…
           </div>
           {[1, 2, 3, 4, 5, 6].map((n) => (
             <div

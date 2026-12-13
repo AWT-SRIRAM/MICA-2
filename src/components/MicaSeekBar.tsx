@@ -1,0 +1,190 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+
+interface MicaSeekBarProps {
+  currentTime: number;
+  duration: number;
+  isLive?: boolean;
+  onSeek: (sec: number) => void;
+  showTimes?: boolean;
+  liveLabel?: string;
+  compact?: boolean;
+}
+
+function formatTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const total = Math.floor(sec);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+/**
+ * Exact MICA Android SeekBar (MusicPlayer.kt:761-857):
+ * - 4px rounded seek rail (--mica-seek-rail)
+ * - Pure white played progress fill (--mica-seek-fill)
+ * - Static 13x13px white circle thumb with 1.5px var(--mica-accent) border
+ * - 400ms seek-latch on release so thumb never snaps backward
+ * - 24px touch hit target + PC hover timestamp preview
+ */
+export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
+  currentTime,
+  duration,
+  isLive = false,
+  onSeek,
+  showTimes = true,
+  liveLabel = 'LIVE STREAM',
+  compact = false,
+}) => {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const latchTimerRef = useRef<number | null>(null);
+  const [draggingPct, setDraggingPct] = useState<number | null>(null);
+  const [latchedSec, setLatchedSec] = useState<number | null>(null);
+  const [hoverPct, setHoverPct] = useState<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (latchTimerRef.current !== null) {
+        window.clearTimeout(latchTimerRef.current);
+      }
+    };
+  }, []);
+
+  const safeDuration = duration > 0 && Number.isFinite(duration) ? duration : 0;
+
+  const pctFromClientX = useCallback((clientX: number): number => {
+    const el = trackRef.current;
+    if (!el) return 0;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  }, []);
+
+  const commitSeek = useCallback(
+    (pct: number) => {
+      if (isLive || safeDuration <= 0) return;
+      const targetSec = pct * safeDuration;
+      setLatchedSec(targetSec);
+      onSeek(targetSec);
+      if (latchTimerRef.current !== null) {
+        window.clearTimeout(latchTimerRef.current);
+      }
+      latchTimerRef.current = window.setTimeout(() => {
+        setLatchedSec(null);
+      }, 400);
+    },
+    [isLive, onSeek, safeDuration],
+  );
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isLive || safeDuration <= 0) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const pct = pctFromClientX(e.clientX);
+    setDraggingPct(pct);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isLive || safeDuration <= 0) return;
+    const pct = pctFromClientX(e.clientX);
+    setHoverPct(pct);
+    if (draggingPct !== null) {
+      setDraggingPct(pct);
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (draggingPct === null) return;
+    e.stopPropagation();
+    const pct = pctFromClientX(e.clientX);
+    setDraggingPct(null);
+    commitSeek(pct);
+  };
+
+  const handlePointerCancel = () => {
+    setDraggingPct(null);
+  };
+
+  if (isLive) {
+    return (
+      <div data-mica-seekbar="true" className="w-full select-none">
+        <div className="relative h-6 flex items-center">
+          <div className="w-full h-[4px] rounded-full bg-[var(--mica-seek-rail)] overflow-hidden">
+            <div className="h-full w-full rounded-full bg-[var(--mica-seek-fill)] opacity-90" />
+          </div>
+        </div>
+        {showTimes && (
+          <div className="flex items-center justify-between text-[11px] font-medium tabular-nums text-[var(--mica-text-secondary)]">
+            <span className="inline-flex items-center gap-1.5 text-rose-400 font-semibold tracking-wide">
+              <span className="w-2 h-2 rounded-full bg-rose-500" />
+              {liveLabel}
+            </span>
+            <span>100.5 FM</span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const displayedSec =
+    draggingPct !== null
+      ? draggingPct * safeDuration
+      : latchedSec !== null
+      ? latchedSec
+      : currentTime;
+
+  const progressPct =
+    safeDuration > 0
+      ? Math.max(0, Math.min(100, (displayedSec / safeDuration) * 100))
+      : 0;
+
+  return (
+    <div data-mica-seekbar="true" className="w-full select-none">
+      <div
+        ref={trackRef}
+        role="slider"
+        aria-label="Playback position"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(safeDuration)}
+        aria-valuenow={Math.round(displayedSec)}
+        tabIndex={0}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onPointerLeave={() => setHoverPct(null)}
+        className={`relative w-full ${compact ? 'h-5' : 'h-6'} flex items-center touch-none cursor-pointer group`}
+      >
+        {hoverPct !== null && safeDuration > 0 && (
+          <div
+            style={{ left: `${hoverPct * 100}%` }}
+            className="hidden md:block absolute -top-6 -translate-x-1/2 px-1.5 py-0.5 rounded bg-black/80 text-white text-[10px] font-medium tabular-nums pointer-events-none whitespace-nowrap border border-white/15"
+          >
+            {formatTime(hoverPct * safeDuration)}
+          </div>
+        )}
+
+        <div className="relative w-full h-[4px] rounded-full bg-[var(--mica-seek-rail)] overflow-visible">
+          <div
+            style={{ width: `${progressPct}%` }}
+            className="h-full rounded-full bg-[var(--mica-seek-fill)]"
+          />
+          <div
+            style={{ left: `${progressPct}%` }}
+            className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[13px] h-[13px] rounded-full bg-white border-[1.5px] border-[var(--mica-accent)] shadow-sm pointer-events-none"
+          />
+        </div>
+      </div>
+
+      {showTimes && (
+        <div className="flex items-center justify-between text-[11px] font-medium tabular-nums text-[var(--mica-text-secondary)]">
+          <span>{formatTime(displayedSec)}</span>
+          <span>{formatTime(safeDuration)}</span>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,8 +1,10 @@
-import React, { useRef } from 'react';
-import { Check, Download, Monitor, Palette, Upload } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ChevronDown, Download, KeyRound, Lock, Monitor, Palette, Unlock, Upload } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import type { MicaThemeId } from '../shared/types';
+import { CreatorCrest } from '../components/CreatorCrest';
 import { PWAInstallButton } from '../components/PWAInstallButton';
+import { dismissMobileKeypad } from '../utils/keypad';
 
 const MICA_THEMES: Array<{
   id: MicaThemeId;
@@ -12,18 +14,18 @@ const MICA_THEMES: Array<{
   accent: string;
 }> = [
   {
-    id: 'spotify-dark',
-    name: 'Spotify Dark (Default)',
-    canvas: '#000000',
-    surface: '#181818',
-    accent: '#1DB954',
+    id: 'rose',
+    name: 'MICA Rose (Default)',
+    canvas: '#0C0609',
+    surface: '#1B0E15',
+    accent: '#F43F5E',
   },
   {
     id: 'dark-liquid-glass',
     name: 'Dark Liquid Glass',
     canvas: '#03060C',
     surface: '#111B2E',
-    accent: '#00A8FF',
+    accent: '#38BDF8',
   },
   {
     id: 'dark',
@@ -42,7 +44,7 @@ const MICA_THEMES: Array<{
   {
     id: 'light',
     name: 'Light',
-    canvas: '#F5F7FA',
+    canvas: '#F3F6FA',
     surface: '#FFFFFF',
     accent: '#0284C7',
   },
@@ -51,6 +53,27 @@ const MICA_THEMES: Array<{
 export const SettingsView: React.FC = () => {
   const { theme, setTheme, exportLibraryBackup, importLibraryBackup, notify } = useMica();
   const backupInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [aiUnlocked, setAiUnlocked] = useState(false);
+  const [aiCode, setAiCode] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/ai/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { unlocked?: boolean } | null) => {
+        if (active && data && typeof data.unlocked === 'boolean') {
+          setAiUnlocked(data.unlocked);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const currentThemeMeta = MICA_THEMES.find((t) => t.id === theme) || MICA_THEMES[0];
 
   const handleExportBackup = () => {
     const data = exportLibraryBackup();
@@ -72,72 +95,154 @@ export const SettingsView: React.FC = () => {
     e.target.value = '';
   };
 
+  const handleAiUnlock = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    dismissMobileKeypad();
+    const clean = aiCode.replace(/\D/g, '').slice(0, 6);
+    if (clean.length !== 6) {
+      notify('Enter 6-digit code', 'error');
+      return;
+    }
+    setAiBusy(true);
+    try {
+      const res = await fetch('/api/ai/unlock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: clean }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { unlocked?: boolean; error?: string };
+      if (res.ok && data.unlocked) {
+        setAiUnlocked(true);
+        setAiCode('');
+        notify('AI Access unlocked.', 'accent');
+      } else {
+        notify(data.error || 'Invalid 6-digit code', 'error');
+      }
+    } catch {
+      notify('Unable to reach gateway', 'error');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleAiLock = async () => {
+    setAiBusy(true);
+    try {
+      await fetch('/api/ai/lock', { method: 'POST' });
+      setAiUnlocked(false);
+      notify('AI Access locked.');
+    } catch {
+      notify('Unable to lock AI Access', 'error');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   return (
-    <div className="space-y-6 pb-10 max-w-3xl">
+    <div className="space-y-5 pb-10 max-w-3xl">
       <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">Settings</h1>
 
-      {/* 1. Theme Selector */}
-      <section className="rounded-2xl mica-surface p-5 space-y-4">
-        <div className="flex items-center gap-2">
-          <Palette className="w-4 h-4 text-[var(--mica-accent)]" />
+      {/* 1. Compact Theme Dropdown Box */}
+      <section className="rounded-2xl mica-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-2.5">
+          <Palette className="w-4 h-4 text-[var(--mica-accent)] shrink-0" />
           <h2 className="font-display text-base font-semibold text-[var(--mica-text)]">
-            Appearance
+            Theme
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {MICA_THEMES.map((item) => {
-            const active = theme === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTheme(item.id)}
-                className={`p-4 rounded-xl border text-left transition-all cursor-pointer ${
-                  active
-                    ? 'border-[var(--mica-accent)] bg-[var(--mica-accent-soft)]'
-                    : 'border-[var(--mica-border)] bg-[var(--mica-canvas)] hover:border-[var(--mica-border-strong)]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-3 mb-2">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="w-5 h-5 rounded-full border border-white/20"
-                      style={{ backgroundColor: item.canvas }}
-                    />
-                    <span
-                      className="w-5 h-5 rounded-full border border-white/20 -ml-2"
-                      style={{ backgroundColor: item.surface }}
-                    />
-                    <span
-                      className="w-5 h-5 rounded-full -ml-2"
-                      style={{ backgroundColor: item.accent }}
-                    />
-                  </div>
-                  {active ? <Check className="w-4 h-4 text-[var(--mica-accent)]" /> : null}
-                </div>
-                <div className="font-display text-sm font-semibold text-[var(--mica-text)]">
+        <div className="relative flex items-center gap-3 w-full sm:w-72">
+          <span
+            className="w-4 h-4 rounded-full border border-white/25 shrink-0"
+            style={{ backgroundColor: currentThemeMeta.accent }}
+            aria-hidden="true"
+          />
+          <div className="relative flex-1">
+            <select
+              aria-label="Theme"
+              value={theme}
+              onChange={(e) => setTheme(e.target.value as MicaThemeId)}
+              className="w-full appearance-none pl-3.5 pr-9 py-2.5 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border-strong)] text-xs font-semibold text-[var(--mica-text)] focus:outline-none focus:border-[var(--mica-accent)] cursor-pointer"
+            >
+              {MICA_THEMES.map((item) => (
+                <option key={item.id} value={item.id}>
                   {item.name}
-                </div>
-              </button>
-            );
-          })}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="w-4 h-4 text-[var(--mica-text-muted)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
         </div>
       </section>
 
-      {/* 2. Library Backup */}
-      <section className="rounded-2xl mica-surface p-5 space-y-3">
+      {/* 2. Exact MICA Android 6-Digit AI Access Gate (No Clutter) */}
+      <section className="rounded-2xl mica-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-2.5">
+          <KeyRound className="w-4 h-4 text-[var(--mica-accent)] shrink-0" />
+          <h2 className="font-display text-base font-semibold text-[var(--mica-text)]">
+            AI Access
+          </h2>
+        </div>
+
+        {aiUnlocked ? (
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
+              <Unlock className="w-3.5 h-3.5" />
+              Unlocked
+            </span>
+            <button
+              type="button"
+              disabled={aiBusy}
+              onClick={() => void handleAiLock()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--mica-border-strong)] text-xs font-semibold text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] cursor-pointer disabled:opacity-50"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              Lock
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={(e) => void handleAiUnlock(e)} className="flex items-center gap-2">
+            <input
+              type="password"
+              inputMode="numeric"
+              enterKeyHint="done"
+              maxLength={6}
+              value={aiCode}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+                setAiCode(digits);
+                if (digits.length === 6) {
+                  dismissMobileKeypad();
+                }
+              }}
+              placeholder="6-digit code"
+              aria-label="6-digit AI access code"
+              className="w-32 px-3 py-2 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border-strong)] text-xs font-mono tracking-widest text-center text-[var(--mica-text)] placeholder:tracking-normal placeholder:font-sans focus:outline-none focus:border-[var(--mica-accent)]"
+            />
+            <button
+              type="submit"
+              disabled={aiBusy || aiCode.length !== 6}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] cursor-pointer disabled:opacity-50"
+            >
+              Unlock
+            </button>
+          </form>
+        )}
+      </section>
+
+      {/* 3. Library Backup */}
+      <section className="rounded-2xl mica-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <h2 className="font-display text-base font-semibold text-[var(--mica-text)]">
           Library Backup
         </h2>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={handleExportBackup}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            Export Backup
+            Export
           </button>
           <input
             ref={backupInputRef}
@@ -149,40 +254,34 @@ export const SettingsView: React.FC = () => {
           <button
             type="button"
             onClick={() => backupInputRef.current?.click()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[var(--mica-border-strong)] text-xs font-semibold text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[var(--mica-border-strong)] text-xs font-semibold text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5" />
-            Restore Backup
+            Restore
           </button>
         </div>
       </section>
 
-      {/* 3. Install App */}
-      <section className="rounded-2xl mica-surface p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <Monitor className="w-4 h-4 text-[var(--mica-accent)]" />
-            <h2 className="font-display text-base font-semibold text-[var(--mica-text)]">
-              Install App
-            </h2>
-          </div>
-          <PWAInstallButton />
+      {/* 4. Install App */}
+      <section className="rounded-2xl mica-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-2.5">
+          <Monitor className="w-4 h-4 text-[var(--mica-accent)]" />
+          <h2 className="font-display text-base font-semibold text-[var(--mica-text)]">
+            Install App
+          </h2>
         </div>
+        <PWAInstallButton />
       </section>
 
-      {/* 4. About MICA */}
-      <section className="rounded-2xl mica-surface p-5 flex items-center justify-between gap-4">
-        <div>
-          <h2 className="font-display text-sm font-semibold text-[var(--mica-text)]">
-            About MICA
-          </h2>
-          <p className="text-xs text-[var(--mica-text-secondary)] mt-0.5">
-            The Universe of Entertainment · Tamil Music, Kodai 100.5 FM &amp; Ad-Free Video
-          </p>
-        </div>
-        <span className="text-xs font-medium text-[var(--mica-text-muted)] shrink-0">
-          Created by SRIRAM S
-        </span>
+      {/* 5. About MICA */}
+      <section className="rounded-2xl mica-surface p-5 space-y-2 text-center">
+        <h2 className="font-display text-sm font-semibold text-[var(--mica-text)]">
+          MICA · The Universe of Entertainment
+        </h2>
+        <p className="text-xs text-[var(--mica-text-secondary)]">
+          Tamil Music, Kodai 100.5 FM &amp; Ad-Free Video
+        </p>
+        <CreatorCrest variant="about" />
       </section>
     </div>
   );

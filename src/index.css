@@ -8,39 +8,44 @@
 }
 
 /* ============================================================================
-   MICA 4 SIGNATURE THEMES — Ported Directly from MICA Android LiquidGlassTheme.kt
-   1. Dark Liquid Glass (default): #03060C canvas, specular glass, #38BDF8 / #0A66FF
-   2. Dark:                        #070A0F canvas, solid slate,    #00A8FF / #66D8F3
-   3. White Liquid Glass:          #F4F8FF canvas, frosted glass,  #0284C7 / #0EA5E9
-   4. Light:                       #F3F6FA canvas, crisp white,    #0284C7
+   MICA 5 SIGNATURE THEMES — MICA Rose (Default) + 4 LiquidGlass / Solid Modes
+   1. MICA Rose (default):         #0C0609 canvas, #1B0E15 surface, #F43F5E
+   2. Dark Liquid Glass:           #03060C canvas, specular glass, #38BDF8 / #0A66FF
+   3. Dark:                        #070A0F canvas, solid slate,    #00A8FF / #66D8F3
+   4. White Liquid Glass:          #F4F8FF canvas, frosted glass,  #0284C7 / #0EA5E9
+   5. Light:                       #F3F6FA canvas, crisp white,    #0284C7
    ============================================================================ */
 
 :root,
-[data-theme="spotify-dark"] {
-  --mica-mood-primary: 29, 185, 84;
-  --mica-mood-secondary: 255, 64, 129;
-  --mica-canvas: #000000;
-  --mica-canvas-gradient: linear-gradient(180deg, #121212 0%, #090909 100%);
-  --mica-surface: #181818;
-  --mica-surface-elevated: #202020;
-  --mica-surface-hover: #242424;
-  --mica-sidebar: #000000;
-  --mica-dock: #000000;
-  --mica-border: rgba(255, 255, 255, 0.09);
-  --mica-border-strong: rgba(255, 255, 255, 0.20);
-  --mica-specular-top: rgba(255, 255, 255, 0.06);
-  --mica-selected-bg: rgba(29, 185, 84, 0.14);
-  --mica-selected-border: rgba(29, 185, 84, 0.42);
-  --mica-cobalt-gradient: linear-gradient(135deg, #1DB954 0%, #1ED760 100%);
-  --mica-text: #FFFFFF;
-  --mica-text-secondary: #B3B3B3;
-  --mica-text-muted: #727272;
-  --mica-accent: #1DB954;
-  --mica-accent-hover: #1ED760;
-  --mica-accent-soft: rgba(29, 185, 84, 0.16);
-  --mica-accent-contrast: #000000;
-  --mica-glass-blur: none;
-  --mica-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.85);
+[data-theme="rose"] {
+  --mica-mood-primary: 244, 63, 94;
+  --mica-mood-secondary: 251, 113, 133;
+  --mica-canvas: #0C0609;
+  --mica-canvas-gradient: radial-gradient(1200px 620px at 14% -8%, rgba(244, 63, 94, 0.17), transparent 62%),
+    radial-gradient(900px 520px at 88% 12%, rgba(225, 29, 72, 0.14), transparent 60%),
+    linear-gradient(180deg, #0C0609 0%, #11080D 100%);
+  --mica-surface: #1B0E15;
+  --mica-surface-elevated: #23121B;
+  --mica-surface-hover: #2C1722;
+  --mica-sidebar: #0F070B;
+  --mica-dock: #12080D;
+  --mica-border: rgba(244, 63, 94, 0.22);
+  --mica-border-strong: rgba(244, 63, 94, 0.36);
+  --mica-specular-top: rgba(255, 214, 224, 0.14);
+  --mica-selected-bg: rgba(244, 63, 94, 0.16);
+  --mica-selected-border: rgba(244, 63, 94, 0.45);
+  --mica-cobalt-gradient: linear-gradient(135deg, #E11D48 0%, #F43F5E 55%, #FB7185 100%);
+  --mica-text: #FFF7FA;
+  --mica-text-secondary: #E6C8D5;
+  --mica-text-muted: #B898A6;
+  --mica-accent: #F43F5E;
+  --mica-accent-hover: #FB7185;
+  --mica-accent-soft: rgba(244, 63, 94, 0.16);
+  --mica-accent-contrast: #FFFFFF;
+  --mica-seek-rail: rgba(255, 255, 255, 0.22);
+  --mica-seek-fill: #FFFFFF;
+  --mica-glass-blur: blur(18px) saturate(140%);
+  --mica-shadow: 0 16px 36px -18px rgba(0, 0, 0, 0.85);
   color-scheme: dark;
 }
 
@@ -74,6 +79,8 @@ html, body {
   --mica-accent-hover: #7DD3FC;
   --mica-accent-soft: rgba(56, 189, 248, 0.15);
   --mica-accent-contrast: #031525;
+  --mica-seek-rail: rgba(255, 255, 255, 0.22);
+  --mica-seek-fill: #FFFFFF;
   --mica-glass-blur: blur(24px) saturate(155%);
   --mica-shadow: 0 20px 44px -24px rgba(0, 0, 0, 0.82), inset 0 1px 0 0 rgba(255, 255, 255, 0.16);
   color-scheme: dark;
@@ -103,6 +110,8 @@ html, body {
   --mica-accent-hover: #66D8F3;
   --mica-accent-soft: rgba(0, 168, 255, 0.14);
   --mica-accent-contrast: #000000;
+  --mica-seek-rail: rgba(255, 255, 255, 0.22);
+  --mica-seek-fill: #FFFFFF;
   --mica-glass-blur: none;
   --mica-shadow: 0 12px 28px -18px rgba(0, 0, 0, 0.72);
   color-scheme: dark;
@@ -133,6 +142,8 @@ html, body {
   --mica-accent-hover: #0EA5E9;
   --mica-accent-soft: rgba(2, 132, 199, 0.12);
   --mica-accent-contrast: #FFFFFF;
+  --mica-seek-rail: rgba(15, 23, 42, 0.18);
+  --mica-seek-fill: #0284C7;
   --mica-glass-blur: blur(24px) saturate(145%);
   --mica-shadow: 0 18px 38px -22px rgba(15, 23, 42, 0.18), inset 0 1px 0 0 rgba(255, 255, 255, 0.92);
   color-scheme: light;
@@ -161,6 +172,8 @@ html, body {
   --mica-accent-hover: #0369A1;
   --mica-accent-soft: rgba(2, 132, 199, 0.10);
   --mica-accent-contrast: #FFFFFF;
+  --mica-seek-rail: rgba(15, 23, 42, 0.18);
+  --mica-seek-fill: #0284C7;
   --mica-glass-blur: none;
   --mica-shadow: 0 10px 24px -18px rgba(15, 23, 42, 0.16);
   color-scheme: light;

@@ -11,9 +11,12 @@ import {
   Upload,
 } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
-import { TrackArtwork } from '../components/TrackArtwork';
-import { MicaShareIcon } from '../components/MicaIcons';
+import { PlaylistMosaicArtwork, TrackArtwork } from '../components/TrackArtwork';
+import { CreatorCrest } from '../components/CreatorCrest';
+import { MicaJamIcon, MicaShareIcon } from '../components/MicaIcons';
 import { TrackRow } from '../components/TrackRow';
+import { JamSyncView } from './JamSyncView';
+import { dismissMobileKeypad } from '../utils/keypad';
 
 type LibraryTab = 'favorites' | 'playlists' | 'downloaded' | 'history';
 
@@ -55,6 +58,7 @@ export const LibraryView: React.FC = () => {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    dismissMobileKeypad();
     if (!newName.trim()) return;
     const pl = await createPlaylist(newName.trim());
     setNewName('');
@@ -170,6 +174,7 @@ export const LibraryView: React.FC = () => {
             [
               ['favorites', 'Liked Songs', Heart],
               ['playlists', 'Playlists', ListMusic],
+              ['jam', 'Jam Sync', MicaJamIcon],
               ['downloaded', 'Offline', Download],
               ['history', 'Recent', History],
             ] as const
@@ -178,6 +183,7 @@ export const LibraryView: React.FC = () => {
               key={id}
               type="button"
               onClick={() => {
+                dismissMobileKeypad();
                 setTab(id);
                 if (id !== 'playlists') setSelectedPlaylistId(null);
               }}
@@ -316,13 +322,12 @@ export const LibraryView: React.FC = () => {
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        {pl.coverUrl || pl.tracks[0]?.artworkUrl ? (
-                          <TrackArtwork
-                            src={pl.coverUrl || pl.tracks[0]?.artworkUrl}
-                            alt={pl.name}
-                            className="w-9 h-9 rounded-lg shrink-0"
-                          />
-                        ) : null}
+                        <PlaylistMosaicArtwork
+                          tracks={pl.tracks}
+                          fallbackUrl={pl.coverUrl}
+                          alt={pl.name}
+                          className="w-9 h-9 rounded-lg shrink-0"
+                        />
                         <div className="min-w-0">
                           <div className="text-sm font-medium truncate">{pl.name}</div>
                           <div className="text-xs text-[var(--mica-text-muted)] font-tabular">
@@ -463,6 +468,9 @@ export const LibraryView: React.FC = () => {
         </div>
       )}
 
+      {/* Jam Sync Tab (Inside Library ONLY) */}
+      {tab === 'jam' && <JamSyncView embedded />}
+
       {/* Downloaded Tab */}
       {tab === 'downloaded' && (
         <div className="rounded-2xl mica-surface p-3">
@@ -523,9 +531,9 @@ export const LibraryView: React.FC = () => {
         </div>
       )}
 
-      {/* Mobile Library Footer Credit */}
-      <div className="md:hidden pt-2 text-center text-[11px] text-[var(--mica-text-muted)]">
-        Created by SRIRAM S
+      {/* Mobile Library Footer Crest */}
+      <div className="md:hidden pt-2">
+        <CreatorCrest variant="footer" />
       </div>
     </div>
   );

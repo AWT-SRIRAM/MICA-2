@@ -22,6 +22,7 @@ import {
   MicaSleepMoonIcon,
 } from './MicaIcons';
 import { PlayingAudioWaveBars } from './PlayingAudioWaveBars';
+import { MicaSeekBar } from './MicaSeekBar';
 import { TrackArtwork } from './TrackArtwork';
 import { formatDuration } from './TrackRow';
 
@@ -272,7 +273,7 @@ export const PlayerDock: React.FC = () => {
               title="Open Now Playing"
               className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer group"
             >
-              <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-[var(--mica-border)] group-hover:scale-105 transition-transform">
+              <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-[var(--mica-border)]">
                 <TrackArtwork
                   src={currentTrack.artworkUrl}
                   alt={currentTrack.title}
@@ -420,99 +421,15 @@ export const PlayerDock: React.FC = () => {
           </button>
         </div>
 
-        {/* Interactive Liquid Glass Timeline */}
-        <div className="w-full flex items-center gap-2.5 select-none">
-          <span
-            className={`font-tabular text-[11px] w-10 text-right shrink-0 transition-colors ${
-              isScrubbing ? 'text-[var(--mica-accent)] font-semibold' : 'text-[var(--mica-text-muted)]'
-            }`}
-          >
-            {formatDuration(displayedTime)}
-          </span>
-
-          <div
-            ref={timelineRef}
-            role="slider"
-            tabIndex={timelineDisabled ? -1 : 0}
-            aria-label="Seek track position"
-            aria-valuemin={0}
-            aria-valuemax={Math.round(effectiveDuration)}
-            aria-valuenow={Math.round(displayedTime)}
-            aria-valuetext={`${formatDuration(displayedTime)} of ${formatDuration(effectiveDuration)}`}
-            aria-disabled={timelineDisabled}
-            onPointerDown={handleTimelinePointerDown}
-            onPointerMove={handleTimelinePointerMove}
-            onPointerUp={handleTimelinePointerUp}
-            onPointerCancel={() => setIsScrubbing(false)}
-            onPointerLeave={() => {
-              if (!isScrubbing) setHoverPct(null);
-            }}
-            onKeyDown={handleTimelineKeyDown}
-            style={
-              {
-                '--mica-progress-pct': `${progressPct}%`,
-                '--mica-hover-pct': `${hoverPct ?? 0}%`,
-                '--mica-tooltip-pct': `${clampedTooltipPct}%`,
-              } as React.CSSProperties
-            }
-            className={`group relative flex-1 h-6 flex items-center touch-none focus:outline-none ${
-              timelineDisabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
-            }`}
-          >
-            {/* Floating Hover / Scrub Preview Timestamp */}
-            {!timelineDisabled && previewSec !== null ? (
-              <div className="mica-timeline-tooltip pointer-events-none absolute -top-8 -translate-x-1/2 z-40 px-2 py-0.5 rounded-lg mica-surface-elevated font-tabular text-[11px] font-semibold text-[var(--mica-text)] whitespace-nowrap shadow-lg">
-                {formatDuration(previewSec)}
-              </div>
-            ) : null}
-
-            {/* Track Rail (smoothly expands on hover / scrub) */}
-            <div
-              className={`mica-timeline-track relative w-full rounded-full overflow-hidden transition-all duration-150 ${
-                isScrubbing ? 'h-2' : 'h-1.5 group-hover:h-2'
-              }`}
-            >
-              {/* Hover Preview Ghost Fill */}
-              {!timelineDisabled && hoverPct !== null ? (
-                <div className="mica-timeline-hover-fill absolute inset-y-0 left-0 rounded-full pointer-events-none" />
-              ) : null}
-
-              {/* Active Crystal-Cobalt Progress Fill */}
-              <div
-                className={`mica-timeline-fill absolute inset-y-0 left-0 rounded-full pointer-events-none transition-shadow duration-150 ${
-                  isScrubbing || isPlaying ? 'mica-timeline-fill-active' : ''
-                }`}
-              />
-            </div>
-
-            {/* Interactive Playhead Handle */}
-            {!timelineDisabled ? (
-              <div
-                className={`mica-timeline-thumb pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-transform duration-150 ${
-                  isScrubbing
-                    ? 'w-4 h-4 scale-110 mica-timeline-thumb-active'
-                    : 'w-3.5 h-3.5 scale-75 opacity-80 group-hover:scale-105 group-hover:opacity-100 group-focus-visible:scale-105 group-focus-visible:opacity-100'
-                }`}
-              />
-            ) : null}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => !isLive && setShowRemaining((v) => !v)}
-            title={isLive ? 'Live Broadcast' : showRemaining ? 'Show total duration' : 'Show remaining time'}
-            className={`font-tabular text-[11px] w-11 text-left shrink-0 transition-colors ${
-              isLive
-                ? 'text-[var(--mica-accent)] font-bold uppercase tracking-wider'
-                : 'text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] cursor-pointer'
-            }`}
-          >
-            {isLive
-              ? 'LIVE'
-              : showRemaining && effectiveDuration > 0
-                ? `-${formatDuration(remainingSec)}`
-                : formatDuration(effectiveDuration)}
-          </button>
+        {/* Exact MICA Android SeekBar */}
+        <div className="w-full">
+          <MicaSeekBar
+            currentTime={currentTime}
+            duration={effectiveDuration}
+            isLive={isLive}
+            onSeek={(sec) => seekTo(sec)}
+            compact
+          />
         </div>
       </div>
 

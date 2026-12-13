@@ -11,7 +11,6 @@ import { MicaProvider, useMica, type ActiveView } from './context/MicaContext';
 import { platformAdapter } from './platform/adapter';
 import {
   MicaHomeIcon,
-  MicaJamIcon,
   MicaLibraryIcon,
   MicaPlaylistsIcon,
   MicaRadioIcon,
@@ -20,6 +19,7 @@ import {
   MicaShortsIcon,
   MicaYouTubeIcon,
 } from './components/MicaIcons';
+import { CreatorCrest } from './components/CreatorCrest';
 import { NowPlayingModal } from './components/NowPlayingModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PlayerDock } from './components/PlayerDock';
@@ -31,8 +31,8 @@ import { RadioView } from './views/RadioView';
 import { ShieldStreamView } from './views/ShieldStreamView';
 import { DesktopCinemaView } from './views/DesktopCinemaView';
 import { LibraryView } from './views/LibraryView';
-import { JamSyncView } from './views/JamSyncView';
 import { SettingsView } from './views/SettingsView';
+import { dismissMobileKeypad, useTouchScrollDismissKeypad } from './utils/keypad';
 
 type NavActionId = ActiveView | 'playlists' | 'shorts';
 
@@ -51,7 +51,6 @@ const SIDEBAR_NAV_ITEMS: Array<{
     ? [{ id: 'local-cinema' as NavActionId, label: 'Local PC', icon: HardDrive }]
     : []),
   { id: 'library', label: 'Library', icon: MicaLibraryIcon },
-  { id: 'jam', label: 'Jam Sync', icon: MicaJamIcon },
   { id: 'settings', label: 'Settings', icon: MicaSettingsIcon },
 ];
 
@@ -77,16 +76,32 @@ const MicaShell: React.FC = () => {
     setRightPanelOpen,
     currentTrack,
     jamRoom,
+    currentTime,
+    seekTo,
+    togglePlay,
+    nowPlayingOpen,
+    setNowPlayingOpen,
+    autoplayMuted,
+    unmuteAutoplay,
     toast,
   } = useMica();
 
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
   const topSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
   const [sidebarPlOpen, setSidebarPlOpen] = useState(false);
 
+  useTouchScrollDismissKeypad(mainScrollRef);
+
   const handleNavSelect = (navId: NavActionId) => {
+    dismissMobileKeypad();
     if (navId === 'playlists') {
       setLibraryTab('playlists');
+      setActiveView('library');
+      return;
+    }
+    if (navId === 'jam') {
+      setLibraryTab('jam');
       setActiveView('library');
       return;
     }
@@ -116,25 +131,34 @@ const MicaShell: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
       if (e.altKey && e.key === 'ArrowLeft') {
         e.preventDefault();
         goBack();
-      } else if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        const tag = (document.activeElement?.tagName || '').toLowerCase();
-        if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
-          e.preventDefault();
-          topSearchInputRef.current?.focus();
-        }
-      } else if (e.key === 'Escape' && canGoBack) {
-        const tag = (document.activeElement?.tagName || '').toLowerCase();
-        if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
+      } else if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing) {
+        e.preventDefault();
+        topSearchInputRef.current?.focus();
+      } else if (e.key === ' ' && !typing && currentTrack) {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === 'ArrowLeft' && !typing && !e.altKey && currentTrack && !currentTrack.isLive) {
+        e.preventDefault();
+        seekTo(Math.max(0, currentTime - 5));
+      } else if (e.key === 'ArrowRight' && !typing && !e.altKey && currentTrack && !currentTrack.isLive) {
+        e.preventDefault();
+        seekTo(currentTime + 5);
+      } else if (e.key === 'Escape' && !typing) {
+        if (nowPlayingOpen) {
+          setNowPlayingOpen(false);
+        } else if (canGoBack) {
           goBack();
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [canGoBack, goBack]);
+  }, [canGoBack, currentTime, currentTrack, goBack, nowPlayingOpen, seekTo, setNowPlayingOpen, togglePlay]);
 
   const handleQuickSearch = (query: string) => {
     setQuickSearchQuery(query);
@@ -286,18 +310,26 @@ const MicaShell: React.FC = () => {
             </div>
           </div>
 
-          <div className="pt-3 border-t border-[var(--mica-border)] flex flex-col gap-2 px-2">
+          <div className="pt-2 flex flex-col gap-2 px-1">
             <PWAInstallButton compact />
-            <div className="text-[11px] text-[var(--mica-text-muted)] px-1">
-              Created by SRIRAM S
-            </div>
+            <CreatorCrest variant="sidebar" />
           </div>
         </aside>
 
         {/* Right Workspace Column (Spotify Web-style full-height canvas, no top bar) */}
         <div className="flex-1 min-w-0 flex flex-col">
           {/* Main Scrollable Viewport */}
-          <main className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <main ref={mainScrollRef} className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 pt-5">
+            {autoplayMuted ? (
+              <button
+                type="button"
+                onClick={unmuteAutoplay}
+                className="max-w-[1220px] mx-auto mb-3 w-full px-4 py-2 rounded-full bg-rose-500/20 border border-rose-500/40 text-xs font-semibold text-rose-200 flex items-center justify-center gap-2 cursor-pointer hover:bg-rose-500/30 transition-colors"
+              >
+                <span className="w-2 h-2 rounded-full bg-rose-500" />
+                Kodai 100.5 FM is live — tap anywhere to unmute
+              </button>
+            ) : null}
             <div className="max-w-[1220px] mx-auto space-y-5">
               {/* Compact Inline Spotify-Style Action Strip (Back, Quick Search, Jam Pill) */}
               <div className="flex items-center justify-between gap-3">
@@ -323,11 +355,19 @@ const MicaShell: React.FC = () => {
                     </div>
                     <span className="font-display text-base font-bold text-[var(--mica-text)]">MICA</span>
                   </button>
-                  <div className="relative flex-1 max-w-md hidden sm:block">
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      dismissMobileKeypad();
+                      if (quickSearchQuery.trim()) setActiveView('search');
+                    }}
+                    className="relative flex-1 max-w-md hidden sm:block"
+                  >
                     <MicaSearchIcon className="w-4 h-4 text-[var(--mica-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       ref={topSearchInputRef}
                       type="text"
+                      enterKeyHint="search"
                       value={quickSearchQuery}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -340,7 +380,7 @@ const MicaShell: React.FC = () => {
                       placeholder="What do you want to play? (/)"
                       className="w-full pl-10 pr-4 py-2 rounded-full mica-surface text-xs sm:text-sm text-[var(--mica-text)] placeholder:text-[var(--mica-text-muted)] focus:outline-none focus:border-[var(--mica-accent)]"
                     />
-                  </div>
+                  </form>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
@@ -386,8 +426,7 @@ const MicaShell: React.FC = () => {
               {activeView === 'radio' && <RadioView />}
               {activeView === 'shield' && <ShieldStreamView />}
               {activeView === 'local-cinema' && platformAdapter.isDesktop && <DesktopCinemaView />}
-              {activeView === 'library' && <LibraryView />}
-              {activeView === 'jam' && <JamSyncView />}
+              {(activeView === 'library' || activeView === 'jam') && <LibraryView />}
               {activeView === 'settings' && <SettingsView />}
             </div>
           </main>

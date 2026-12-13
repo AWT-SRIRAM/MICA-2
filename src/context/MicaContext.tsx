@@ -44,7 +44,7 @@ import {
 } from '../storage/offlineAudio';
 
 export type ActiveView = 'home' | 'search' | 'radio' | 'shield' | 'local-cinema' | 'library' | 'jam' | 'settings';
-export type LibraryTabId = 'favorites' | 'playlists' | 'downloaded' | 'history';
+export type LibraryTabId = 'favorites' | 'playlists' | 'jam' | 'downloaded' | 'history';
 export type ActiveDrawer = 'none' | 'eq' | 'lyrics' | 'queue';
 
 export interface TopArtistStat {
@@ -75,6 +75,8 @@ interface MicaContextValue {
   setRightPanelOpen: (open: boolean) => void;
   autoplayBlocked: boolean;
   clearAutoplayBlocked: () => void;
+  autoplayMuted: boolean;
+  unmuteAutoplay: () => void;
   activeDrawer: ActiveDrawer;
   toggleDrawer: (drawer: Exclude<ActiveDrawer, 'none'>) => void;
   closeDrawer: () => void;
@@ -191,7 +193,7 @@ export const KODAI_FM_TRACK: Track = {
 };
 
 const THEME_META_COLOR: Record<MicaThemeId, string> = {
-  'spotify-dark': '#000000',
+  rose: '#0C0609',
   'dark-liquid-glass': '#03060C',
   dark: '#070A0F',
   'white-liquid-glass': '#F4F8FF',
@@ -243,11 +245,25 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const clearAutoplayBlocked = useCallback(() => setAutoplayBlocked(false), []);
+  const [autoplayMuted, setAutoplayMuted] = useState(false);
+  const unmuteAutoplay = useCallback(() => {
+    engineRef.current?.primeForDirectPlay();
+    setAutoplayMuted(false);
+  }, []);
   const reported30sRef = useRef<string | null>(null);
   const reported70Ref = useRef<string | null>(null);
   const currentTimeRef = useRef(0);
   const durationRef = useRef(0);
   const didHandleBootDeepLinkRef = useRef(false);
+  const bootDeepLinkActiveRef = useRef<boolean>(
+    typeof window !== 'undefined' &&
+      (/^\/(kodai|100\.5|radio\/kodai)\b/i.test(window.location.pathname) ||
+        new URLSearchParams(window.location.search).get('radio')?.toLowerCase() === 'kodai' ||
+        window.location.hash.toLowerCase().includes('kodai') ||
+        window.location.hash.toLowerCase().includes('100.5') ||
+        window.location.hash.startsWith('#s=') ||
+        window.location.hash.startsWith('#p='))
+  );
 
   // Sync mobile full-screen player with browser history so Android Back closes it cleanly
   useEffect(() => {
@@ -303,11 +319,19 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const canGoBack = activeDrawer !== 'none' || (activeView === 'library' && Boolean(selectedPlaylistId)) || activeView !== 'home';
 
-  // 4 Signature MICA Themes (default: spotify-dark)
+  // 5 Signature MICA Themes (default: rose)
   const [theme, setThemeState] = useState<MicaThemeId>(() => {
     const saved = typeof window !== 'undefined' ? localStorage.getItem('mica:theme') : null;
+    if (saved === 'spotify-dark') {
+      try {
+        localStorage.setItem('mica:theme', 'rose');
+      } catch {
+        // ignore storage write errors
+      }
+      return 'rose';
+    }
     if (
-      saved === 'spotify-dark' ||
+      saved === 'rose' ||
       saved === 'dark-liquid-glass' ||
       saved === 'dark' ||
       saved === 'white-liquid-glass' ||
@@ -315,7 +339,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ) {
       return saved;
     }
-    return 'spotify-dark';
+    return 'rose';
   });
 
   // Audio state
@@ -533,6 +557,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       onAutoplayBlocked: () => {
         setAutoplayBlocked(true);
       },
+      onAutoplayMutedChange: (mutedForAutoplay) => {
+        setAutoplayMuted(mutedForAutoplay);
+      },
       onEnded: () => {
         if (repeatRef.current === 'one' && currentTrackRef.current) {
           engine.seek(0);
@@ -575,8 +602,8 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setPlaybackRateState(resume.playbackRate ?? 1);
           setShuffle(Boolean(resume.shuffle));
           setRepeat(resume.repeat ?? 'off');
-          if (resume.queue?.length) setQueue(resume.queue);
-          if (resume.currentTrack) {
+          if (resume.queue?.length && !bootDeepLinkActiveRef.current) setQueue(resume.queue);
+          if (resume.currentTrack && !bootDeepLinkActiveRef.current) {
             setCurrentTrack(resume.currentTrack);
             setDuration(resume.currentTrack.durationSec || 0);
             setCurrentTime(resume.positionSec || 0);
@@ -886,6 +913,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const playKodaiFm = useCallback(() => {
+    engineRef.current?.primeForDirectPlay();
     playTrack(KODAI_FM_TRACK, [KODAI_FM_TRACK]);
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
       setNowPlayingOpen(true);
@@ -1277,13 +1305,26 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [importPlaylistWithTracks, notify, playTrack]
   );
 
-  // Auto-resolve deep-linked MICA share hash (#s=... / #p=...) or direct Kodai 100.5 FM route (/kodai, ?radio=kodai, #fm=kodai)
+  // Pre-warm Kodai FM HLS manifest in edge cache after 600ms idle
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      fetch(KODAI_FM_TRACK.streamUrl, { priority: 'low' } as RequestInit).catch(() => {});
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Auto-resolve deep-linked MICA share hash (#s=... / #p=...), /jam, or direct Kodai 100.5 FM route
   useEffect(() => {
     if (didHandleBootDeepLinkRef.current) return;
     didHandleBootDeepLinkRef.current = true;
     const hash = window.location.hash.toLowerCase();
     const search = window.location.search.toLowerCase();
     const pathname = window.location.pathname.toLowerCase();
+    if (pathname.endsWith('/jam') || hash.startsWith('#jam=') || search.includes('jam=')) {
+      setLibraryTab('jam');
+      setActiveViewRaw('library');
+      return;
+    }
     if (
       hash.includes('kodai') ||
       hash.includes('100.5') ||
@@ -1595,6 +1636,8 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setRightPanelOpen,
     autoplayBlocked,
     clearAutoplayBlocked,
+    autoplayMuted,
+    unmuteAutoplay,
     activeDrawer,
     toggleDrawer,
     closeDrawer,

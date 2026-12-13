@@ -8,6 +8,7 @@ export interface AudioEngineCallbacks {
   onEnded: () => void;
   onError: (message: string) => void;
   onAutoplayBlocked?: () => void;
+  onAutoplayMutedChange?: (mutedForAutoplay: boolean) => void;
   onMediaSessionNext: () => void;
   onMediaSessionPrev: () => void;
 }
@@ -24,6 +25,9 @@ export class MicaAudioEngine {
   private callbacks: AudioEngineCallbacks;
   private currentVolume = 0.85;
   private isMuted = false;
+  private userGestureUnlocked = false;
+  private autoplayMuted = false;
+  private unmuteCleanup: (() => void) | null = null;
 
   constructor(callbacks: AudioEngineCallbacks) {
     this.callbacks = callbacks;
@@ -139,6 +143,69 @@ export class MicaAudioEngine {
     }
   }
 
+  public primeForDirectPlay(): void {
+    this.userGestureUnlocked = true;
+    this.clearAutoplayMute();
+    if (this.audio.paused && this.audio.src) {
+      const p = this.audio.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+  }
+
+  private clearAutoplayMute(): void {
+    if (this.unmuteCleanup) {
+      this.unmuteCleanup();
+      this.unmuteCleanup = null;
+    }
+    this.autoplayMuted = false;
+    this.audio.muted = this.isMuted;
+    this.callbacks.onAutoplayMutedChange?.(false);
+  }
+
+  private attachOneShotUnmute(): void {
+    if (typeof window === 'undefined') return;
+    if (this.unmuteCleanup) {
+      this.unmuteCleanup();
+    }
+    const handleUnmute = () => {
+      this.userGestureUnlocked = true;
+      this.clearAutoplayMute();
+    };
+    const events: Array<keyof WindowEventMap> = ['pointerdown', 'touchstart', 'keydown'];
+    events.forEach((evt) => window.addEventListener(evt, handleUnmute, { once: true, capture: true }));
+    this.unmuteCleanup = () => {
+      events.forEach((evt) => window.removeEventListener(evt, handleUnmute, { capture: true }));
+    };
+  }
+
+  private async startPlaybackWithAutoplayFallback(): Promise<void> {
+    try {
+      this.audio.muted = this.isMuted;
+      await this.audio.play();
+      if (this.autoplayMuted) {
+        this.clearAutoplayMute();
+      }
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'NotAllowedError') {
+        try {
+          this.audio.muted = true;
+          await this.audio.play();
+          this.autoplayMuted = true;
+          this.callbacks.onAutoplayMutedChange?.(true);
+          this.attachOneShotUnmute();
+          return;
+        } catch {
+          this.callbacks.onBufferingChange(false);
+          this.callbacks.onPlayStateChange(false);
+          this.callbacks.onAutoplayBlocked?.();
+          return;
+        }
+      }
+      this.callbacks.onBufferingChange(false);
+      this.callbacks.onPlayStateChange(false);
+    }
+  }
+
   public async loadTrack(track: Track, autoPlay = true, startSec = 0): Promise<void> {
     this.callbacks.onBufferingChange(true);
     this.updateMediaSessionMetadata(track);
@@ -153,29 +220,28 @@ export class MicaAudioEngine {
 
     if (isHlsStream && Hls.isSupported()) {
       let triedProxyFallback = false;
-      let resolved = false;
-      let resolveManifest: () => void = () => {};
-      const manifestReady = new Promise<void>((resolve) => {
-        resolveManifest = () => {
-          if (!resolved) {
-            resolved = true;
-            resolve();
-          }
-        };
-        setTimeout(resolveManifest, 2500);
-      });
 
       const attachHls = (hlsSrc: string) => {
         if (this.hls) this.hls.destroy();
         this.hls = new Hls({
           enableWorker: true,
-          lowLatencyMode: false,
-          backBufferLength: 30,
-          liveSyncDurationCount: 2,
-          liveMaxLatencyDurationCount: 5,
+          lowLatencyMode: true,
+          startFragPrefetch: true,
+          maxBufferLength: 6,
+          maxMaxBufferLength: 14,
+          backBufferLength: 12,
+          liveSyncDurationCount: 1,
+          liveMaxLatencyDurationCount: 3,
         });
         this.hls.once(Hls.Events.MANIFEST_PARSED, () => {
-          resolveManifest();
+          if (startSec > 0) {
+            this.audio.currentTime = startSec;
+          }
+          if (autoPlay) {
+            void this.startPlaybackWithAutoplayFallback();
+          } else {
+            this.callbacks.onBufferingChange(false);
+          }
         });
         this.hls.on(Hls.Events.FRAG_BUFFERED, () => {
           this.callbacks.onBufferingChange(false);
@@ -198,18 +264,18 @@ export class MicaAudioEngine {
       };
 
       attachHls(src);
-      await manifestReady;
-    } else {
-      this.audio.src = src;
-      this.audio.load();
+      return;
     }
+
+    this.audio.src = src;
+    this.audio.load();
 
     if (startSec > 0) {
       this.audio.currentTime = startSec;
     }
 
     if (autoPlay) {
-      await this.play();
+      await this.startPlaybackWithAutoplayFallback();
     } else {
       this.callbacks.onBufferingChange(false);
     }

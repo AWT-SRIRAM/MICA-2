@@ -518,23 +518,56 @@ export const ShieldStreamView: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-10">
-      {/* Header */}
-      <div className="flex items-center gap-2">
-        <Shield className="w-5 h-5 text-[var(--mica-accent)]" />
-        <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">
-          YouTube Shield &amp; Stream
-        </h1>
+      {/* Header + Built-in MICA Shield Browser Chrome */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Shield className="w-5 h-5 text-[var(--mica-accent)]" />
+          <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">
+            MICA Shield HD Browser
+          </h1>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveFeedTab('trending');
+              setInput('');
+              void searchYouTube('Trending Tamil 4K video songs', true);
+            }}
+            className="px-3 py-1.5 rounded-lg mica-surface text-xs font-medium text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+          >
+            Home Feed
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (resolved?.streamUrl) void resolveAndPlayUrl(resolved.streamUrl);
+              else void searchYouTube('Trending Tamil 4K video songs', true);
+            }}
+            className="px-3 py-1.5 rounded-lg mica-surface text-xs font-medium text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+          >
+            Reload
+          </button>
+        </div>
       </div>
 
       {/* Universal YouTube Search / Direct Stream URL Bar */}
-      <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2.5">
+      <form
+        onSubmit={(e) => {
+          const active = document.activeElement as HTMLElement | null;
+          if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) active.blur();
+          void handleSubmit(e);
+        }}
+        className="flex flex-col sm:flex-row gap-2.5"
+      >
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-[var(--mica-text-muted)] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
+            enterKeyHint="go"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Search YouTube videos or paste YouTube / Shorts / .m3u8 / .mp4 / Spotify URL…"
+            placeholder="Search Tamil videos or paste YouTube / Shorts / .m3u8 URL…"
             aria-label="YouTube search or stream URL"
             className="w-full pl-11 pr-10 py-3 rounded-xl mica-surface text-sm text-[var(--mica-text)] placeholder:text-[var(--mica-text-muted)] focus:outline-none focus:border-[var(--mica-accent)]"
           />
@@ -592,11 +625,11 @@ export const ShieldStreamView: React.FC = () => {
 
       {/* Active MICA Liquid Glass Video Stage */}
       {resolved ? (
-        <section className="rounded-2xl mica-surface overflow-hidden">
+        <section className="rounded-2xl mica-surface">
           <div
             ref={stageRef}
             onDoubleClick={handleStageDoubleClick}
-            className="relative aspect-video bg-black w-full overflow-hidden flex items-center justify-center"
+            className="relative w-full aspect-video min-h-[210px] bg-black overflow-hidden rounded-t-2xl flex items-center justify-center"
           >
             {useShieldEmbed && resolved.embedUrl ? (
               <iframe
@@ -605,7 +638,7 @@ export const ShieldStreamView: React.FC = () => {
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                 allowFullScreen
                 referrerPolicy="strict-origin-when-cross-origin"
-                className="w-full h-full border-0"
+                className="absolute inset-0 w-full h-full border-0"
               />
             ) : (
               <>
@@ -644,15 +677,60 @@ export const ShieldStreamView: React.FC = () => {
             )}
           </div>
 
-          {/* MICA Android Video Control Strip */}
+          {/* Inline HD Quality Pills + MICA Video Control Strip */}
           <div className="p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['Auto HD', '1080p', '720p'] as const).map((qLabel) => {
+                const matchIdx = resolved.qualities?.findIndex((q) =>
+                  qLabel === 'Auto HD' ? true : q.label.includes(qLabel.replace('p', ''))
+                );
+                const hasMatch = typeof matchIdx === 'number' && matchIdx >= 0;
+                const active = !useShieldEmbed && hasMatch && selectedQualityIdx === matchIdx;
+                return (
+                  <button
+                    key={qLabel}
+                    type="button"
+                    onClick={() => {
+                      if (hasMatch) {
+                        setUseShieldEmbed(false);
+                        setSelectedQualityIdx(matchIdx);
+                      } else if (resolved.embedUrl) {
+                        setUseShieldEmbed(true);
+                      }
+                    }}
+                    className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                      active || (qLabel === 'Auto HD' && useShieldEmbed)
+                        ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)]'
+                        : 'bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                    }`}
+                  >
+                    {qLabel}
+                  </button>
+                );
+              })}
+              {resolved.audioTrack ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (videoRef.current) videoRef.current.pause();
+                    if (resolved.audioTrack) {
+                      playTrack(resolved.audioTrack, [resolved.audioTrack]);
+                      notify('Playing in MICA Audio Dock.', 'accent');
+                    }
+                  }}
+                  className="px-3 py-1 rounded-full text-[11px] font-semibold bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+                >
+                  Audio Only
+                </button>
+              ) : null}
+            </div>
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="min-w-0 space-y-0.5">
                 <h2 className="font-display text-base sm:text-lg font-semibold text-[var(--mica-text)] truncate">
                   {resolved.title}
                 </h2>
                 <div className="text-xs text-[var(--mica-text-secondary)] truncate">
-                  {resolved.author} · {useShieldEmbed ? 'Privacy Shield (youtube-nocookie)' : resolved.providerLabel}
+                  {resolved.author} · {useShieldEmbed ? 'MICA Shield HD' : resolved.providerLabel}
                   {subtitleName && subtitlesEnabled ? ` · CC: ${subtitleName}` : ''}
                 </div>
               </div>
@@ -666,13 +744,13 @@ export const ShieldStreamView: React.FC = () => {
                       if (videoRef.current) videoRef.current.pause();
                       if (resolved.audioTrack) {
                         playTrack(resolved.audioTrack, [resolved.audioTrack]);
-                        notify('Playing in Background Audio Dock with 10-Band EQ.', 'accent');
+                        notify('Playing in Background Audio Dock.', 'accent');
                       }
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] whitespace-nowrap cursor-pointer"
                   >
                     <Headphones className="w-3.5 h-3.5" />
-                    Background Audio
+                    Listen in MICA Audio
                   </button>
                 ) : null}
 
@@ -693,7 +771,7 @@ export const ShieldStreamView: React.FC = () => {
                       : resolved.qualities?.[selectedQualityIdx]?.label || 'Direct HD'}
                   </button>
                   {qualityMenuOpen ? (
-                    <div className="absolute right-0 mt-1.5 z-30 w-52 rounded-xl mica-surface-elevated p-2 space-y-1">
+                    <div className="absolute right-0 mt-1.5 z-50 w-52 rounded-xl mica-surface-elevated p-2 space-y-1 shadow-2xl border border-[var(--mica-border-strong)]">
                       <div className="px-2 py-1 text-[11px] font-medium text-[var(--mica-text-muted)]">
                         Playback Engine
                       </div>
@@ -734,7 +812,7 @@ export const ShieldStreamView: React.FC = () => {
                               : 'text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
                           }`}
                         >
-                          Privacy Shield (No-Cookie)
+                          MICA Shield HD (No-Cookie)
                         </button>
                       ) : null}
                     </div>

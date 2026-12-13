@@ -1,42 +1,138 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Disc3 } from 'lucide-react';
+import type { Track } from '../shared/types';
 
 interface TrackArtworkProps {
   src?: string;
   alt: string;
+  trackId?: string;
   className?: string;
   size?: 'sm' | 'md' | 'lg';
+}
+
+function resolveArtworkCandidate(src?: string, trackId?: string, stage = 0): string {
+  if (stage === 0 && src) {
+    if (
+      src.startsWith('/') ||
+      src.startsWith('data:') ||
+      src.startsWith('blob:') ||
+      src.includes('i.ytimg.com/')
+    ) {
+      return src;
+    }
+    if (src.startsWith('https://') || src.startsWith('http://')) {
+      return `/api/music/artwork?url=${encodeURIComponent(src)}`;
+    }
+    return src;
+  }
+
+  if (stage <= 1 && trackId) {
+    const ytMatch = trackId.match(/(?:yt:|ytmusic:)([a-zA-Z0-9_-]{11})/);
+    if (ytMatch) {
+      return `https://i.ytimg.com/vi/${ytMatch[1]}/mqdefault.jpg`;
+    }
+  }
+
+  return '';
 }
 
 export const TrackArtwork: React.FC<TrackArtworkProps> = ({
   src,
   alt,
+  trackId,
   className = '',
   size = 'md',
 }) => {
-  const [failed, setFailed] = useState(false);
+  const [stage, setStage] = useState(0);
+
+  useEffect(() => {
+    setStage(0);
+  }, [src, trackId]);
 
   const iconSize = size === 'sm' ? 'w-4 h-4' : size === 'lg' ? 'w-8 h-8' : 'w-5 h-5';
+  const candidate = resolveArtworkCandidate(src, trackId, stage);
 
-  if (!src || failed) {
+  if (!candidate) {
+    const initial = (alt || 'M').trim().charAt(0).toUpperCase() || 'M';
     return (
       <div
         aria-label={alt}
-        className={`flex items-center justify-center bg-gradient-to-br from-slate-800 via-slate-900 to-sky-950 text-sky-400/80 ${className}`}
+        className={`flex items-center justify-center bg-gradient-to-br from-[#2B121D] via-[#1B0E15] to-[#0C0609] text-rose-400/90 font-display font-bold select-none ${className}`}
       >
-        <Disc3 className={iconSize} />
+        {size === 'lg' ? (
+          <span className="text-3xl tracking-tight">{initial}</span>
+        ) : (
+          <Disc3 className={iconSize} />
+        )}
       </div>
     );
   }
 
   return (
     <img
-      src={src}
+      src={candidate}
       alt={alt}
       loading="lazy"
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (stage === 0 && trackId && /(?:yt:|ytmusic:)[a-zA-Z0-9_-]{11}/.test(trackId)) {
+          setStage(1);
+        } else {
+          setStage(2);
+        }
+      }}
       className={`object-cover ${className}`}
     />
+  );
+};
+
+interface PlaylistMosaicArtworkProps {
+  tracks: Track[];
+  fallbackUrl?: string;
+  alt: string;
+  className?: string;
+}
+
+export const PlaylistMosaicArtwork: React.FC<PlaylistMosaicArtworkProps> = ({
+  tracks,
+  fallbackUrl,
+  alt,
+  className = '',
+}) => {
+  const uniqueTracks: Track[] = [];
+  const seenUrls = new Set<string>();
+
+  for (const t of tracks) {
+    if (!t.artworkUrl || seenUrls.has(t.artworkUrl)) continue;
+    seenUrls.add(t.artworkUrl);
+    uniqueTracks.push(t);
+    if (uniqueTracks.length >= 4) break;
+  }
+
+  if (uniqueTracks.length < 4) {
+    return (
+      <TrackArtwork
+        src={uniqueTracks[0]?.artworkUrl || fallbackUrl}
+        trackId={uniqueTracks[0]?.id}
+        alt={alt}
+        size="lg"
+        className={className}
+      />
+    );
+  }
+
+  return (
+    <div className={`grid grid-cols-2 grid-rows-2 overflow-hidden ${className}`}>
+      {uniqueTracks.map((t) => (
+        <TrackArtwork
+          key={t.id}
+          src={t.artworkUrl}
+          trackId={t.id}
+          alt={t.title}
+          size="sm"
+          className="w-full h-full"
+        />
+      ))}
+    </div>
   );
 };

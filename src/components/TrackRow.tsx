@@ -14,11 +14,11 @@ export function formatDuration(seconds: number): string {
 }
 
 export function formatProviderName(provider: MusicProvider): string {
-  if (provider === 'jiosaavn') return 'JioSaavn';
-  if (provider === 'ytmusic') return 'YouTube Music';
-  if (provider === 'invidious') return 'Invidious';
-  if (provider === 'audius') return 'Audius';
-  return 'iTunes';
+  if (provider === 'jiosaavn') return 'MICA Audio';
+  if (provider === 'ytmusic') return 'MICA Stream';
+  if (provider === 'invidious') return 'MICA Shield';
+  if (provider === 'audius') return 'MICA Live';
+  return 'MICA Audio';
 }
 
 interface TrackRowProps {

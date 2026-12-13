@@ -3,6 +3,8 @@
 export interface Env {
   ASSETS: Fetcher;
   JAM_ROOMS: DurableObjectNamespace;
+  MICA_AI_TOTP_SECRET?: string;
+  MICA_AI_SESSION_SECRET?: string;
 }
 
 const ALLOWED_MEDIA_SUFFIXES = [
@@ -11,6 +13,7 @@ const ALLOWED_MEDIA_SUFFIXES = [
   'mzstatic.com',
   'apple.com',
   'googlevideo.com',
+  'googleusercontent.com',
   'ggpht.com',
   'ytimg.com',
   'scdn.co',
@@ -91,17 +94,62 @@ function isAllowedMediaUrl(raw: string): URL | null {
   }
 }
 
-function applyShieldHeaders(response: Response, strippedCount = 0): Response {
+function isPrivateOrLoopbackHost(host: string): boolean {
+  const h = host.toLowerCase();
+  if (
+    h === 'localhost' ||
+    h.endsWith('.localhost') ||
+    h.endsWith('.local') ||
+    h === 'metadata.google.internal' ||
+    h.includes(':')
+  ) {
+    return true;
+  }
+  const ipv4 = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  return false;
+}
+
+function isSafePublicImageUrl(rawUrl: string): URL | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (isPrivateOrLoopbackHost(host)) return null;
+    if (isBlockedAdOrTrackerHost(host)) return null;
+    if ((host.endsWith('saavncdn.com') || host.endsWith('jiosaavn.com')) && parsed.pathname.includes('_150x150')) {
+      parsed.pathname = parsed.pathname.replace('_150x150', '_500x500');
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function applyShieldHeaders(response: Response, strippedCount = 0, isHtmlDocument = false): Response {
   const headers = new Headers(response.headers);
-  headers.delete('Set-Cookie');
+  if (!isHtmlDocument) {
+    headers.delete('Set-Cookie');
+  }
   headers.delete('X-Powered-By');
-  headers.set('Referrer-Policy', 'no-referrer');
+  const ct = (headers.get('content-type') || '').toLowerCase();
+  headers.set(
+    'Referrer-Policy',
+    isHtmlDocument || ct.includes('text/html') ? 'strict-origin-when-cross-origin' : 'no-referrer'
+  );
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('X-Frame-Options', 'SAMEORIGIN');
   headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), interest-cohort=()');
   headers.set(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' https: blob:; frame-src 'self' https://www.youtube-nocookie.com; connect-src 'self' https: wss:;"
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' https: blob:; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com; connect-src 'self' https: wss:;"
   );
   if (strippedCount > 0) {
     headers.set('X-MICA-Shield-Stripped', String(strippedCount));
@@ -111,6 +159,87 @@ function applyShieldHeaders(response: Response, strippedCount = 0): Response {
     statusText: response.statusText,
     headers,
   });
+}
+
+const DEFAULT_AI_CODE_HASH = '098f42659f5d6870b16b893478038d69d397f49d5b44e7fa1b560e1233a1df1b';
+
+function constantTimeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const data = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function decodeBase32(input: string): Uint8Array {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const clean = input.toUpperCase().replace(/[^A-Z2-7]/g, '');
+  let bits = 0;
+  let value = 0;
+  const out: number[] = [];
+  for (const ch of clean) {
+    const idx = alphabet.indexOf(ch);
+    if (idx < 0) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return new Uint8Array(out);
+}
+
+async function verifyTotpCode(secretBase32: string, code: string): Promise<boolean> {
+  const keyBytes = decodeBase32(secretBase32);
+  if (keyBytes.length === 0) return false;
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  const counter = Math.floor(Date.now() / 1000 / 30);
+  for (let offset = -2; offset <= 2; offset++) {
+    const step = counter + offset;
+    const msg = new Uint8Array(8);
+    let tmp = step;
+    for (let i = 7; i >= 0; i--) {
+      msg[i] = tmp & 0xff;
+      tmp = Math.floor(tmp / 256);
+    }
+    const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, msg));
+    const binOffset = sig[sig.length - 1] & 0x0f;
+    const binCode =
+      ((sig[binOffset] & 0x7f) << 24) |
+      ((sig[binOffset + 1] & 0xff) << 16) |
+      ((sig[binOffset + 2] & 0xff) << 8) |
+      (sig[binOffset + 3] & 0xff);
+    const otp = String(binCode % 1_000_000).padStart(6, '0');
+    if (constantTimeEqualHex(otp, code)) return true;
+  }
+  return false;
+}
+
+async function signAiSessionToken(secret: string, expMs: number): Promise<string> {
+  const payload = String(expMs);
+  const sig = await sha256Hex(`${secret}:mica-ai:${payload}`);
+  return `${payload}.${sig}`;
+}
+
+async function verifyAiSessionCookie(request: Request, secret: string): Promise<boolean> {
+  const cookieHeader = request.headers.get('cookie') || '';
+  const match = cookieHeader.match(/(?:^|;\s*)mica_ai_session=([^;]+)/);
+  if (!match) return false;
+  const [expStr, sig] = decodeURIComponent(match[1]).split('.');
+  const expMs = Number(expStr);
+  if (!Number.isFinite(expMs) || expMs < Date.now() || !sig) return false;
+  const expected = await sha256Hex(`${secret}:mica-ai:${expStr}`);
+  return constantTimeEqualHex(sig, expected);
 }
 
 function decodeHtml(s: string): string {
@@ -390,17 +519,129 @@ export default {
       return env.JAM_ROOMS.get(id).fetch(request);
     }
 
-    // 3. Proxy Music Stream (with CORS-safe .m3u8 manifest rewriting) & Artwork
-    if (url.pathname === '/api/music/stream' || url.pathname === '/api/music/artwork') {
+    // 3a. Exact MICA Android AiAccessGate (6-digit code + optional TOTP)
+    if (url.pathname === '/api/ai/status') {
+      const secret = env.MICA_AI_SESSION_SECRET || 'mica-edge-session-v1';
+      const unlocked = await verifyAiSessionCookie(request, secret);
+      return applyShieldHeaders(Response.json({ unlocked }));
+    }
+
+    if (url.pathname === '/api/ai/unlock' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as { code?: string };
+      const clean = String(body.code || '').replace(/\D/g, '').slice(0, 6);
+      if (clean.length !== 6) {
+        return applyShieldHeaders(Response.json({ unlocked: false, error: 'Enter 6 digits' }, { status: 400 }));
+      }
+      const hashed = await sha256Hex(`mica-default-v1:${clean}`);
+      let valid = constantTimeEqualHex(hashed, DEFAULT_AI_CODE_HASH);
+      if (!valid && env.MICA_AI_TOTP_SECRET) {
+        valid = await verifyTotpCode(env.MICA_AI_TOTP_SECRET, clean);
+      }
+      if (!valid) {
+        return applyShieldHeaders(Response.json({ unlocked: false, error: 'Invalid 6-digit code' }, { status: 401 }));
+      }
+      const secret = env.MICA_AI_SESSION_SECRET || 'mica-edge-session-v1';
+      const token = await signAiSessionToken(secret, Date.now() + 7 * 24 * 60 * 60 * 1000);
+      const res = Response.json({ unlocked: true });
+      res.headers.set(
+        'Set-Cookie',
+        `mica_ai_session=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Secure; Path=/; Max-Age=${7 * 24 * 60 * 60}`
+      );
+      return applyShieldHeaders(res, 0, true);
+    }
+
+    if (url.pathname === '/api/ai/lock' && request.method === 'POST') {
+      const res = Response.json({ unlocked: false });
+      res.headers.set(
+        'Set-Cookie',
+        'mica_ai_session=; HttpOnly; SameSite=Lax; Secure; Path=/; Max-Age=0'
+      );
+      return applyShieldHeaders(res, 0, true);
+    }
+
+    // 3b. SSRF-Safe Public HTTPS Artwork Proxy (24h edge cache, 2MB cap)
+    if (url.pathname === '/api/music/artwork') {
+      const rawParam = url.searchParams.get('url') || '';
+      const { cleanUrl, strippedCount } = sanitizeExternalUrl(rawParam);
+      let target = isSafePublicImageUrl(cleanUrl);
+      if (!target) {
+        return applyShieldHeaders(Response.json({ error: 'Invalid artwork URL' }, { status: 403 }), strippedCount);
+      }
+      const cache = caches.default;
+      const cacheKey = new Request(`https://mica-artwork-cache.internal/${encodeURIComponent(target.toString())}`);
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        return applyShieldHeaders(cached, strippedCount);
+      }
+
+      let res: Response | null = null;
+      for (let hop = 0; hop < 4; hop++) {
+        const candidate = await fetch(target.toString(), {
+          headers: { 'User-Agent': 'MICA-Edge/1.1' },
+          redirect: 'manual',
+        });
+        if (candidate.status >= 300 && candidate.status < 400) {
+          const loc = candidate.headers.get('location');
+          if (!loc) break;
+          const nextTarget = isSafePublicImageUrl(new URL(loc, target).toString());
+          if (!nextTarget) {
+            return applyShieldHeaders(Response.json({ error: 'Disallowed artwork redirect' }, { status: 403 }), strippedCount);
+          }
+          target = nextTarget;
+          continue;
+        }
+        res = candidate;
+        break;
+      }
+
+      if (!res || !res.ok) {
+        return applyShieldHeaders(Response.json({ error: 'Artwork unavailable' }, { status: 502 }), strippedCount);
+      }
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!ct.startsWith('image/')) {
+        return applyShieldHeaders(Response.json({ error: 'Non-image response' }, { status: 415 }), strippedCount);
+      }
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength > 2 * 1024 * 1024) {
+        return applyShieldHeaders(Response.json({ error: 'Artwork too large' }, { status: 413 }), strippedCount);
+      }
+      const imgRes = new Response(buf, {
+        status: 200,
+        headers: {
+          'Content-Type': ct,
+          'Cache-Control': 'public, max-age=86400, s-maxage=86400',
+          'Access-Control-Allow-Origin': '*',
+        },
+      });
+      ctx.waitUntil(cache.put(cacheKey, imgRes.clone()));
+      return applyShieldHeaders(imgRes, strippedCount);
+    }
+
+    // 3c. Proxy Music Stream (with CORS-safe .m3u8 manifest rewriting & Kodai edge caching)
+    if (url.pathname === '/api/music/stream') {
       const rawParam = url.searchParams.get('url') || '';
       const { cleanUrl, strippedCount } = sanitizeExternalUrl(rawParam);
       let target = isAllowedMediaUrl(cleanUrl);
       if (!target) {
         return applyShieldHeaders(Response.json({ error: 'Disallowed media URL' }, { status: 403 }), strippedCount);
       }
+      const isKodaiSegment =
+        target.hostname.includes('bitgravity.com') && /\.(ts|aac|m4s)$/i.test(target.pathname);
+      const isKodaiManifest =
+        target.hostname.includes('bitgravity.com') && target.pathname.endsWith('.m3u8');
+      const cache = caches.default;
+      const streamCacheKey =
+        isKodaiSegment || isKodaiManifest
+          ? new Request(`https://mica-kodai-cache.internal/${encodeURIComponent(target.toString())}`)
+          : null;
+      if (streamCacheKey) {
+        const cached = await cache.match(streamCacheKey);
+        if (cached) return applyShieldHeaders(cached, strippedCount);
+      }
+
       const upstreamHeaders = new Headers({ 'User-Agent': 'MICA-Edge/1.1' });
       const range = request.headers.get('range');
-      if (range && url.pathname === '/api/music/stream') {
+      if (range) {
         upstreamHeaders.set('Range', range);
       }
 
@@ -448,15 +689,30 @@ export default {
         const hlsHeaders = new Headers({
           'Content-Type': 'application/vnd.apple.mpegurl',
           'Access-Control-Allow-Origin': '*',
-          'Cache-Control': 'no-cache',
+          'Cache-Control': isKodaiManifest ? 'public, max-age=2, s-maxage=2' : 'no-cache',
         });
-        return applyShieldHeaders(new Response(rewritten, { status: res.status, headers: hlsHeaders }), strippedCount);
+        const m3u8Res = new Response(rewritten, { status: res.status, headers: hlsHeaders });
+        if (streamCacheKey && res.ok) {
+          ctx.waitUntil(cache.put(streamCacheKey, m3u8Res.clone()));
+        }
+        return applyShieldHeaders(m3u8Res, strippedCount);
       }
 
       const headers = new Headers(res.headers);
       headers.set('Access-Control-Allow-Origin', '*');
-      headers.set('Cache-Control', target.pathname.endsWith('.ts') ? 'public, max-age=60' : 'public, max-age=86400');
-      return applyShieldHeaders(new Response(res.body, { status: res.status, headers }), strippedCount);
+      headers.set(
+        'Cache-Control',
+        isKodaiSegment
+          ? 'public, max-age=60, s-maxage=60'
+          : target.pathname.endsWith('.ts')
+            ? 'public, max-age=60'
+            : 'public, max-age=86400'
+      );
+      const mediaRes = new Response(res.body, { status: res.status, headers });
+      if (streamCacheKey && res.ok) {
+        ctx.waitUntil(cache.put(streamCacheKey, mediaRes.clone()));
+      }
+      return applyShieldHeaders(mediaRes, strippedCount);
     }
 
     if (url.pathname === '/api/music/home' && request.method === 'GET') {
@@ -824,7 +1080,8 @@ export default {
     // Serve static Web PWA from Cloudflare Workers Assets (including /kodai SPA route)
     if (env.ASSETS) {
       const assetRes = await env.ASSETS.fetch(request);
-      return applyShieldHeaders(assetRes);
+      const ct = (assetRes.headers.get('content-type') || '').toLowerCase();
+      return applyShieldHeaders(assetRes, 0, ct.includes('text/html'));
     }
     return applyShieldHeaders(Response.json({ service: 'MICA Cloudflare Gateway', status: 'ready' }));
   },

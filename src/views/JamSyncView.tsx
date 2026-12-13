@@ -5,7 +5,7 @@ import { MicaJamIcon } from '../components/MicaIcons';
 import type { JamBridgeMode } from '../shared/types';
 import { TrackArtwork } from '../components/TrackArtwork';
 
-export const JamSyncView: React.FC = () => {
+export const JamSyncView: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const {
     jamConnected,
     jamRoom,
