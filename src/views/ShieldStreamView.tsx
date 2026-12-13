@@ -77,6 +77,7 @@ export const ShieldStreamView: React.FC = () => {
 
   const [backgroundContinuity, setBackgroundContinuity] = useState(true);
   const [isCssFullscreen, setIsCssFullscreen] = useState(false);
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
 
   const [input, setInput] = useState('');
   const [activeFeedTab, setActiveFeedTab] = useState(YOUTUBE_FEED_TABS[0].id);
@@ -509,6 +510,7 @@ export const ShieldStreamView: React.FC = () => {
     if (typeof document === 'undefined') return;
     const onFullscreenChange = () => {
       const active = Boolean(document.fullscreenElement);
+      setIsNativeFullscreen(active);
       void lockMobileLandscape(active);
       if (!active) setIsCssFullscreen(false);
     };
@@ -697,8 +699,8 @@ export const ShieldStreamView: React.FC = () => {
             ref={stageRef}
             onDoubleClick={handleStageDoubleClick}
             className={
-              isCssFullscreen
-                ? 'fixed inset-0 z-50 bg-black flex items-center justify-center'
+              isCssFullscreen || isNativeFullscreen
+                ? 'fixed inset-0 z-50 w-screen h-screen bg-black flex items-center justify-center overflow-hidden'
                 : 'relative w-full aspect-video min-h-[210px] bg-black overflow-hidden rounded-t-2xl flex items-center justify-center'
             }
           >
