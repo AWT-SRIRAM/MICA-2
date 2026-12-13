@@ -10,7 +10,6 @@ import {
 import { MicaProvider, useMica, type ActiveView } from './context/MicaContext';
 import { platformAdapter } from './platform/adapter';
 import {
-  MicaDiceShuffleIcon,
   MicaHomeIcon,
   MicaJamIcon,
   MicaLibraryIcon,
@@ -74,7 +73,6 @@ const MicaShell: React.FC = () => {
     openInShield,
     createPlaylist,
     playKodaiFm,
-    playRandomTamilSong,
     rightPanelOpen,
     setRightPanelOpen,
     currentTrack,
@@ -348,16 +346,6 @@ const MicaShell: React.FC = () => {
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => void playRandomTamilSong()}
-                    aria-label="Random Tamil Song"
-                    title="Random Tamil Song"
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full mica-surface text-[var(--mica-text-secondary)] hover:text-[var(--mica-accent)] hover:border-[var(--mica-accent)] text-xs font-medium transition-colors cursor-pointer"
-                  >
-                    <MicaDiceShuffleIcon className="w-3.5 h-3.5 text-[var(--mica-accent)]" />
-                    <span className="hidden sm:inline">Dice</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setActiveView('radio')}
                     aria-label="Open Live Radio"
                     title="Live Radio (Kodai FM 100.5)"
@@ -389,14 +377,6 @@ const MicaShell: React.FC = () => {
                     }`}
                   >
                     <PanelRight className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveView('jam')}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] transition-colors whitespace-nowrap cursor-pointer shadow-sm"
-                  >
-                    <MicaJamIcon className="w-3.5 h-3.5" />
-                    {jamRoom ? `Jam ${jamRoom.roomCode}` : 'Jam Sync'}
                   </button>
                 </div>
               </div>

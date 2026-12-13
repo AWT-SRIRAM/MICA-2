@@ -124,49 +124,54 @@ export const LibraryView: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-10">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">Library</h1>
-            <div className="inline-flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleExportBackup}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg mica-surface text-[11px] font-medium text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
-              >
-                <Download className="w-3 h-3" />
-                Export JSON
-              </button>
-              <button
-                type="button"
-                onClick={() => backupInputRef.current?.click()}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg mica-surface text-[11px] font-medium text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
-              >
-                <Upload className="w-3 h-3" />
-                Restore JSON
-              </button>
-              <input
-                ref={backupInputRef}
-                type="file"
-                accept=".json,application/json"
-                onChange={(e) => void handleImportBackupFile(e)}
-                className="hidden"
-              />
-            </div>
+      {/* Clean Modern Header */}
+      <div className="flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--mica-text)]">
+              Your Library
+            </h1>
+            <p className="text-xs text-[var(--mica-text-muted)] font-tabular mt-0.5">
+              {favorites.length} liked · {playlists.length} playlists · {offlineTracks.length} offline
+            </p>
           </div>
-          <p className="text-xs text-[var(--mica-text-secondary)] font-tabular">
-            {favorites.length} favorites · {playlists.length} playlists · {offlineTracks.length} downloaded · {history.length} recent
-          </p>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              title="Export Library Backup (JSON)"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full mica-surface text-xs font-medium text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Backup</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => backupInputRef.current?.click()}
+              title="Restore Library Backup (JSON)"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full mica-surface text-xs font-medium text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Restore</span>
+            </button>
+            <input
+              ref={backupInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={(e) => void handleImportBackupFile(e)}
+              className="hidden"
+            />
+          </div>
         </div>
 
-        {/* Segmented tabs */}
-        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl mica-surface self-start">
+        {/* Pill Tabs */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
           {(
             [
-              ['favorites', 'Favorites', Heart],
+              ['favorites', 'Liked Songs', Heart],
               ['playlists', 'Playlists', ListMusic],
-              ['downloaded', 'Downloaded', Download],
-              ['history', 'History', History],
+              ['downloaded', 'Offline', Download],
+              ['history', 'Recent', History],
             ] as const
           ).map(([id, label, Icon]) => (
             <button
@@ -176,10 +181,10 @@ export const LibraryView: React.FC = () => {
                 setTab(id);
                 if (id !== 'playlists') setSelectedPlaylistId(null);
               }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                 tab === id
-                  ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)]'
-                  : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                  ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] shadow-sm'
+                  : 'mica-surface text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -363,13 +368,22 @@ export const LibraryView: React.FC = () => {
                       </button>
                     </form>
                   ) : (
-                    <div>
-                      <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
-                        {activePlaylist.name}
-                      </h2>
-                      <p className="text-xs text-[var(--mica-text-muted)] font-tabular">
-                        {activePlaylist.tracks.length} tracks
-                      </p>
+                    <div className="flex items-center gap-3 min-w-0">
+                      {activePlaylist.coverUrl || activePlaylist.tracks[0]?.artworkUrl ? (
+                        <TrackArtwork
+                          src={activePlaylist.coverUrl || activePlaylist.tracks[0]?.artworkUrl}
+                          alt={activePlaylist.name}
+                          className="w-12 h-12 rounded-xl shrink-0"
+                        />
+                      ) : null}
+                      <div className="min-w-0">
+                        <h2 className="font-display text-lg font-bold text-[var(--mica-text)] truncate">
+                          {activePlaylist.name}
+                        </h2>
+                        <p className="text-xs text-[var(--mica-text-muted)] font-tabular">
+                          {activePlaylist.tracks.length} tracks
+                        </p>
+                      </div>
                     </div>
                   )}
 
@@ -379,7 +393,7 @@ export const LibraryView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => playTrack(activePlaylist.tracks[0], activePlaylist.tracks)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold whitespace-nowrap cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold whitespace-nowrap cursor-pointer"
                         >
                           <Play className="w-3.5 h-3.5 fill-current" />
                           Play All
@@ -388,7 +402,7 @@ export const LibraryView: React.FC = () => {
                           type="button"
                           onClick={() => void sharePlaylist(activePlaylist)}
                           title="Copy MICA Android raw-deflate playlist share code"
-                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--mica-border-strong)] text-xs text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] whitespace-nowrap cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full border border-[var(--mica-border-strong)] text-xs text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] whitespace-nowrap cursor-pointer"
                         >
                           <MicaShareIcon className="w-3.5 h-3.5" />
                           Share
