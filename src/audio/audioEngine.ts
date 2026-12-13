@@ -40,6 +40,7 @@ export class MicaAudioEngine {
 
   private bindAudioEvents(): void {
     this.audio.addEventListener('timeupdate', () => {
+      this.callbacks.onBufferingChange(false);
       const duration = Number.isFinite(this.audio.duration) ? this.audio.duration : 0;
       this.callbacks.onTimeUpdate(this.audio.currentTime || 0, duration);
       this.updatePositionState();
@@ -152,12 +153,32 @@ export class MicaAudioEngine {
 
     if (isHlsStream && Hls.isSupported()) {
       let triedProxyFallback = false;
+      let resolved = false;
+      let resolveManifest: () => void = () => {};
+      const manifestReady = new Promise<void>((resolve) => {
+        resolveManifest = () => {
+          if (!resolved) {
+            resolved = true;
+            resolve();
+          }
+        };
+        setTimeout(resolveManifest, 2500);
+      });
+
       const attachHls = (hlsSrc: string) => {
         if (this.hls) this.hls.destroy();
         this.hls = new Hls({
           enableWorker: true,
           lowLatencyMode: false,
           backBufferLength: 30,
+          liveSyncDurationCount: 2,
+          liveMaxLatencyDurationCount: 5,
+        });
+        this.hls.once(Hls.Events.MANIFEST_PARSED, () => {
+          resolveManifest();
+        });
+        this.hls.on(Hls.Events.FRAG_BUFFERED, () => {
+          this.callbacks.onBufferingChange(false);
         });
         this.hls.on(Hls.Events.ERROR, (_ev, data) => {
           if (!data.fatal) return;
@@ -177,10 +198,7 @@ export class MicaAudioEngine {
       };
 
       attachHls(src);
-      await new Promise<void>((resolve) => {
-        this.hls?.once(Hls.Events.MANIFEST_PARSED, () => resolve());
-        setTimeout(resolve, 1800);
-      });
+      await manifestReady;
     } else {
       this.audio.src = src;
       this.audio.load();

@@ -185,7 +185,7 @@ export const PlayerDock: React.FC = () => {
             <button
               type="button"
               onClick={() => setNowPlayingOpen(true)}
-              className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+              className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden text-left cursor-pointer"
             >
               <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-[var(--mica-border)]">
                 <TrackArtwork
@@ -195,7 +195,7 @@ export const PlayerDock: React.FC = () => {
                   size="sm"
                 />
               </div>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 overflow-hidden">
                 <div className="text-xs font-semibold text-[var(--mica-text)] truncate">
                   {currentTrack.title}
                 </div>

@@ -65,6 +65,8 @@ export const NowPlayingModal: React.FC = () => {
   const pct = effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
 
   const handleTouchStart = (e: React.TouchEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input[type="range"]')) return;
     touchStartYRef.current = e.touches[0].clientY;
     touchStartTimeRef.current = Date.now();
     setIsDragging(true);
@@ -81,7 +83,7 @@ export const NowPlayingModal: React.FC = () => {
     const elapsed = Math.max(1, Date.now() - touchStartTimeRef.current);
     const velocity = dragY / elapsed;
     setIsDragging(false);
-    if (dragY > 90 || velocity > 0.45) {
+    if (dragY > 80 || velocity > 0.4) {
       setDragY(0);
       setNowPlayingOpen(false);
     } else {
@@ -89,24 +91,45 @@ export const NowPlayingModal: React.FC = () => {
     }
   };
 
+  const handlePointerDown = (e: React.PointerEvent) => {
+    if (e.pointerType === 'touch') return;
+    touchStartYRef.current = e.clientY;
+    touchStartTimeRef.current = Date.now();
+    setIsDragging(true);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (!isDragging || e.pointerType === 'touch') return;
+    const delta = Math.max(0, e.clientY - touchStartYRef.current);
+    setDragY(delta);
+  };
+
+  const handlePointerUp = (e: React.PointerEvent) => {
+    if (!isDragging || e.pointerType === 'touch') return;
+    handleTouchEnd();
+  };
+
   return (
     <div
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
       style={{
         overscrollBehavior: 'none',
         transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
         opacity: dragY > 0 ? Math.max(0.25, 1 - dragY / 420) : 1,
         transition: isDragging ? 'none' : 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease',
       }}
-      className="fixed inset-0 z-50 bg-black/90 backdrop-blur-2xl flex flex-col p-5 sm:p-8 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-black/90 backdrop-blur-2xl flex flex-col p-5 sm:p-8 overflow-hidden lg:overflow-y-auto touch-none lg:touch-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Now Playing"
     >
       {/* Mobile Drag Pill (touch-none to block pull-to-refresh) */}
       <div
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
         className="touch-none pt-1 pb-3 -mt-2 flex flex-col items-center cursor-grab active:cursor-grabbing shrink-0"
       >
         <div className="w-10 h-1 rounded-full bg-white/30 mb-3 md:hidden" />
@@ -146,9 +169,6 @@ export const NowPlayingModal: React.FC = () => {
       <div className="max-w-5xl w-full mx-auto flex-1 grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
         <div className="flex flex-col items-center space-y-6">
           <div
-            onTouchStart={handleTouchStart}
-            onTouchMove={handleTouchMove}
-            onTouchEnd={handleTouchEnd}
             className={`touch-none relative w-64 h-64 sm:w-80 sm:h-80 rounded-3xl overflow-hidden border border-white/15 shadow-2xl transition-transform duration-500 ${
               isPlaying ? 'scale-100' : 'scale-95 opacity-90'
             }`}

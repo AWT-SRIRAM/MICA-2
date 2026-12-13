@@ -19,6 +19,7 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: [
           'mica-logo.png',
+          'kodai-fm-logo.png',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
@@ -58,6 +59,9 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallbackDenylist: [/^\/api\//, /^\/ws\//],
           runtimeCaching: [

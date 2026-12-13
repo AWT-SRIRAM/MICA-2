@@ -455,7 +455,7 @@ export default {
 
       const headers = new Headers(res.headers);
       headers.set('Access-Control-Allow-Origin', '*');
-      headers.set('Cache-Control', 'public, max-age=86400');
+      headers.set('Cache-Control', target.pathname.endsWith('.ts') ? 'public, max-age=60' : 'public, max-age=86400');
       return applyShieldHeaders(new Response(res.body, { status: res.status, headers }), strippedCount);
     }
 
@@ -632,7 +632,7 @@ export default {
           language: 'Tamil',
           durationSec: 0,
           artworkUrl: '/mica-logo.png',
-          streamUrl: 'https://air.pc.cdn.bitgravity.com/air/live/pbaudio051/chunklist.m3u8',
+          streamUrl: '/api/music/stream?url=' + encodeURIComponent('https://air.pc.cdn.bitgravity.com/air/live/pbaudio051/chunklist.m3u8'),
           isHls: true,
           isLive: true,
           bitrate: 'Live HLS',

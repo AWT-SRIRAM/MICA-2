@@ -184,7 +184,7 @@ export const KODAI_FM_TRACK: Track = {
   language: 'Tamil',
   durationSec: 0,
   artworkUrl: '/kodai-fm-logo.png',
-  streamUrl: 'https://air.pc.cdn.bitgravity.com/air/live/pbaudio051/chunklist.m3u8',
+  streamUrl: '/api/music/stream?url=' + encodeURIComponent('https://air.pc.cdn.bitgravity.com/air/live/pbaudio051/chunklist.m3u8'),
   isHls: true,
   isLive: true,
   bitrate: 'Live HLS',
