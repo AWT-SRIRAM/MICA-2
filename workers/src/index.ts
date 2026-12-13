@@ -460,12 +460,30 @@ export default {
     }
 
     if (url.pathname === '/api/music/home' && request.method === 'GET') {
-      const [tamil, english, hindi] = await Promise.all([
-        searchSaavnSongs('Anirudh AR Rahman Tamil hits', 16),
-        searchSaavnSongs('The Weeknd Coldplay acoustic chill', 16),
-        searchSaavnSongs('Arijit Singh Pritam Hindi melody', 16),
+      const onlyTamil = (list: EdgeTrack[]) =>
+        list.filter((t) => {
+          const lang = (t.language || '').toLowerCase();
+          if (lang === 'tamil') return true;
+          if (/^(hindi|telugu|malayalam|punjabi|kannada|bhojpuri|english)$/i.test(lang)) return false;
+          return /tamil|anirudh|rahman|harris|yuvan|ilayaraja|ilaiyaraaja|santhosh|vidyasagar/i.test(
+            `${t.title} ${t.artist} ${t.album}`
+          );
+        });
+      const [trendingRaw, melodiesRaw, classicsRaw] = await Promise.all([
+        searchSaavnSongs('Latest Tamil Hit Songs Anirudh', 24),
+        searchSaavnSongs('Harris Jayaraj AR Rahman Tamil Melody', 20),
+        searchSaavnSongs('Ilayaraja Yuvan Tamil Classics', 20),
       ]);
-      return applyShieldHeaders(Response.json({ tamil, english, hindi }));
+      const tamil = dedupeEdgeTracks([...onlyTamil(trendingRaw), ...onlyTamil(melodiesRaw), ...onlyTamil(classicsRaw)]).slice(0, 50);
+      return applyShieldHeaders(
+        Response.json({
+          tamil,
+          classics: onlyTamil(classicsRaw).slice(0, 16),
+          melodies: onlyTamil(melodiesRaw).slice(0, 16),
+          english: [],
+          hindi: [],
+        })
+      );
     }
 
     if (url.pathname === '/api/music/search' && request.method === 'GET') {

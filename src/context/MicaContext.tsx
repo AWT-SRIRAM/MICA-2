@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import { MicaAudioEngine } from '../audio/audioEngine';
+import { isStrictlyTamilTrack, recordTamilSignal } from '../utils/tamilAffinityEngine';
 import type {
   HistoryEntry,
   JamBridgeMode,
@@ -182,7 +183,7 @@ export const KODAI_FM_TRACK: Track = {
   album: 'Live Radio',
   language: 'Tamil',
   durationSec: 0,
-  artworkUrl: '/mica-logo.png',
+  artworkUrl: '/kodai-fm-logo.png',
   streamUrl: 'https://air.pc.cdn.bitgravity.com/air/live/pbaudio051/chunklist.m3u8',
   isHls: true,
   isLive: true,
@@ -242,6 +243,23 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const clearAutoplayBlocked = useCallback(() => setAutoplayBlocked(false), []);
+  const reported30sRef = useRef<string | null>(null);
+  const reported70Ref = useRef<string | null>(null);
+
+  // Sync mobile full-screen player with browser history so Android Back closes it cleanly
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (nowPlayingOpen && window.innerWidth < 768) {
+      if (window.history.state?.micaNowPlaying !== true) {
+        window.history.pushState({ ...(window.history.state || {}), micaNowPlaying: true }, '');
+      }
+    }
+    const onPopState = () => {
+      setNowPlayingOpen(false);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [nowPlayingOpen]);
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>('none');
   const [pendingShieldUrl, setPendingShieldUrl] = useState('');
   const [savingOnlinePlaylistKeys, setSavingOnlinePlaylistKeys] = useState<Set<string>>(new Set());
@@ -648,6 +666,13 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Core playback actions
   const playTrack = useCallback(
     (track: Track, newQueue?: Track[]) => {
+      const prev = currentTrackRef.current;
+      if (prev && prev.id !== track.id && !prev.isLive && currentTime > 0 && currentTime < 15 && duration > 30) {
+        recordTamilSignal('skip_early', { track: prev });
+      }
+      reported30sRef.current = null;
+      reported70Ref.current = null;
+
       const nextQueue = newQueue && newQueue.length > 0 ? newQueue : queueRef.current;
       const ensuredQueue = nextQueue.some((t) => t.id === track.id)
         ? nextQueue
@@ -658,6 +683,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCurrentTime(0);
       setAutoplayBlocked(false);
       setRightPanelOpen(true);
+      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+        setNowPlayingOpen(true);
+      }
       recordArtistPlay(track);
       void engineRef.current?.loadTrack(track, true, 0);
       void appendHistoryTrack(track)
@@ -671,8 +699,22 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         queue: ensuredQueue,
       });
     },
-    [broadcastJamPlayback, recordArtistPlay]
+    [broadcastJamPlayback, currentTime, duration, recordArtistPlay]
   );
+
+  // Record 30s listen and 70% completion signals locally for zero-key Tamil personalization
+  useEffect(() => {
+    if (!currentTrack || currentTrack.isLive) return;
+    if (currentTime >= 30 && reported30sRef.current !== currentTrack.id) {
+      reported30sRef.current = currentTrack.id;
+      recordTamilSignal('listen_30s', { track: currentTrack });
+    }
+    const effDur = duration || currentTrack.durationSec || 0;
+    if (effDur > 30 && currentTime / effDur >= 0.7 && reported70Ref.current !== currentTrack.id) {
+      reported70Ref.current = currentTrack.id;
+      recordTamilSignal('complete_70', { track: currentTrack });
+    }
+  }, [currentTrack, currentTime, duration]);
 
   const pauseAudio = useCallback(() => {
     engineRef.current?.pause();
@@ -859,8 +901,10 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       pool = [...favorites, ...history.map((h) => h.track)];
     }
     const recent = new Set(recentDiceIdsRef.current);
-    const candidates = pool.filter((t) => !recent.has(t.id));
-    const chosenList = fisherYatesShuffle(candidates.length > 0 ? candidates : pool);
+    const tamilPool = pool.filter((t) => isStrictlyTamilTrack(t));
+    const activePool = tamilPool.length > 0 ? tamilPool : pool;
+    const candidates = activePool.filter((t) => !recent.has(t.id));
+    const chosenList = fisherYatesShuffle(candidates.length > 0 ? candidates : activePool);
     const pick = chosenList[0];
     if (!pick) {
       notify('Unable to load a random Tamil track right now.', 'error');
@@ -974,6 +1018,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const toggleFavorite = useCallback(
     async (track: Track) => {
       const nowFav = await toggleFavoriteTrack(track);
+      if (nowFav) {
+        recordTamilSignal('like_song', { track });
+      }
       const updated = await loadFavorites();
       setFavorites(updated);
       notify(nowFav ? `Saved "${track.title}" to Favorites.` : `Removed "${track.title}" from Favorites.`);

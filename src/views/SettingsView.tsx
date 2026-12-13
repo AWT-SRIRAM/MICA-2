@@ -169,6 +169,21 @@ export const SettingsView: React.FC = () => {
           <PWAInstallButton />
         </div>
       </section>
+
+      {/* 4. About MICA */}
+      <section className="rounded-2xl mica-surface p-5 flex items-center justify-between gap-4">
+        <div>
+          <h2 className="font-display text-sm font-semibold text-[var(--mica-text)]">
+            About MICA
+          </h2>
+          <p className="text-xs text-[var(--mica-text-secondary)] mt-0.5">
+            The Universe of Entertainment · Tamil Music, Kodai 100.5 FM &amp; Ad-Free Video
+          </p>
+        </div>
+        <span className="text-xs font-medium text-[var(--mica-text-muted)] shrink-0">
+          Created by Sriram
+        </span>
+      </section>
     </div>
   );
 };

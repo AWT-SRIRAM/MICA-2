@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ChevronDown,
   Heart,
@@ -16,6 +16,7 @@ import {
   MicaPrevIcon,
   MicaQueueIcon,
   MicaShareIcon,
+  MicaSleepMoonIcon,
 } from './MicaIcons';
 import { TrackArtwork } from './TrackArtwork';
 import { formatDuration } from './TrackRow';
@@ -46,24 +47,71 @@ export const NowPlayingModal: React.FC = () => {
     toggleOfflineTrack,
     shareTrack,
     toggleDrawer,
+    sleepTimerSec,
+    setSleepTimerMinutes,
   } = useMica();
+
+  const [dragY, setDragY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const touchStartYRef = useRef(0);
+  const touchStartTimeRef = useRef(0);
 
   if (!nowPlayingOpen || !currentTrack) return null;
 
   const isFav = favoriteIds.has(currentTrack.id);
   const isOffline = offlineTrackIds.has(currentTrack.id);
-  const effectiveDuration = duration > 0 ? duration : currentTrack.durationSec || 0;
+  const isLive = Boolean(currentTrack.isLive || currentTrack.id === 'radio:kodai-fm-100-5');
+  const effectiveDuration = isLive ? 0 : duration > 0 ? duration : currentTrack.durationSec || 0;
   const pct = effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartYRef.current = e.touches[0].clientY;
+    touchStartTimeRef.current = Date.now();
+    setIsDragging(true);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (!isDragging) return;
+    const delta = Math.max(0, e.touches[0].clientY - touchStartYRef.current);
+    setDragY(delta);
+  };
+
+  const handleTouchEnd = () => {
+    if (!isDragging) return;
+    const elapsed = Math.max(1, Date.now() - touchStartTimeRef.current);
+    const velocity = dragY / elapsed;
+    setIsDragging(false);
+    if (dragY > 90 || velocity > 0.45) {
+      setDragY(0);
+      setNowPlayingOpen(false);
+    } else {
+      setDragY(0);
+    }
+  };
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-2xl flex flex-col p-5 sm:p-8 overflow-y-auto"
+      style={{
+        overscrollBehavior: 'none',
+        transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
+        opacity: dragY > 0 ? Math.max(0.25, 1 - dragY / 420) : 1,
+        transition: isDragging ? 'none' : 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease',
+      }}
+      className="fixed inset-0 z-50 bg-black/90 backdrop-blur-2xl flex flex-col p-5 sm:p-8 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Now Playing"
     >
-      {/* Top Bar */}
-      <div className="max-w-5xl w-full mx-auto flex items-center justify-between mb-6">
+      {/* Mobile Drag Pill (touch-none to block pull-to-refresh) */}
+      <div
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        className="touch-none pt-1 pb-3 -mt-2 flex flex-col items-center cursor-grab active:cursor-grabbing shrink-0"
+      >
+        <div className="w-10 h-1 rounded-full bg-white/30 mb-3 md:hidden" />
+        {/* Top Bar */}
+        <div className="max-w-5xl w-full mx-auto flex items-center justify-between">
         <button
           type="button"
           onClick={() => setNowPlayingOpen(false)}
@@ -86,18 +134,22 @@ export const NowPlayingModal: React.FC = () => {
             setNowPlayingOpen(false);
             toggleDrawer('queue');
           }}
-          className="w-10 h-10 rounded-full mica-surface flex items-center justify-center text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+          className="w-11 h-11 rounded-full mica-surface flex items-center justify-center text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
           aria-label="Open Queue"
         >
           <MicaQueueIcon className="w-4 h-4" />
         </button>
       </div>
+      </div>
 
-      {/* Main Split Stage (Artwork + Controls | Live Lyrics) */}
+      {/* Main Split Stage (Artwork + Controls | Desktop-Only Live Lyrics) */}
       <div className="max-w-5xl w-full mx-auto flex-1 grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
         <div className="flex flex-col items-center space-y-6">
           <div
-            className={`relative w-64 h-64 sm:w-80 sm:h-80 rounded-3xl overflow-hidden border border-white/15 shadow-2xl transition-transform duration-500 ${
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            className={`touch-none relative w-64 h-64 sm:w-80 sm:h-80 rounded-3xl overflow-hidden border border-white/15 shadow-2xl transition-transform duration-500 ${
               isPlaying ? 'scale-100' : 'scale-95 opacity-90'
             }`}
           >
@@ -128,7 +180,7 @@ export const NowPlayingModal: React.FC = () => {
           <div className="w-full max-w-sm space-y-4">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-white truncate">
+                <h2 className="font-display text-xl sm:text-2xl font-bold text-white line-clamp-2 leading-snug">
                   {currentTrack.title}
                 </h2>
                 <p className="text-sm text-white/70 truncate mt-0.5">{currentTrack.artist}</p>
@@ -150,16 +202,21 @@ export const NowPlayingModal: React.FC = () => {
                 type="range"
                 min={0}
                 max={effectiveDuration || 1}
-                value={Math.min(currentTime, effectiveDuration || 1)}
-                onChange={(e) => seekTo(Number(e.target.value))}
+                disabled={isLive}
+                value={isLive ? 1 : Math.min(currentTime, effectiveDuration || 1)}
+                onChange={(e) => !isLive && seekTo(Number(e.target.value))}
                 style={{
-                  background: `linear-gradient(to right, var(--mica-accent) ${pct}%, rgba(255,255,255,0.2) ${pct}%)`,
+                  background: isLive
+                    ? 'var(--mica-accent)'
+                    : `linear-gradient(to right, var(--mica-accent) ${pct}%, rgba(255,255,255,0.2) ${pct}%)`,
                 }}
-                className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-[var(--mica-accent)]"
+                className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-[var(--mica-accent)] disabled:cursor-default"
               />
               <div className="flex justify-between text-[11px] font-tabular text-white/60">
-                <span>{formatDuration(currentTime)}</span>
-                <span>{formatDuration(effectiveDuration)}</span>
+                <span>{isLive ? 'LIVE STREAM' : formatDuration(currentTime)}</span>
+                <span className={isLive ? 'text-[var(--mica-accent)] font-bold' : ''}>
+                  {isLive ? '100.5 FM' : formatDuration(effectiveDuration)}
+                </span>
               </div>
             </div>
 
@@ -215,7 +272,7 @@ export const NowPlayingModal: React.FC = () => {
             </div>
 
             {/* Utility Actions */}
-            <div className="flex items-center justify-center gap-6 pt-2 text-white/70">
+            <div className="flex items-center justify-center gap-5 pt-2 text-white/70">
               <button
                 type="button"
                 onClick={() => void toggleOfflineTrack(currentTrack)}
@@ -225,6 +282,16 @@ export const NowPlayingModal: React.FC = () => {
               >
                 <MicaDownloadIcon className="w-4 h-4" />
                 {isOffline ? 'Saved' : 'Download'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSleepTimerMinutes(sleepTimerSec ? 0 : 30)}
+                className={`inline-flex items-center gap-1.5 text-xs cursor-pointer ${
+                  sleepTimerSec ? 'text-[var(--mica-accent)]' : 'hover:text-white'
+                }`}
+              >
+                <MicaSleepMoonIcon className="w-4 h-4" />
+                {sleepTimerSec ? `${Math.ceil(sleepTimerSec / 60)}m` : 'Sleep'}
               </button>
               <button
                 type="button"
@@ -238,8 +305,8 @@ export const NowPlayingModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Live Synced Lyrics Column */}
-        <div className="rounded-3xl bg-white/5 border border-white/10 p-6 h-80 lg:h-[420px] overflow-y-auto space-y-3">
+        {/* Live Synced Lyrics Column (Desktop lg+ ONLY — Zero Lyrics on Mobile) */}
+        <div className="hidden lg:block rounded-3xl bg-white/5 border border-white/10 p-6 lg:h-[420px] overflow-y-auto space-y-3">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/60 mb-2">
             <MicaLyricsIcon className="w-4 h-4 text-[var(--mica-accent)]" />
             Live Lyrics

@@ -170,10 +170,98 @@ export const PlayerDock: React.FC = () => {
   const remainingSec = Math.max(0, effectiveDuration - displayedTime);
 
   return (
-    <footer
-      aria-label="Audio player"
-      className="mica-dock h-20 shrink-0 px-4 lg:px-6 flex items-center justify-between gap-4 z-30"
-    >
+    <>
+      {/* Dedicated Mobile Mini-Player (< md) — Zero k.../m... truncation, Inline Heart */}
+      <div
+        aria-label="Mobile mini player"
+        className="md:hidden mica-dock relative h-14 shrink-0 px-3 flex items-center justify-between gap-2 z-30 border-t border-[var(--mica-border)]"
+      >
+        <div
+          className="absolute top-0 left-0 h-[2px] bg-[var(--mica-accent)] transition-all duration-150 pointer-events-none"
+          style={{ width: `${isLive ? 100 : progressPct}%` }}
+        />
+        {currentTrack ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setNowPlayingOpen(true)}
+              className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+            >
+              <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-[var(--mica-border)]">
+                <TrackArtwork
+                  src={currentTrack.artworkUrl}
+                  alt={currentTrack.title}
+                  className="w-full h-full"
+                  size="sm"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-[var(--mica-text)] truncate">
+                  {currentTrack.title}
+                </div>
+                <div className="text-[11px] text-[var(--mica-text-secondary)] truncate">
+                  {isLive ? 'Akashvani 100.5 FM · LIVE' : currentTrack.artist}
+                </div>
+              </div>
+            </button>
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  void toggleFavorite(currentTrack);
+                }}
+                aria-label={isFav ? 'Remove from favorites' : 'Save to favorites'}
+                className={`w-11 h-11 flex items-center justify-center rounded-lg transition-transform active:scale-90 cursor-pointer ${
+                  isFav ? 'text-pink-500' : 'text-[var(--mica-text-muted)]'
+                }`}
+              >
+                <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  togglePlay();
+                }}
+                disabled={listenerLocked}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+                className="w-11 h-11 flex items-center justify-center rounded-full text-[var(--mica-text)] active:scale-95 cursor-pointer disabled:opacity-40"
+              >
+                {isBuffering ? (
+                  <Loader2 className="w-5 h-5 animate-spin text-[var(--mica-accent)]" />
+                ) : isPlaying ? (
+                  <Pause className="w-5 h-5 fill-current" />
+                ) : (
+                  <Play className="w-5 h-5 fill-current ml-0.5" />
+                )}
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="flex items-center justify-between gap-2 w-full">
+            <span className="text-xs text-[var(--mica-text-muted)] truncate">
+              Tap a Tamil song or Kodai 100.5 FM
+            </span>
+            <button
+              type="button"
+              onClick={() => void playRandomTamilSong()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold shrink-0 cursor-pointer"
+            >
+              <MicaDiceShuffleIcon className="w-3.5 h-3.5" />
+              Play Tamil
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Desktop 3-Column Sticky Bottom Dock (hidden on mobile < md) */}
+      <footer
+        aria-label="Audio player"
+        className="hidden md:flex mica-dock h-20 shrink-0 px-4 lg:px-6 items-center justify-between gap-4 z-30"
+      >
       {/* Left: Now Playing Track Info */}
       <div className="flex items-center gap-3 min-w-0 w-[30%] max-w-[340px]">
         {currentTrack ? (
@@ -530,6 +618,7 @@ export const PlayerDock: React.FC = () => {
         </div>
       </div>
     </footer>
+    </>
   );
 };
 

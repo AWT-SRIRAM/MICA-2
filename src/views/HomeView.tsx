@@ -1,53 +1,46 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Heart, ListMusic, Loader2, Play } from 'lucide-react';
+import { ArrowLeft, Copy, Heart, ListMusic, Loader2, Play, Radio } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import type { OnlinePlaylist, Track } from '../shared/types';
-import { TrackArtwork } from '../components/TrackArtwork';
 import { MicaDiceShuffleIcon } from '../components/MicaIcons';
 import { TrackRow } from '../components/TrackRow';
+import {
+  getTimeOfDayTamilMoodQuery,
+  getTopAffinityArtists,
+  isStrictlyTamilTrack,
+  loadTamilTasteProfile,
+  rankTamilTop10,
+} from '../utils/tamilAffinityEngine';
 
 const MICA_CATEGORIES = [
-  { label: 'For You', query: 'Latest Tamil English Hindi hit songs' },
-  { label: 'Top Hits', query: 'Top Tamil English Hindi Hits 2025' },
-  { label: 'Kollywood', query: 'Anirudh AR Rahman Kollywood hits' },
-  { label: 'Feel Good', query: 'Feel good acoustic chill melody' },
-  { label: 'Workout', query: 'High energy workout bass hits' },
-  { label: 'Relax', query: 'Late night acoustic slow melody' },
-  { label: 'Focus', query: 'Deep focus instrumental piano lofi' },
+  { label: 'For You', query: '' },
+  { label: 'Kollywood', query: 'Latest Tamil Kollywood hits' },
+  { label: 'Anirudh', query: 'Anirudh Ravichander Tamil hits' },
+  { label: 'AR Rahman', query: 'AR Rahman Tamil classics' },
+  { label: 'Harris', query: 'Harris Jayaraj Tamil melodies' },
+  { label: 'Yuvan', query: 'Yuvan Shankar Raja Tamil hits' },
+  { label: '90s Retro', query: 'Ilayaraja 1990s Tamil hits' },
   { label: 'BGM / OST', query: 'Tamil movie BGM orchestral OST' },
 ];
 
-const CURATED_ARTISTS = [
-  { name: 'Anirudh Ravichander', artworkUrl: '/api/music/artwork?url=' + encodeURIComponent('https://c.saavncdn.com/artists/Anirudh_Ravichander_003_20260121134149_500x500.jpg') },
-  { name: 'A.R. Rahman', artworkUrl: '/api/music/artwork?url=' + encodeURIComponent('https://c.saavncdn.com/artists/AR_Rahman_002_20210120084455_500x500.jpg') },
-  { name: 'Harris Jayaraj', artworkUrl: '/api/music/artwork?url=' + encodeURIComponent('https://c.saavncdn.com/artists/Harris_Jayaraj_002_20230718071330_500x500.jpg') },
-  { name: 'Arijit Singh', artworkUrl: '/api/music/artwork?url=' + encodeURIComponent('https://c.saavncdn.com/artists/Arijit_Singh_004_20241118063717_500x500.jpg') },
-  { name: 'The Weeknd', artworkUrl: '/src/assets/images/collection_english_chill_1796992073710.jpg' },
-];
-
 interface HomeViewProps {
-  onQuickSearch: (query: string) => void;
+  onQuickSearch?: (query: string) => void;
 }
 
-export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
+export const HomeView: React.FC<HomeViewProps> = () => {
   const {
     playTrack,
     playKodaiFm,
     playRandomTamilSong,
-    topArtists,
+    currentTrack,
     notify,
     likedOnlinePlaylistKeys,
     savingOnlinePlaylistKeys,
     toggleLikeOnlinePlaylist,
   } = useMica();
 
-  const [shelves, setShelves] = useState<{
-    tamil: Track[];
-    english: Track[];
-    hindi: Track[];
-  }>({ tamil: [], english: [], hindi: [] });
+  const [tamilChart, setTamilChart] = useState<Track[]>([]);
   const [shelvesLoading, setShelvesLoading] = useState(true);
-  const [activeShelf, setActiveShelf] = useState<'tamil' | 'english' | 'hindi'>('tamil');
   const [activeCategory, setActiveCategory] = useState('For You');
   const [quickPicks, setQuickPicks] = useState<Track[]>([]);
   const [quickPicksLoading, setQuickPicksLoading] = useState(false);
@@ -60,21 +53,35 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
   useEffect(() => {
     let active = true;
     setShelvesLoading(true);
-    fetch('/api/music/home')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (active && data) {
-          const tamil = Array.isArray(data.tamil) ? (data.tamil as Track[]) : [];
-          const english = Array.isArray(data.english) ? (data.english as Track[]) : [];
-          const hindi = Array.isArray(data.hindi) ? (data.hindi as Track[]) : [];
-          setShelves({ tamil, english, hindi });
-          setQuickPicks(tamil.slice(0, 8));
-        }
+    const profile = loadTamilTasteProfile();
+    const topAffinities = getTopAffinityArtists(profile, 2);
+    const moodQuery = getTimeOfDayTamilMoodQuery();
+
+    const homePromise = fetch('/api/music/home').then((r) => (r.ok ? r.json() : null));
+    const affinityPromise =
+      topAffinities.length > 0
+        ? fetch(`/api/music/search?q=${encodeURIComponent(`${topAffinities[0]} Tamil`)}&limit=12`)
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null)
+        : fetch(`/api/music/search?q=${encodeURIComponent(moodQuery)}&limit=12`)
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
+
+    Promise.all([homePromise, affinityPromise])
+      .then(([homeData, affinityData]) => {
+        if (!active) return;
+        const baseTamil = Array.isArray(homeData?.tamil) ? (homeData.tamil as Track[]) : [];
+        const extraTamil = Array.isArray(affinityData?.tracks) ? (affinityData.tracks as Track[]) : [];
+        const strictlyTamil = [...extraTamil, ...baseTamil].filter((t) => isStrictlyTamilTrack(t));
+        const rankedTop10 = rankTamilTop10(strictlyTamil, profile);
+        setTamilChart(baseTamil.filter((t) => isStrictlyTamilTrack(t)).slice(0, 50));
+        setQuickPicks(rankedTop10.slice(0, 10));
       })
       .catch(() => {})
       .finally(() => {
         if (active) setShelvesLoading(false);
       });
+
     fetch('/api/music/playlists')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -90,17 +97,25 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
 
   const handleSelectCategory = async (label: string, query: string) => {
     setActiveCategory(label);
+    if (label === 'For You') {
+      const profile = loadTamilTasteProfile();
+      setQuickPicks(rankTamilTop10(tamilChart, profile).slice(0, 10));
+      return;
+    }
     setQuickPicksLoading(true);
     try {
-      const res = await fetch(`/api/music/search?q=${encodeURIComponent(query)}&limit=12`);
+      const res = await fetch(`/api/music/search?q=${encodeURIComponent(query)}&limit=16`);
       if (res.ok) {
         const data = (await res.json()) as { tracks?: Track[] };
-        if (Array.isArray(data.tracks) && data.tracks.length > 0) {
-          setQuickPicks(data.tracks.slice(0, 8));
+        const filtered = (Array.isArray(data.tracks) ? data.tracks : []).filter((t) =>
+          isStrictlyTamilTrack(t)
+        );
+        if (filtered.length > 0) {
+          setQuickPicks(filtered.slice(0, 10));
         }
       }
     } catch {
-      notify('Unable to load category songs.', 'error');
+      notify('Unable to load Tamil category songs.', 'error');
     } finally {
       setQuickPicksLoading(false);
     }
@@ -129,33 +144,77 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
     }
   };
 
-  const displayArtists =
-    topArtists.length > 0
-      ? topArtists.slice(0, 10).map((a) => ({
-          name: a.name,
-          subtitle: `${a.count} ${a.count === 1 ? 'play' : 'plays'}`,
-          artworkUrl: a.artworkUrl || '',
-        }))
-      : CURATED_ARTISTS.map((a) => ({
-          name: a.name,
-          subtitle: 'Popular Artist',
-          artworkUrl: a.artworkUrl,
-        }));
+  const handleCopyKodaiLink = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const url = `${window.location.origin}/kodai`;
+    try {
+      await navigator.clipboard.writeText(url);
+      notify('Copied Kodai FM 100.5 direct link.', 'accent');
+    } catch {
+      notify(url);
+    }
+  };
 
-  const activeShelfTracks = shelves[activeShelf] || [];
+  const isKodaiPlaying = currentTrack?.id === 'radio:kodai-fm-100-5';
 
   return (
-    <div className="space-y-8 pb-10">
-      {/* 1. Category / Mood Chips + 1-Tap Kodai 100.5 FM */}
+    <div className="space-y-6 pb-10">
+      {/* 1. Single-Tap Kodai 100.5 FM Live Card */}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={playKodaiFm}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            playKodaiFm();
+          }
+        }}
+        className={`w-full rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-3 border transition-all cursor-pointer ${
+          isKodaiPlaying
+            ? 'mica-selected-glass border-[var(--mica-accent)]'
+            : 'mica-surface border-[var(--mica-border)] hover:border-[var(--mica-accent)]'
+        }`}
+      >
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <img
+            src="/kodai-fm-logo.png"
+            alt="Kodai FM 100.5"
+            className="w-12 h-12 rounded-xl object-cover border border-white/15 shrink-0"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="font-display text-sm sm:text-base font-bold text-[var(--mica-text)] truncate">
+                Kodai FM 100.5
+              </span>
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-[10px] font-bold uppercase tracking-wider shrink-0">
+                <Radio className="w-2.5 h-2.5" />
+                Live
+              </span>
+            </div>
+            <p className="text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
+              Akashvani Kodaikanal · Tap to play live Tamil radio
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={(e) => void handleCopyKodaiLink(e)}
+            aria-label="Copy Kodai FM direct link"
+            title="Copy /kodai direct link"
+            className="w-10 h-10 rounded-full mica-surface flex items-center justify-center text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+          >
+            <Copy className="w-4 h-4" />
+          </button>
+          <span className="w-10 h-10 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] flex items-center justify-center shadow-md">
+            <Play className="w-4 h-4 fill-current ml-0.5" />
+          </span>
+        </div>
+      </div>
+
+      {/* 2. Strictly Tamil Category Chips */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        <button
-          type="button"
-          onClick={playKodaiFm}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--mica-accent-soft)] border border-[var(--mica-accent)]/40 text-xs font-semibold text-[var(--mica-accent)] whitespace-nowrap shrink-0 cursor-pointer hover:brightness-110"
-        >
-          <span className="w-2 h-2 rounded-full bg-[var(--mica-accent)] animate-pulse" />
-          Kodai 100.5 FM
-        </button>
         {MICA_CATEGORIES.map((cat) => {
           const active = activeCategory === cat.label;
           return (
@@ -175,15 +234,15 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
         })}
       </div>
 
-      {/* 2. SONGS FIRST (Quick Picks — MICA Android Architecture) */}
+      {/* 3. TOP 10 TAMIL SONGS (No Artists at top!) */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-4">
-          <div>
-            <h1 className="font-display text-xl sm:text-2xl font-bold text-[var(--mica-text)]">
-              {activeCategory === 'For You' ? 'Quick Picks' : activeCategory}
+          <div className="min-w-0">
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-[var(--mica-text)] truncate">
+              {activeCategory === 'For You' ? 'Top 10 Tamil Songs' : `${activeCategory} · Tamil`}
             </h1>
-            <p className="text-xs text-[var(--mica-text-secondary)]">
-              Tap any song to start listening right away
+            <p className="text-xs text-[var(--mica-text-secondary)] truncate">
+              Personalized on-device for your Tamil taste
             </p>
           </div>
           {quickPicks.length > 0 ? (
@@ -192,10 +251,10 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
                 type="button"
                 onClick={() => void playRandomTamilSong()}
                 title="Play a random Tamil song"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full mica-surface border border-[var(--mica-border-strong)] text-xs font-semibold text-[var(--mica-accent)] hover:brightness-110 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full mica-surface border border-[var(--mica-border-strong)] text-xs font-semibold text-[var(--mica-accent)] hover:brightness-110 cursor-pointer"
               >
                 <MicaDiceShuffleIcon className="w-3.5 h-3.5" />
-                Random Tamil
+                <span className="hidden sm:inline">Random Tamil</span>
               </button>
               <button
                 type="button"
@@ -221,7 +280,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
             </div>
           ) : quickPicks.length > 0 ? (
             <div className="space-y-0.5">
-              {quickPicks.map((track, idx) => (
+              {quickPicks.slice(0, 10).map((track, idx) => (
                 <TrackRow
                   key={`${track.id}-${idx}`}
                   track={track}
@@ -232,42 +291,9 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
             </div>
           ) : (
             <div className="py-10 text-center text-xs text-[var(--mica-text-muted)]">
-              Unable to load songs right now. Try searching directly.
+              Unable to load Tamil songs right now. Try searching directly.
             </div>
           )}
-        </div>
-      </section>
-
-      {/* 3. ARTISTS SECOND */}
-      <section className="space-y-4">
-        <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
-          Artists
-        </h2>
-        <div className="flex gap-4 overflow-x-auto pb-2">
-          {displayArtists.map((artist) => (
-            <button
-              key={artist.name}
-              type="button"
-              onClick={() => onQuickSearch(artist.name)}
-              className="w-32 shrink-0 rounded-2xl mica-surface p-3 flex flex-col items-center text-center gap-2.5 hover:border-[var(--mica-border-strong)] transition-all cursor-pointer group"
-            >
-              <div className="w-20 h-20 rounded-full overflow-hidden border border-[var(--mica-border-strong)] bg-[var(--mica-canvas)]">
-                <TrackArtwork
-                  src={artist.artworkUrl}
-                  alt={artist.name}
-                  className="w-full h-full group-hover:scale-105 transition-transform duration-300"
-                />
-              </div>
-              <div className="w-full min-w-0">
-                <div className="text-xs font-semibold text-[var(--mica-text)] truncate">
-                  {artist.name}
-                </div>
-                <div className="text-[11px] text-[var(--mica-text-muted)] truncate mt-0.5">
-                  {artist.subtitle}
-                </div>
-              </div>
-            </button>
-          ))}
         </div>
       </section>
 
@@ -418,34 +444,22 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
         </section>
       ) : null}
 
-      {/* 5. TRENDING & RECOMMENDED HITS FOURTH */}
+      {/* 5. TOP 50 TAMIL CHARTBUSTERS */}
       <section className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-3">
           <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
-            Trending &amp; Recommended Hits
+            Top 50 Tamil Chartbusters
           </h2>
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl mica-surface self-start">
-            {(
-              [
-                ['tamil', 'Tamil'],
-                ['english', 'English'],
-                ['hindi', 'Hindi'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setActiveShelf(key)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  activeShelf === key
-                    ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] font-semibold'
-                    : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {tamilChart.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => playTrack(tamilChart[0], tamilChart)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full mica-surface text-xs font-semibold text-[var(--mica-accent)] hover:border-[var(--mica-accent)] cursor-pointer"
+            >
+              <Play className="w-3 h-3 fill-current" />
+              Play Chart
+            </button>
+          ) : null}
         </div>
 
         <div className="rounded-2xl mica-surface p-2 sm:p-3">
@@ -457,12 +471,12 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
             </div>
           ) : (
             <div className="space-y-0.5">
-              {activeShelfTracks.map((track, idx) => (
+              {tamilChart.map((track, idx) => (
                 <TrackRow
                   key={track.id}
                   track={track}
                   index={idx}
-                  contextQueue={activeShelfTracks}
+                  contextQueue={tamilChart}
                 />
               ))}
             </div>

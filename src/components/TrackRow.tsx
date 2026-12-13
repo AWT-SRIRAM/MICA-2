@@ -81,12 +81,12 @@ export const TrackRow: React.FC<TrackRowProps> = ({
           : 'hover:bg-[var(--mica-surface-hover)] border border-transparent'
       }`}
     >
-      {/* Index / PlayingAudioWaveBars / Play button */}
+      {/* Index / PlayingAudioWaveBars / Play button (desktop) */}
       <button
         type="button"
         onClick={handlePlayClick}
         aria-label={isCurrent && isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-        className="w-8 h-8 shrink-0 flex items-center justify-center rounded-lg text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] transition-colors cursor-pointer"
+        className="hidden sm:flex w-8 h-8 shrink-0 items-center justify-center rounded-lg text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] transition-colors cursor-pointer"
       >
         {isCurrent ? (
           <>
@@ -117,7 +117,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
       <button
         type="button"
         onClick={handlePlayClick}
-        className="w-10 h-10 shrink-0 rounded-lg overflow-hidden cursor-pointer"
+        className="w-12 h-12 sm:w-10 sm:h-10 shrink-0 rounded-lg overflow-hidden cursor-pointer"
       >
         <TrackArtwork src={track.artworkUrl} alt={track.title} className="w-full h-full" size="sm" />
       </button>
@@ -155,15 +155,19 @@ export const TrackRow: React.FC<TrackRowProps> = ({
         {formatDuration(track.durationSec)}
       </div>
 
-      {/* Actions */}
+      {/* Actions (44x44px Heart visible on mobile & desktop, stops propagation so row never expands) */}
       <div className="flex items-center gap-1 shrink-0">
         <button
           type="button"
-          onClick={() => void toggleFavorite(track)}
+          onClick={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            void toggleFavorite(track);
+          }}
           aria-label={isFav ? 'Remove from favorites' : 'Save to favorites'}
-          className={`w-9 h-9 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+          className={`w-11 h-11 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg transition-transform active:scale-90 cursor-pointer ${
             isFav
-              ? 'text-[var(--mica-accent)]'
+              ? 'text-pink-500'
               : 'text-[var(--mica-text-muted)] hover:text-[var(--mica-text)]'
           }`}
         >
@@ -172,7 +176,10 @@ export const TrackRow: React.FC<TrackRowProps> = ({
 
         <button
           type="button"
-          onClick={() => void shareTrack(track)}
+          onClick={(e) => {
+            e.stopPropagation();
+            void shareTrack(track);
+          }}
           aria-label="Share MICA song code"
           title="Share MICA:SONG code"
           className="hidden sm:flex w-9 h-9 items-center justify-center rounded-lg text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] transition-colors cursor-pointer"
@@ -182,18 +189,24 @@ export const TrackRow: React.FC<TrackRowProps> = ({
 
         <button
           type="button"
-          onClick={() => enqueueTrack(track)}
+          onClick={(e) => {
+            e.stopPropagation();
+            enqueueTrack(track);
+          }}
           aria-label="Add to queue"
           title="Add to queue"
-          className="w-9 h-9 flex items-center justify-center rounded-lg text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] transition-colors cursor-pointer"
+          className="hidden sm:flex w-9 h-9 items-center justify-center rounded-lg text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] transition-colors cursor-pointer"
         >
           <ListPlus className="w-4 h-4" />
         </button>
 
-        <div className="relative">
+        <div className="relative hidden sm:block">
           <button
             type="button"
-            onClick={() => setMenuOpen((o) => !o)}
+            onClick={(e) => {
+              e.stopPropagation();
+              setMenuOpen((o) => !o);
+            }}
             aria-label="Add to playlist"
             title="Add to playlist"
             className="w-9 h-9 flex items-center justify-center rounded-lg text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] transition-colors cursor-pointer"
