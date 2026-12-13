@@ -147,6 +147,9 @@ export function getTimeOfDayTamilMoodQuery(date = new Date()): string {
   return 'Tamil Night Romantic Melodies';
 }
 
+const COMPILATION_ALBUM_PATTERN =
+  /\b(best of|patriotic|top \d+|hits of|evergreen|non[- ]?stop|jukebox|superhits|mashup|collection|special)\b/i;
+
 export function rankTamilTop10(candidates: Track[], profile = loadTamilTasteProfile()): Track[] {
   const now = Date.now();
   const recentSet = new Set(
@@ -171,8 +174,9 @@ export function rankTamilTop10(candidates: Track[], profile = loadTamilTasteProf
     const skipTs = profile.skippedAt[track.id];
     const skipPenalty = skipTs && now - skipTs < 3 * DAY_MS ? 6 : 0;
     const repeatPenalty = recentSet.has(track.id) ? 1.5 : 0;
+    const compilationPenalty = COMPILATION_ALBUM_PATTERN.test(track.album || '') ? 3.5 : 0;
     // Slight tie-breaker preserving curated order on cold-start
-    const score = affinity - skipPenalty - repeatPenalty - idx * 0.02;
+    const score = affinity - skipPenalty - repeatPenalty - compilationPenalty - idx * 0.02;
     return { track, score, primaryArtist: (tokens[0] || track.artist || 'unknown').toLowerCase() };
   });
 
@@ -180,11 +184,15 @@ export function rankTamilTop10(candidates: Track[], profile = loadTamilTasteProf
 
   const selected: Track[] = [];
   const artistCounts = new Map<string, number>();
+  const seenArtwork = new Set<string>();
 
   for (const item of scored) {
     const count = artistCounts.get(item.primaryArtist) ?? 0;
     if (count >= 2) continue;
+    const artKey = (item.track.artworkUrl || '').trim();
+    if (artKey && seenArtwork.has(artKey)) continue;
     artistCounts.set(item.primaryArtist, count + 1);
+    if (artKey) seenArtwork.add(artKey);
     selected.push(item.track);
     if (selected.length >= 10) break;
   }

@@ -11,13 +11,16 @@ import { MicaProvider, useMica, type ActiveView } from './context/MicaContext';
 import { platformAdapter } from './platform/adapter';
 import {
   MicaHomeIcon,
+  MicaLibraryDockIcon,
   MicaLibraryIcon,
-  MicaMonoLogo,
+  MicaMusicDockIcon,
   MicaPlaylistsIcon,
   MicaRadioIcon,
+  MicaSearchDockIcon,
   MicaSearchIcon,
   MicaSettingsIcon,
   MicaShortsIcon,
+  MicaVideoDockIcon,
   MicaYouTubeIcon,
 } from './components/MicaIcons';
 import { CreatorCrest } from './components/CreatorCrest';
@@ -56,10 +59,10 @@ const SIDEBAR_NAV_ITEMS: Array<{
 ];
 
 const MOBILE_NAV_ITEMS = [
-  { id: 'home' as NavActionId, label: 'Music', icon: MicaHomeIcon },
-  { id: 'search' as NavActionId, label: 'Search', icon: MicaSearchIcon },
-  { id: 'shield' as NavActionId, label: 'Video', icon: MicaYouTubeIcon },
-  { id: 'library' as NavActionId, label: 'Library', icon: MicaLibraryIcon },
+  { id: 'home' as NavActionId, label: 'Music', icon: MicaMusicDockIcon },
+  { id: 'search' as NavActionId, label: 'Search', icon: MicaSearchDockIcon },
+  { id: 'shield' as NavActionId, label: 'Video', icon: MicaVideoDockIcon },
+  { id: 'library' as NavActionId, label: 'Library', icon: MicaLibraryDockIcon },
 ];
 
 const MicaShell: React.FC = () => {
@@ -409,6 +412,11 @@ const MicaShell: React.FC = () => {
               {activeView === 'local-cinema' && platformAdapter.isDesktop && <DesktopCinemaView />}
               {(activeView === 'library' || activeView === 'jam') && <LibraryView />}
               {activeView === 'settings' && <SettingsView />}
+              {activeView !== 'library' && activeView !== 'settings' ? (
+                <div className="pt-2 pb-6">
+                  <CreatorCrest variant="footer" />
+                </div>
+              ) : null}
             </div>
           </main>
         </div>

@@ -116,8 +116,20 @@ export class MicaAudioEngine {
     try {
       navigator.mediaSession.setActionHandler('play', () => void this.play());
       navigator.mediaSession.setActionHandler('pause', () => this.pause());
+      navigator.mediaSession.setActionHandler('stop', () => {
+        this.pause();
+        this.seek(0);
+      });
       navigator.mediaSession.setActionHandler('previoustrack', () => this.callbacks.onMediaSessionPrev());
       navigator.mediaSession.setActionHandler('nexttrack', () => this.callbacks.onMediaSessionNext());
+      navigator.mediaSession.setActionHandler('seekbackward', (details) => {
+        const offset = details.seekOffset ?? 10;
+        this.seek(Math.max(0, (this.audio.currentTime || 0) - offset));
+      });
+      navigator.mediaSession.setActionHandler('seekforward', (details) => {
+        const offset = details.seekOffset ?? 10;
+        this.seek((this.audio.currentTime || 0) + offset);
+      });
       navigator.mediaSession.setActionHandler('seekto', (details) => {
         if (typeof details.seekTime === 'number') this.seek(details.seekTime);
       });
@@ -135,11 +147,13 @@ export class MicaAudioEngine {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: track.title,
         artist: track.artist,
-        album: track.album,
+        album: track.album || 'MICA',
         artwork: absoluteArt
           ? [
-              { src: absoluteArt, sizes: '256x256', type: 'image/jpeg' },
-              { src: absoluteArt, sizes: '512x512', type: 'image/jpeg' },
+              { src: absoluteArt, sizes: '96x96' },
+              { src: absoluteArt, sizes: '192x192' },
+              { src: absoluteArt, sizes: '256x256' },
+              { src: absoluteArt, sizes: '512x512' },
             ]
           : [],
       });

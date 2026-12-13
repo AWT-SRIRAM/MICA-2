@@ -746,14 +746,22 @@ export default {
         searchSaavnSongs('Yuvan Shankar Raja Tamil Hits', 25),
         searchSaavnSongs('Ilaiyaraaja GV Prakash Tamil Hits', 25),
       ]);
-      const tamil = dedupeEdgeTracks([
+      const isCompilation = (t: EdgeTrack) =>
+        /\b(best of|patriotic|top \d+|hits of|evergreen|non[- ]?stop|jukebox|superhits|mashup)\b/i.test(
+          t.album || ''
+        );
+      const merged = dedupeEdgeTracks([
         ...onlyTamil(trendingRaw),
         ...onlyTamil(top50Raw),
         ...onlyTamil(rahmanRaw),
         ...onlyTamil(melodiesRaw),
         ...onlyTamil(yuvanRaw),
         ...onlyTamil(classicsRaw),
-      ]).slice(0, 50);
+      ]);
+      const tamil = [
+        ...merged.filter((t) => !isCompilation(t)),
+        ...merged.filter((t) => isCompilation(t)),
+      ].slice(0, 50);
       return applyShieldHeaders(
         Response.json({
           tamil,
