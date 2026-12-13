@@ -28,6 +28,7 @@ export class MicaAudioEngine {
   private userGestureUnlocked = false;
   private autoplayMuted = false;
   private shouldBePlaying = false;
+  private activeTrack: Track | null = null;
   private unmuteCleanup: (() => void) | null = null;
   private visibilityCleanup: (() => void) | null = null;
 
@@ -53,17 +54,20 @@ export class MicaAudioEngine {
     });
 
     this.audio.addEventListener('loadedmetadata', () => {
+      if (this.activeTrack) this.updateMediaSessionMetadata(this.activeTrack);
       const duration = Number.isFinite(this.audio.duration) ? this.audio.duration : 0;
       this.callbacks.onTimeUpdate(this.audio.currentTime || 0, duration);
       this.updatePositionState();
     });
 
     this.audio.addEventListener('playing', () => {
+      if (this.activeTrack) this.updateMediaSessionMetadata(this.activeTrack);
       this.callbacks.onBufferingChange(false);
       this.callbacks.onPlayStateChange(true);
       if ('mediaSession' in navigator) {
         navigator.mediaSession.playbackState = 'playing';
       }
+      this.updatePositionState();
     });
 
     this.audio.addEventListener('pause', () => {
@@ -242,6 +246,7 @@ export class MicaAudioEngine {
   }
 
   public async loadTrack(track: Track, autoPlay = true, startSec = 0): Promise<void> {
+    this.activeTrack = track;
     this.shouldBePlaying = autoPlay;
     this.callbacks.onBufferingChange(true);
     this.updateMediaSessionMetadata(track);

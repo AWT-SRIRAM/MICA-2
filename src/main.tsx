@@ -9,9 +9,17 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     reloading = true;
     window.location.reload();
   });
-  navigator.serviceWorker.getRegistrations().then((regs) => {
-    regs.forEach((reg) => void reg.update());
-  }).catch(() => {});
+  navigator.serviceWorker
+    .getRegistrations()
+    .then((regs) => {
+      regs.forEach((reg) => {
+        if (reg.waiting) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        }
+        void reg.update();
+      });
+    })
+    .catch(() => {});
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

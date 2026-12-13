@@ -45,16 +45,16 @@ const SIDEBAR_NAV_ITEMS: Array<{
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'home', label: 'Home', icon: MicaHomeIcon },
-  { id: 'search', label: 'Search', icon: MicaSearchIcon },
+  { id: 'home', label: 'Music', icon: MicaMusicDockIcon },
+  { id: 'search', label: 'Search', icon: MicaSearchDockIcon },
   { id: 'playlists', label: 'Playlists', icon: MicaPlaylistsIcon },
   { id: 'radio', label: 'Radio', icon: MicaRadioIcon },
-  { id: 'shield', label: 'YouTube', icon: MicaYouTubeIcon },
+  { id: 'shield', label: 'Video', icon: MicaVideoDockIcon },
   { id: 'shorts', label: 'Shorts', icon: MicaShortsIcon },
   ...(platformAdapter.isDesktop
     ? [{ id: 'local-cinema' as NavActionId, label: 'Local PC', icon: HardDrive }]
     : []),
-  { id: 'library', label: 'Library', icon: MicaLibraryIcon },
+  { id: 'library', label: 'Library', icon: MicaLibraryDockIcon },
   { id: 'settings', label: 'Settings', icon: MicaSettingsIcon },
 ];
 
