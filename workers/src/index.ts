@@ -735,12 +735,22 @@ export default {
             `${t.title} ${t.artist} ${t.album}`
           );
         });
-      const [trendingRaw, melodiesRaw, classicsRaw] = await Promise.all([
-        searchSaavnSongs('Latest Tamil Hit Songs Anirudh', 24),
-        searchSaavnSongs('Harris Jayaraj AR Rahman Tamil Melody', 20),
-        searchSaavnSongs('Ilayaraja Yuvan Tamil Classics', 20),
+      const [trendingRaw, top50Raw, rahmanRaw, melodiesRaw, yuvanRaw, classicsRaw] = await Promise.all([
+        searchSaavnSongs('Latest Tamil Hit Songs Anirudh', 25),
+        searchSaavnSongs('Tamil Top 50 Hits 2025', 25),
+        searchSaavnSongs('AR Rahman Tamil Hits', 25),
+        searchSaavnSongs('Harris Jayaraj Tamil Melody', 25),
+        searchSaavnSongs('Yuvan Shankar Raja Tamil Hits', 25),
+        searchSaavnSongs('Ilaiyaraaja GV Prakash Tamil Hits', 25),
       ]);
-      const tamil = dedupeEdgeTracks([...onlyTamil(trendingRaw), ...onlyTamil(melodiesRaw), ...onlyTamil(classicsRaw)]).slice(0, 50);
+      const tamil = dedupeEdgeTracks([
+        ...onlyTamil(trendingRaw),
+        ...onlyTamil(top50Raw),
+        ...onlyTamil(rahmanRaw),
+        ...onlyTamil(melodiesRaw),
+        ...onlyTamil(yuvanRaw),
+        ...onlyTamil(classicsRaw),
+      ]).slice(0, 50);
       return applyShieldHeaders(
         Response.json({
           tamil,

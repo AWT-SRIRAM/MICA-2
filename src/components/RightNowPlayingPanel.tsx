@@ -96,34 +96,8 @@ export const RightNowPlayingPanel: React.FC = () => {
         </div>
       </div>
 
-      {/* 3-Tab Switcher (Now · Lyrics · Queue — zero EQ) */}
-      <div className="px-4 pt-3 pb-2 shrink-0">
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl mica-surface">
-          {(
-            [
-              ['now', 'Now'],
-              ['lyrics', 'Lyrics'],
-              ['queue', `Queue (${queue.length})`],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap truncate cursor-pointer ${
-                tab === id
-                  ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)]'
-                  : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
       {/* Body */}
-      <div className="flex-1 overflow-y-auto px-4 pb-5 pt-2 space-y-5">
+      <div className="flex-1 overflow-y-auto px-4 pb-5 pt-4 space-y-5">
         {tab === 'now' && (
           <>
             {/* Large 1:1 Cover Artwork + Cold-Link Play Overlay */}

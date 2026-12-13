@@ -19,6 +19,7 @@ import {
   MicaPrevIcon,
   MicaQueueIcon,
   MicaShareIcon,
+  MicaShuffleIcon,
   MicaSleepMoonIcon,
 } from './MicaIcons';
 import { PlayingAudioWaveBars } from './PlayingAudioWaveBars';
@@ -360,7 +361,7 @@ export const PlayerDock: React.FC = () => {
                 : 'text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
             }`}
           >
-            <MicaDiceShuffleIcon className="w-4 h-4 shrink-0" />
+            <MicaShuffleIcon className="w-4 h-4 shrink-0" />
           </button>
 
           <button

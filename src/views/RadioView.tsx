@@ -3,6 +3,8 @@ import { Loader2, Play, Radio, Search } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import type { Track } from '../shared/types';
 import { TrackRow } from '../components/TrackRow';
+import { TrackArtwork } from '../components/TrackArtwork';
+import { CreatorCrest } from '../components/CreatorCrest';
 
 const RADIO_TAGS = [
   { label: 'Tamil', tag: 'tamil' },
@@ -71,31 +73,46 @@ export const RadioView: React.FC = () => {
             Focus &amp; Ambient 24/7
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            {curated.map((st) => (
-              <button
-                key={st.id}
-                type="button"
-                onClick={() => playTrack(st, curated)}
-                className="rounded-2xl mica-surface p-4 flex items-center justify-between gap-4 text-left hover:border-[var(--mica-border-strong)] transition-all cursor-pointer group"
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-12 h-12 rounded-xl bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] flex items-center justify-center shrink-0">
-                    <Radio className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-display text-sm font-semibold text-[var(--mica-text)] truncate">
-                      {st.title}
+            {curated.map((st) => {
+              const isKodai = st.id === 'radio:kodai-fm-100-5';
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => playTrack(st, curated)}
+                  className="rounded-2xl mica-surface p-4 flex flex-col gap-3 text-left hover:border-[var(--mica-border-strong)] transition-all cursor-pointer group"
+                >
+                  <div className="w-full flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-14 h-14 rounded-xl overflow-hidden border border-white/15 bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] flex items-center justify-center shrink-0">
+                        {st.artworkUrl ? (
+                          <TrackArtwork
+                            src={st.artworkUrl}
+                            trackId={st.id}
+                            alt={st.title}
+                            className="w-full h-full"
+                          />
+                        ) : (
+                          <Radio className="w-5 h-5" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-display text-sm font-semibold text-[var(--mica-text)] truncate">
+                          {st.title}
+                        </div>
+                        <div className="text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
+                          {st.artist}
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
-                      {st.artist}
-                    </div>
+                    <span className="w-10 h-10 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                    </span>
                   </div>
-                </div>
-                <span className="w-10 h-10 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                  <Play className="w-4 h-4 fill-current ml-0.5" />
-                </span>
-              </button>
-            ))}
+                  {isKodai ? <CreatorCrest variant="about" /> : null}
+                </button>
+              );
+            })}
           </div>
         </section>
       ) : null}

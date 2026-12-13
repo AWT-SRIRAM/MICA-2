@@ -131,10 +131,19 @@ export const MicaSearchIcon: React.FC<MicaIconProps> = ({ size = 18, ...props })
   </svg>
 );
 
+export const MicaShuffleIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41ZM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5Zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
 export const MicaPlaylistsIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
     <path
-      d="M4 6a1 1 0 0 1 1-1h10a1 1 0 1 1 0 2H5a1 1 0 0 1-1-1Zm0 4.5a1 1 0 0 1 1-1h10a1 1 0 1 1 0 2H5a1 1 0 0 1-1-1Zm0 4.5a1 1 0 0 1 1-1h6.5a1 1 0 1 1 0 2H5a1 1 0 0 1-1-1Zm12.8-5.1 4.2-1.1a.9.9 0 0 1 1.1.87V17a2.8 2.8 0 1 1-1.8-2.61V10.9l-2.7.7V18a2.8 2.8 0 1 1-1.8-2.61V10.7a.9.9 0 0 1 .68-.87Z"
+      d="M15 6H3v2h12V6Zm0 4H3v2h12v-2ZM3 16h8v-2H3v2ZM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5Z"
       fill="currentColor"
     />
   </svg>
@@ -165,9 +174,7 @@ export const MicaShortsIcon: React.FC<MicaIconProps> = ({ size = 18, ...props })
 export const MicaRadioIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
     <path
-      fillRule="evenodd"
-      clipRule="evenodd"
-      d="M12 9.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Zm-4.9-1.9a1 1 0 0 1 0 1.4 3.8 3.8 0 0 0 0 5.4 1 1 0 1 1-1.4 1.4 5.8 5.8 0 0 1 0-8.2 1 1 0 0 1 1.4 0Zm9.8 0a1 1 0 0 1 1.4 0 5.8 5.8 0 0 1 0 8.2 1 1 0 1 1-1.4-1.4 3.8 3.8 0 0 0 0-5.4 1 1 0 0 1 0-1.4ZM4.2 5a1 1 0 0 1 0 1.4 8 8 0 0 0 0 11.2 1 1 0 0 1-1.4 1.4 10 10 0 0 1 0-14 1 1 0 0 1 1.4 0Zm15.6 0a1 1 0 0 1 1.4 0 10 10 0 0 1 0 14 1 1 0 0 1-1.4-1.4 8 8 0 0 0 0-11.2 1 1 0 0 1 0-1.4Z"
+      d="M3.24 6.15C2.51 6.43 2 7.17 2 8v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8c0-1.1-.9-2-2-2H8.3l8.26-3.34L15.88 1 3.24 6.15ZM7 20a3 3 0 1 1 0-6 3 3 0 0 1 0 6Zm13-8h-2v-2h-2v2H4V8h16v4Z"
       fill="currentColor"
     />
   </svg>
@@ -175,10 +182,10 @@ export const MicaRadioIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) 
 
 export const MicaLibraryIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
-    <rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2" fill="currentColor" />
-    <rect x="13" y="3.5" width="7.5" height="7.5" rx="2" fill="currentColor" />
-    <rect x="3.5" y="13" width="7.5" height="7.5" rx="2" fill="currentColor" />
-    <rect x="13" y="13" width="7.5" height="7.5" rx="2" fill="currentColor" />
+    <path
+      d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6Zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2Zm-2 9h-3v4.5a2.5 2.5 0 1 1-2-2.45V7h5v4Z"
+      fill="currentColor"
+    />
   </svg>
 );
 
@@ -194,9 +201,7 @@ export const MicaJamIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) =>
 export const MicaSettingsIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
     <path
-      fillRule="evenodd"
-      clipRule="evenodd"
-      d="M10.3 3.2a1.7 1.7 0 0 1 3.4 0l.2 1.2c.5.15.98.35 1.43.6l1-.7a1.7 1.7 0 0 1 2.4 2.4l-.7 1c.25.45.45.93.6 1.43l1.2.2a1.7 1.7 0 0 1 0 3.4l-1.2.2a6.9 6.9 0 0 1-.6 1.43l.7 1a1.7 1.7 0 0 1-2.4 2.4l-1-.7c-.45.25-.93.45-1.43.6l-.2 1.2a1.7 1.7 0 0 1-3.4 0l-.2-1.2a6.9 6.9 0 0 1-1.43-.6l-1 .7a1.7 1.7 0 0 1-2.4-2.4l.7-1a6.9 6.9 0 0 1-.6-1.43l-1.2-.2a1.7 1.7 0 0 1 0-3.4l1.2-.2c.15-.5.35-.98.6-1.43l-.7-1a1.7 1.7 0 0 1 2.4-2.4l1 .7c.45-.25.93-.45 1.43-.6l.2-1.2ZM12 9.1a2.9 2.9 0 1 0 0 5.8 2.9 2.9 0 0 0 0-5.8Z"
+      d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.07.63-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58ZM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2Z"
       fill="currentColor"
     />
   </svg>

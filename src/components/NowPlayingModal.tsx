@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   Heart,
+  MoreVertical,
   Pause,
   Play,
   Repeat1,
@@ -11,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import {
-  MicaDiceShuffleIcon,
+  MicaCastIcon,
   MicaDownloadIcon,
   MicaLoopIcon,
   MicaLyricsIcon,
@@ -19,6 +20,7 @@ import {
   MicaPrevIcon,
   MicaQueueIcon,
   MicaShareIcon,
+  MicaShuffleIcon,
   MicaSleepMoonIcon,
 } from './MicaIcons';
 import { MicaSeekBar } from './MicaSeekBar';
@@ -64,6 +66,7 @@ export const NowPlayingModal: React.FC = () => {
   const [dragY, setDragY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [rightTab, setRightTab] = useState<'upnext' | 'lyrics'>('upnext');
   const touchStartYRef = useRef(0);
   const touchStartTimeRef = useRef(0);
@@ -194,17 +197,51 @@ export const NowPlayingModal: React.FC = () => {
               {currentTrack.album || 'Single'}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setNowPlayingOpen(false);
-              toggleDrawer('queue');
-            }}
-            className="w-10 h-10 rounded-full mica-surface flex items-center justify-center text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
-            aria-label="Open Queue"
-          >
-            <MicaQueueIcon className="w-4 h-4" />
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMoreMenuOpen((v) => !v)}
+              className="w-10 h-10 rounded-full mica-surface flex items-center justify-center text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+              aria-label="More options"
+            >
+              <MoreVertical className="w-4 h-4" />
+            </button>
+            {moreMenuOpen ? (
+              <div className="absolute right-0 mt-2 z-50 w-44 rounded-2xl bg-[#141821] border border-white/15 p-1.5 shadow-2xl space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    setNowPlayingOpen(false);
+                    toggleDrawer('queue');
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-white hover:bg-white/10 cursor-pointer"
+                >
+                  Playing Queue
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    cycleRepeat();
+                    setMoreMenuOpen(false);
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-white hover:bg-white/10 cursor-pointer"
+                >
+                  Loop: {repeat === 'one' ? 'One' : repeat === 'all' ? 'All' : 'Off'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void shareTrack(currentTrack);
+                    setMoreMenuOpen(false);
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-white hover:bg-white/10 cursor-pointer"
+                >
+                  Share Song Code
+                </button>
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
 
@@ -276,7 +313,7 @@ export const NowPlayingModal: React.FC = () => {
                   shuffle ? 'text-[var(--mica-accent)]' : 'text-white/65 hover:text-white'
                 }`}
               >
-                <MicaDiceShuffleIcon className="w-4 h-4" />
+                <MicaShuffleIcon className="w-5 h-5" />
               </button>
               <button
                 type="button"
@@ -318,41 +355,53 @@ export const NowPlayingModal: React.FC = () => {
               </button>
             </div>
 
-            {/* Utility Actions + Desktop Volume */}
-            <div className="flex items-center justify-center lg:justify-between gap-5 pt-1 text-white/75">
-              <div className="flex items-center gap-5">
+            {/* Utility Actions (Cast, Lyrics, Download, Share) + Desktop Volume */}
+            <div className="flex items-center justify-between lg:justify-between gap-4 pt-1 text-white/75">
+              <div className="flex items-center justify-between w-full lg:w-auto lg:gap-5">
                 <button
                   type="button"
-                  onClick={cycleRepeat}
-                  aria-label={`Repeat: ${repeat}`}
-                  className={`inline-flex items-center gap-1.5 text-xs cursor-pointer ${
-                    repeat !== 'off' ? 'text-[var(--mica-accent)]' : 'hover:text-white'
-                  }`}
+                  onClick={() => void shareTrack(currentTrack)}
+                  aria-label="Cast or Share Device"
+                  title="Cast / Share"
+                  className="w-9 h-9 rounded-full flex items-center justify-center hover:text-white cursor-pointer"
                 >
-                  {repeat === 'one' ? (
-                    <Repeat1 className="w-4 h-4" />
-                  ) : (
-                    <MicaLoopIcon className="w-4 h-4" />
-                  )}
-                  {repeat === 'one' ? 'Repeat 1' : repeat === 'all' ? 'Repeat All' : 'Repeat'}
+                  <MicaCastIcon className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+                      setRightTab('lyrics');
+                    } else {
+                      setNowPlayingOpen(false);
+                      toggleDrawer('lyrics');
+                    }
+                  }}
+                  aria-label="Lyrics"
+                  title="Lyrics"
+                  className="w-9 h-9 rounded-full flex items-center justify-center hover:text-white cursor-pointer"
+                >
+                  <MicaLyricsIcon className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   onClick={() => void toggleOfflineTrack(currentTrack)}
-                  className={`inline-flex items-center gap-1.5 text-xs cursor-pointer ${
+                  aria-label={isOffline ? 'Saved offline' : 'Download'}
+                  title={isOffline ? 'Saved offline' : 'Download'}
+                  className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
                     isOffline ? 'text-[var(--mica-accent)]' : 'hover:text-white'
                   }`}
                 >
                   <MicaDownloadIcon className="w-4 h-4" />
-                  {isOffline ? 'Saved' : 'Download'}
                 </button>
                 <button
                   type="button"
                   onClick={() => void shareTrack(currentTrack)}
-                  className="inline-flex items-center gap-1.5 text-xs hover:text-white cursor-pointer"
+                  aria-label="Share"
+                  title="Share"
+                  className="w-9 h-9 rounded-full flex items-center justify-center hover:text-white cursor-pointer"
                 >
                   <MicaShareIcon className="w-4 h-4" />
-                  Share
                 </button>
               </div>
 

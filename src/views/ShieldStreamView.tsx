@@ -660,6 +660,7 @@ export const ShieldStreamView: React.FC = () => {
               <iframe
                 src={resolved.embedUrl}
                 title={resolved.title}
+                sandbox="allow-scripts allow-same-origin allow-presentation"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                 allowFullScreen
                 referrerPolicy="strict-origin-when-cross-origin"

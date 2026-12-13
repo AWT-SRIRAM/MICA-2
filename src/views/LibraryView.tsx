@@ -145,6 +145,23 @@ export const LibraryView: React.FC = () => {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              onClick={() => {
+                dismissMobileKeypad();
+                setTab('history');
+                setSelectedPlaylistId(null);
+              }}
+              title="Recent History"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-full mica-surface text-xs font-medium cursor-pointer ${
+                tab === 'history'
+                  ? 'text-[var(--mica-accent)] border-[var(--mica-accent)]'
+                  : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+              }`}
+            >
+              <History className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Recent</span>
+            </button>
+            <button
+              type="button"
               onClick={handleExportBackup}
               title="Export Library Backup (JSON)"
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full mica-surface text-xs font-medium text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
@@ -257,37 +274,6 @@ export const LibraryView: React.FC = () => {
             <div className="font-display text-sm sm:text-base font-bold text-white">Your Playlists</div>
             <div className="text-xs text-white/80 mt-0.5 font-tabular">{playlists.length} saved</div>
           </button>
-        </div>
-
-        {/* Pill Tabs */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          {(
-            [
-              ['favorites', 'Liked Songs', Heart],
-              ['playlists', 'Playlists', ListMusic],
-              ['jam', 'Jam Sync', MicaJamIcon],
-              ['downloaded', 'Offline', Download],
-              ['history', 'Recent', History],
-            ] as const
-          ).map(([id, label, Icon]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
-                dismissMobileKeypad();
-                setTab(id);
-                if (id !== 'playlists') setSelectedPlaylistId(null);
-              }}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                tab === id
-                  ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] shadow-sm'
-                  : 'mica-surface text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {label}
-            </button>
-          ))}
         </div>
       </div>
 
