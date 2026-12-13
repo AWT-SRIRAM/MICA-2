@@ -2,6 +2,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import {
   Heart,
   Loader2,
+  PanelRight,
   Pause,
   Play,
   Repeat1,
@@ -38,6 +39,8 @@ export const PlayerDock: React.FC = () => {
     sleepTimerSec,
     activeDrawer,
     toggleDrawer,
+    rightPanelOpen,
+    setRightPanelOpen,
     setNowPlayingOpen,
     togglePlay,
     playNext,
@@ -46,6 +49,7 @@ export const PlayerDock: React.FC = () => {
     setVolume,
     toggleMute,
     toggleShuffle,
+    playRandomTamilSong,
     cycleRepeat,
     favoriteIds,
     offlineTrackIds,
@@ -65,10 +69,11 @@ export const PlayerDock: React.FC = () => {
   const [showRemaining, setShowRemaining] = useState(false);
   const [isDraggingVolume, setIsDraggingVolume] = useState(false);
 
-  const effectiveDuration = duration || currentTrack?.durationSec || 0;
+  const isLive = Boolean(currentTrack?.isLive || currentTrack?.id === 'kodai-fm-1005' || currentTrack?.id?.startsWith('radio-'));
+  const effectiveDuration = isLive ? 0 : duration || currentTrack?.durationSec || 0;
   const isFav = currentTrack ? favoriteIds.has(currentTrack.id) : false;
   const listenerLocked = Boolean(jamRoom && !isJamHost);
-  const timelineDisabled = !currentTrack || listenerLocked || effectiveDuration <= 0;
+  const timelineDisabled = !currentTrack || listenerLocked || isLive || effectiveDuration <= 0;
 
   const displayedTime = isScrubbing ? scrubSec : Math.min(currentTime, effectiveDuration || currentTime);
   const progressPct =
@@ -249,11 +254,17 @@ export const PlayerDock: React.FC = () => {
         <div className="flex items-center justify-center gap-2 sm:gap-3">
           <button
             type="button"
-            onClick={toggleShuffle}
+            onClick={() => {
+              if (!currentTrack) {
+                void playRandomTamilSong();
+              } else {
+                toggleShuffle();
+              }
+            }}
             disabled={listenerLocked}
-            aria-label={shuffle ? 'Disable random shuffle' : 'Enable random shuffle'}
+            aria-label={!currentTrack ? 'Play random Tamil song' : shuffle ? 'Disable random shuffle' : 'Enable random shuffle'}
             aria-pressed={shuffle}
-            title={shuffle ? 'Random / Shuffle ON' : 'Random / Shuffle OFF'}
+            title={!currentTrack ? 'Play random Tamil song' : shuffle ? 'Random / Shuffle ON' : 'Random / Shuffle OFF'}
             className={`flex w-8 h-8 items-center justify-center rounded-lg transition-colors cursor-pointer disabled:opacity-40 ${
               shuffle
                 ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)]'
@@ -400,18 +411,24 @@ export const PlayerDock: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setShowRemaining((v) => !v)}
-            title={showRemaining ? 'Show total duration' : 'Show remaining time'}
-            className="font-tabular text-[11px] text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] w-11 text-left shrink-0 transition-colors cursor-pointer"
+            onClick={() => !isLive && setShowRemaining((v) => !v)}
+            title={isLive ? 'Live Broadcast' : showRemaining ? 'Show total duration' : 'Show remaining time'}
+            className={`font-tabular text-[11px] w-11 text-left shrink-0 transition-colors ${
+              isLive
+                ? 'text-[var(--mica-accent)] font-bold uppercase tracking-wider'
+                : 'text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] cursor-pointer'
+            }`}
           >
-            {showRemaining && effectiveDuration > 0
-              ? `-${formatDuration(remainingSec)}`
-              : formatDuration(effectiveDuration)}
+            {isLive
+              ? 'LIVE'
+              : showRemaining && effectiveDuration > 0
+                ? `-${formatDuration(remainingSec)}`
+                : formatDuration(effectiveDuration)}
           </button>
         </div>
       </div>
 
-      {/* Right: Lyrics, 10-Band EQ, Queue & Interactive Volume */}
+      {/* Right: Lyrics, Queue, Side Panel & Interactive Volume */}
       <div className="flex items-center justify-end gap-1.5 w-[28%] max-w-[300px]">
         {sleepTimerSec !== null ? (
           <span className="hidden xl:inline-flex items-center gap-1 font-tabular text-[11px] text-[var(--mica-accent)] mr-1 whitespace-nowrap">
@@ -446,6 +463,20 @@ export const PlayerDock: React.FC = () => {
           }`}
         >
           <MicaQueueIcon className="w-4 h-4" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setRightPanelOpen(!rightPanelOpen)}
+          aria-label="Toggle Now Playing side panel"
+          title="Now Playing Side Panel"
+          className={`hidden lg:flex w-9 h-9 items-center justify-center rounded-lg transition-colors cursor-pointer ${
+            rightPanelOpen
+              ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)]'
+              : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+          }`}
+        >
+          <PanelRight className="w-4 h-4" />
         </button>
 
         <div className="hidden md:flex items-center gap-2 ml-2 pl-2 border-l border-[var(--mica-border)]">

@@ -3,11 +3,14 @@ import {
   ArrowLeft,
   HardDrive,
   ListMusic,
+  PanelRight,
   Plus,
+  Radio,
 } from 'lucide-react';
 import { MicaProvider, useMica, type ActiveView } from './context/MicaContext';
 import { platformAdapter } from './platform/adapter';
 import {
+  MicaDiceShuffleIcon,
   MicaHomeIcon,
   MicaJamIcon,
   MicaLibraryIcon,
@@ -18,11 +21,11 @@ import {
   MicaShortsIcon,
   MicaYouTubeIcon,
 } from './components/MicaIcons';
-import { IntroTourModal } from './components/IntroTourModal';
 import { NowPlayingModal } from './components/NowPlayingModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PlayerDock } from './components/PlayerDock';
 import { PlayerDrawers } from './components/PlayerDrawers';
+import { RightNowPlayingPanel } from './components/RightNowPlayingPanel';
 import { HomeView } from './views/HomeView';
 import { SearchView } from './views/SearchView';
 import { RadioView } from './views/RadioView';
@@ -54,7 +57,7 @@ const SIDEBAR_NAV_ITEMS: Array<{
 ];
 
 const MOBILE_NAV_ITEMS = SIDEBAR_NAV_ITEMS.filter((item) =>
-  ['home', 'search', 'playlists', 'shield', 'library'].includes(item.id)
+  ['home', 'search', 'shield', 'library'].includes(item.id)
 );
 
 const MicaShell: React.FC = () => {
@@ -70,6 +73,11 @@ const MicaShell: React.FC = () => {
     setLibraryTab,
     openInShield,
     createPlaylist,
+    playKodaiFm,
+    playRandomTamilSong,
+    rightPanelOpen,
+    setRightPanelOpen,
+    currentTrack,
     jamRoom,
     toast,
   } = useMica();
@@ -107,22 +115,6 @@ const MicaShell: React.FC = () => {
     return activeView === navId;
   };
   const [sidebarPlName, setSidebarPlName] = useState('');
-  const [tourOpen, setTourOpen] = useState(() => {
-    try {
-      return !localStorage.getItem('mica:intro_seen_v1');
-    } catch {
-      return false;
-    }
-  });
-
-  const closeTour = () => {
-    setTourOpen(false);
-    try {
-      localStorage.setItem('mica:intro_seen_v1', '1');
-    } catch {
-      // ignore storage failure
-    }
-  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -162,8 +154,8 @@ const MicaShell: React.FC = () => {
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden mica-canvas-bg flex flex-col">
-      {/* Main Row: 248px Left Sidebar + Workspace */}
+    <div className="h-[100dvh] w-screen overflow-hidden mica-canvas-bg flex flex-col">
+      {/* Main Row: 248px Left Sidebar + Workspace + Right Now Playing Panel */}
       <div className="flex-1 min-h-0 flex">
         {/* 248px Desktop/Laptop Sidebar */}
         <aside className="mica-sidebar hidden md:flex w-[248px] shrink-0 flex-col justify-between p-4 gap-3">
@@ -214,6 +206,25 @@ const MicaShell: React.FC = () => {
                 );
               })}
             </nav>
+
+            {/* Pinned Kodai 100.5 FM One-Tap Launcher */}
+            <button
+              type="button"
+              onClick={playKodaiFm}
+              className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer border ${
+                currentTrack?.id === 'kodai-fm-1005'
+                  ? 'bg-[var(--mica-accent-soft)] border-[var(--mica-accent)] text-[var(--mica-accent)]'
+                  : 'mica-surface border-[var(--mica-border)] text-[var(--mica-text)] hover:border-[var(--mica-accent)]'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Radio className="w-4 h-4 text-[var(--mica-accent)] shrink-0" />
+                <span className="truncate">Kodai 100.5 FM</span>
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-[9px] font-bold uppercase tracking-wider shrink-0">
+                Live
+              </span>
+            </button>
 
             {/* Custom Playlists */}
             <div className="pt-4 border-t border-[var(--mica-border)] flex-1 min-h-0 flex flex-col">
@@ -334,6 +345,16 @@ const MicaShell: React.FC = () => {
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
+                    onClick={() => void playRandomTamilSong()}
+                    aria-label="Random Tamil Song"
+                    title="Random Tamil Song"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full mica-surface text-[var(--mica-text-secondary)] hover:text-[var(--mica-accent)] hover:border-[var(--mica-accent)] text-xs font-medium transition-colors cursor-pointer"
+                  >
+                    <MicaDiceShuffleIcon className="w-3.5 h-3.5 text-[var(--mica-accent)]" />
+                    <span className="hidden sm:inline">Dice</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setActiveView('radio')}
                     aria-label="Open Live Radio"
                     title="Live Radio (Kodai FM 100.5)"
@@ -355,6 +376,19 @@ const MicaShell: React.FC = () => {
                   </button>
                   <button
                     type="button"
+                    onClick={() => setRightPanelOpen(!rightPanelOpen)}
+                    aria-label="Toggle Now Playing side panel"
+                    title="Toggle Now Playing Panel"
+                    className={`hidden lg:flex w-9 h-9 items-center justify-center rounded-full mica-surface cursor-pointer transition-colors ${
+                      rightPanelOpen
+                        ? 'text-[var(--mica-accent)] border-[var(--mica-accent)]'
+                        : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                    }`}
+                  >
+                    <PanelRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setActiveView('jam')}
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] transition-colors whitespace-nowrap cursor-pointer shadow-sm"
                   >
@@ -371,17 +405,19 @@ const MicaShell: React.FC = () => {
               {activeView === 'local-cinema' && platformAdapter.isDesktop && <DesktopCinemaView />}
               {activeView === 'library' && <LibraryView />}
               {activeView === 'jam' && <JamSyncView />}
-              {activeView === 'settings' && <SettingsView onReplayTour={() => setTourOpen(true)} />}
+              {activeView === 'settings' && <SettingsView />}
             </div>
           </main>
         </div>
+
+        {/* Right Now Playing Panel (Desktop lg+) */}
+        <RightNowPlayingPanel />
       </div>
 
-      {/* Rose-Glow Intro Feature Tour & Spotify-Style Now Playing Modal */}
-      <IntroTourModal open={tourOpen} onClose={closeTour} />
+      {/* Spotify-Style Now Playing Modal */}
       <NowPlayingModal />
 
-      {/* Slide-over Drawers (10-Band EQ, Synced Lyrics, Queue) */}
+      {/* Slide-over Drawers (Synced Lyrics, Queue) */}
       <PlayerDrawers />
 
       {/* Persistent 80px Bottom Player Dock */}
@@ -390,7 +426,7 @@ const MicaShell: React.FC = () => {
       {/* Mobile Bottom Navigation Bar (< md) */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden mica-dock border-t border-[var(--mica-border)] grid grid-cols-5 h-14 shrink-0 z-30"
+        className="md:hidden mica-dock border-t border-[var(--mica-border)] grid grid-cols-4 min-h-14 pb-[env(safe-area-inset-bottom)] shrink-0 z-30"
       >
         {MOBILE_NAV_ITEMS.map(({ id, label, icon: Icon }) => {
           const active = isNavActive(id);

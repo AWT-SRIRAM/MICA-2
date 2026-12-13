@@ -52,17 +52,6 @@ const YOUTUBE_FEED_TABS = [
   { id: 'lofi', label: 'Lo-Fi & BGM', query: 'Tamil movie BGM orchestral lofi visuals' },
 ];
 
-const DEMO_DIRECT_STREAMS = [
-  {
-    label: 'HLS Live Test Stream (Mux 1080p)',
-    url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
-  },
-  {
-    label: 'MP4 Reference Stream (Big Buck Bunny)',
-    url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
-  },
-];
-
 type AspectMode = 'fit' | 'fill' | '16:9' | '4:3';
 
 function loadRecentStreams(): RecentStreamItem[] {
@@ -125,8 +114,6 @@ export const ShieldStreamView: React.FC = () => {
     }
   });
   const [subtitleBgEnabled, setSubtitleBgEnabled] = useState(true);
-  const [translatingSubtitles, setTranslatingSubtitles] = useState(false);
-  const [translateTargetLang, setTranslateTargetLang] = useState('Tamil');
   const [ccPanelOpen, setCcPanelOpen] = useState(false);
   const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
   const [videoZoom, setVideoZoom] = useState(1);
@@ -481,45 +468,6 @@ export const ShieldStreamView: React.FC = () => {
       notify(`Loaded ${parsed.length} subtitle cues from ${file.name}.`, 'accent');
     } catch {
       notify('Could not read subtitle file.', 'error');
-    }
-  };
-
-  const handleTranslateSubtitles = async () => {
-    if (!rawSubtitleText.trim()) {
-      notify('Load an .SRT or .VTT subtitle file first.', 'error');
-      return;
-    }
-    setTranslatingSubtitles(true);
-    try {
-      const res = await fetch('/api/ai/subtitles/translate', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'MICA',
-        },
-        body: JSON.stringify({
-          srtContent: rawSubtitleText.slice(0, 12000),
-          targetLanguage: translateTargetLang,
-        }),
-      });
-      const data = (await res.json()) as { translated?: string; error?: string };
-      if (!res.ok || !data.translated) {
-        notify(data.error || 'Unlock AI Access in Settings to translate subtitles.', 'error');
-        return;
-      }
-      const parsed = parseSubtitleCues(data.translated);
-      if (parsed.length > 0) {
-        setSecondaryCues(parsed);
-        setSubtitlesEnabled(true);
-        notify(`Dual ${translateTargetLang} subtitles ready (${parsed.length} cues).`, 'accent');
-      } else {
-        notify('Translated subtitle text could not be parsed.', 'error');
-      }
-    } catch {
-      notify('Subtitle translation request failed.', 'error');
-    } finally {
-      setTranslatingSubtitles(false);
     }
   };
 
@@ -879,42 +827,6 @@ export const ShieldStreamView: React.FC = () => {
                             </span>
                           </button>
                         </div>
-
-                        {/* AI Dual Subtitle Translation */}
-                        {subtitleCues.length > 0 ? (
-                          <div className="space-y-2 pt-1.5 border-t border-[var(--mica-border)]">
-                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--mica-text-secondary)]">
-                              <Languages className="w-3.5 h-3.5 text-[var(--mica-accent)]" />
-                              AI Dual Subtitles
-                            </div>
-                            <div className="flex gap-1.5">
-                              <select
-                                value={translateTargetLang}
-                                onChange={(e) => setTranslateTargetLang(e.target.value)}
-                                className="flex-1 min-w-0 px-2 py-1.5 rounded-lg bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-[11px] text-[var(--mica-text)]"
-                              >
-                                <option value="Tamil">Tamil</option>
-                                <option value="English">English</option>
-                                <option value="Hindi">Hindi</option>
-                                <option value="Spanish">Spanish</option>
-                                <option value="Japanese">Japanese</option>
-                              </select>
-                              <button
-                                type="button"
-                                disabled={translatingSubtitles}
-                                onClick={() => void handleTranslateSubtitles()}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
-                              >
-                                {translatingSubtitles ? (
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                ) : (
-                                  <Sparkles className="w-3 h-3" />
-                                )}
-                                Translate
-                              </button>
-                            </div>
-                          </div>
-                        ) : null}
                       </div>
                     ) : null}
                   </div>
@@ -1177,33 +1089,9 @@ export const ShieldStreamView: React.FC = () => {
         </section>
       ) : null}
 
-      {/* Direct Streams & Recent Network Streams */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-6 rounded-2xl mica-surface p-5 space-y-3">
-          <h2 className="font-display text-sm font-semibold text-[var(--mica-text)]">
-            Direct HLS / MP4 Streams
-          </h2>
-          <div className="space-y-1.5">
-            {DEMO_DIRECT_STREAMS.map((demo) => (
-              <button
-                key={demo.url}
-                type="button"
-                onClick={() => {
-                  setInput(demo.url);
-                  void resolveAndPlayUrl(demo.url);
-                }}
-                className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] hover:border-[var(--mica-accent)] text-left transition-colors cursor-pointer"
-              >
-                <span className="text-xs font-medium text-[var(--mica-text)] truncate">
-                  {demo.label}
-                </span>
-                <Play className="w-3.5 h-3.5 text-[var(--mica-accent)] shrink-0" />
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="lg:col-span-6 rounded-2xl mica-surface p-5 space-y-3">
+      {/* Recent Network Streams */}
+      {recentStreams.length > 0 ? (
+        <div className="rounded-2xl mica-surface p-5 space-y-3">
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-2 font-display text-sm font-semibold text-[var(--mica-text)]">
               <Clock className="w-4 h-4 text-[var(--mica-accent)]" />
@@ -1250,7 +1138,7 @@ export const ShieldStreamView: React.FC = () => {
             </div>
           )}
         </div>
-      </div>
+      ) : null}
     </div>
   );
 };

@@ -26,12 +26,12 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'MICA Music',
+          name: 'MICA',
           short_name: 'MICA',
           description:
-            'Installable music streaming PWA with 10-band EQ, synced lyrics, Jam Sync rooms, and TOTP-gated AI discovery.',
-          theme_color: '#03060C',
-          background_color: '#03060C',
+            'Ad-free music, Kodai 100.5 FM live radio, Shield video, synced lyrics, and Jam Sync.',
+          theme_color: '#000000',
+          background_color: '#000000',
           display: 'standalone',
           start_url: '/',
           scope: '/',

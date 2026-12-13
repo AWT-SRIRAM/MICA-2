@@ -20,7 +20,13 @@ export const JamSyncView: React.FC = () => {
 
   const [displayName, setDisplayName] = useState('Sriram');
   const [hostMode, setHostMode] = useState<JamBridgeMode>('android-ntfy');
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('jam')?.trim().toUpperCase() || '';
+    } catch {
+      return '';
+    }
+  });
   const [copied, setCopied] = useState(false);
 
   const normalizedJoin = joinCode.trim().toUpperCase();

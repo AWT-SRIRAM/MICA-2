@@ -5,11 +5,6 @@ import http from 'node:http';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import {
-  generateAiMusicDiscovery,
-  transcribeAudioChunkWithGemini,
-  translateSubtitlesWithGemini,
-} from './server/aiDiscovery.js';
 import { attachJamSyncServer } from './server/jamSync.js';
 import {
   decodeAndResolveMicaShare,
@@ -32,18 +27,6 @@ import {
   searchYouTubeVideos,
   validatePublicStreamUrl,
 } from './server/streamResolver.js';
-import {
-  AI_COOKIE_NAME,
-  AI_SESSION_MAX_AGE_MS,
-  checkUnlockRateLimit,
-  getActiveTotpSecret,
-  getOrCreateSetupEnrollment,
-  isSetupNeeded,
-  resetUnlockRateLimit,
-  signAiSessionToken,
-  verifyAiSessionToken,
-  verifyAndUnlockTotp,
-} from './server/totp.js';
 import type { MusicProvider } from './src/shared/types.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -79,52 +62,31 @@ function verifySameOriginOrHeader(req: Request, res: Response, next: NextFunctio
   res.status(403).json({ error: 'Cross-site request rejected.' });
 }
 
-function setAiSessionCookie(req: Request, res: Response, token: string): void {
-  const isHttps = req.secure || req.get('x-forwarded-proto') === 'https';
-  if (isHttps) {
-    const maxAgeSec = Math.floor(AI_SESSION_MAX_AGE_MS / 1000);
-    res.setHeader(
-      'Set-Cookie',
-      `${AI_COOKIE_NAME}=${token}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${maxAgeSec}`
-    );
-  } else {
-    res.cookie(AI_COOKIE_NAME, token, {
-      httpOnly: true,
-      secure: false,
-      sameSite: 'lax',
-      path: '/',
-      maxAge: AI_SESSION_MAX_AGE_MS,
-    });
-  }
-}
-
-function clearAiSessionCookie(req: Request, res: Response): void {
-  const isHttps = req.secure || req.get('x-forwarded-proto') === 'https';
-  if (isHttps) {
-    res.setHeader(
-      'Set-Cookie',
-      `${AI_COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0`
-    );
-  } else {
-    res.clearCookie(AI_COOKIE_NAME, { path: '/', httpOnly: true, sameSite: 'lax' });
-  }
-}
-
-function requireAiAccess(req: Request, res: Response, next: NextFunction): void {
-  const session = verifyAiSessionToken(req.cookies?.[AI_COOKIE_NAME]);
-  if (!session.valid) {
-    res.status(401).json({
-      error: 'AI Access is locked. Unlock it in Settings -> AI Access with your Authenticator code.',
-      code: 'AI_LOCKED',
-    });
-    return;
-  }
-  next();
-}
-
 // ============================================================================
 // 1. MUSIC GATEWAY ROUTES (/api/music/*)
 // ============================================================================
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, shield: 'active' });
+});
+
+app.get('/api/music/suggestions', async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+  if (!q) {
+    res.json({ suggestions: [] });
+    return;
+  }
+  try {
+    const upstream = await fetch(
+      `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${encodeURIComponent(q)}`,
+      { signal: AbortSignal.timeout(2500) }
+    );
+    const json = (await upstream.json()) as [string, string[]];
+    res.json({ suggestions: Array.isArray(json?.[1]) ? json[1].slice(0, 8) : [] });
+  } catch {
+    res.json({ suggestions: [] });
+  }
+});
 
 app.get('/api/music/home', async (_req, res) => {
   try {
@@ -540,95 +502,7 @@ app.post('/api/share/decode', verifySameOriginOrHeader, async (req, res) => {
 });
 
 // ============================================================================
-// 2. AI ACCESS TOTP GATE & GEMINI ROUTES (/api/ai/*)
-// ============================================================================
-
-app.get('/api/ai/status', (req, res) => {
-  const { configuredViaEnv } = getActiveTotpSecret();
-  const session = verifyAiSessionToken(req.cookies?.[AI_COOKIE_NAME]);
-  res.json({
-    unlocked: session.valid,
-    configuredViaEnv,
-    needsSetup: isSetupNeeded(),
-    expiresAt: session.expiresAt,
-  });
-});
-
-app.get('/api/ai/setup', async (_req, res) => {
-  const setup = await getOrCreateSetupEnrollment();
-  if (!setup) {
-    res.status(409).json({
-      error: 'Authenticator secret is already configured.',
-    });
-    return;
-  }
-  res.json(setup);
-});
-
-app.post('/api/ai/unlock', verifySameOriginOrHeader, (req, res) => {
-  const ip = req.ip || 'unknown';
-  const rate = checkUnlockRateLimit(ip);
-  if (!rate.allowed) {
-    res.status(429).json({
-      error: `Too many verification attempts. Try again in ${rate.retryAfterSec}s.`,
-    });
-    return;
-  }
-
-  const code = typeof req.body?.code === 'string' ? req.body.code : '';
-  const result = verifyAndUnlockTotp(code);
-  if (!result.valid) {
-    res.status(401).json({ error: result.reason || 'Invalid Authenticator code.' });
-    return;
-  }
-
-  resetUnlockRateLimit(ip);
-  const { token, expiresAt } = signAiSessionToken();
-  setAiSessionCookie(req, res, token);
-
-  const { configuredViaEnv } = getActiveTotpSecret();
-  res.json({
-    unlocked: true,
-    configuredViaEnv,
-    needsSetup: false,
-    expiresAt,
-  });
-});
-
-app.post('/api/ai/lock', verifySameOriginOrHeader, (req, res) => {
-  clearAiSessionCookie(req, res);
-  const { configuredViaEnv } = getActiveTotpSecret();
-  res.json({
-    unlocked: false,
-    configuredViaEnv,
-    needsSetup: isSetupNeeded(),
-  });
-});
-
-app.post('/api/ai/discover', verifySameOriginOrHeader, requireAiAccess, async (req, res) => {
-  const language = typeof req.body?.language === 'string' ? req.body.language : 'Tamil';
-  const mood = typeof req.body?.mood === 'string' ? req.body.mood : 'Late Night Chill';
-  const recentTracks = Array.isArray(req.body?.recentTracks)
-    ? req.body.recentTracks
-        .filter(
-          (t: unknown): t is { title: string; artist: string } =>
-            Boolean(t && typeof (t as { title?: unknown }).title === 'string')
-        )
-        .slice(0, 8)
-    : [];
-
-  try {
-    const discovery = await generateAiMusicDiscovery({ language, mood, recentTracks });
-    res.json(discovery);
-  } catch (err) {
-    res.status(502).json({
-      error: err instanceof Error ? err.message : 'AI Discovery request failed.',
-    });
-  }
-});
-
-// ============================================================================
-// 3. DESKTOP-ONLY COMPANION ROUTES (/api/subtitles/* & AI Auto-Subtitles)
+// 2. DESKTOP-ONLY COMPANION ROUTES (/api/subtitles/*)
 //    Used exclusively by the Windows 10/11 Tauri v2 + libmpv desktop client.
 // ============================================================================
 
@@ -663,41 +537,6 @@ app.get('/api/subtitles/search', async (req, res) => {
     res.status(upstream.status).json(data);
   } catch {
     res.status(502).json({ error: 'Online subtitle provider unavailable.' });
-  }
-});
-
-app.post('/api/ai/subtitles/translate', verifySameOriginOrHeader, requireAiAccess, async (req, res) => {
-  const srtContent = typeof req.body?.srtContent === 'string' ? req.body.srtContent : '';
-  const targetLanguage =
-    typeof req.body?.targetLanguage === 'string' ? req.body.targetLanguage : 'English';
-  if (!srtContent.trim()) {
-    res.status(400).json({ error: 'Missing SRT subtitle payload.' });
-    return;
-  }
-  try {
-    const translated = await translateSubtitlesWithGemini({ srtContent, targetLanguage });
-    res.json({ translated });
-  } catch (err) {
-    res.status(502).json({
-      error: err instanceof Error ? err.message : 'Subtitle translation failed.',
-    });
-  }
-});
-
-app.post('/api/ai/subtitles/transcribe', verifySameOriginOrHeader, requireAiAccess, async (req, res) => {
-  const base64Audio = typeof req.body?.base64Audio === 'string' ? req.body.base64Audio : '';
-  const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType : 'audio/mp3';
-  if (!base64Audio) {
-    res.status(400).json({ error: 'Missing audio payload.' });
-    return;
-  }
-  try {
-    const transcript = await transcribeAudioChunkWithGemini({ base64Audio, mimeType });
-    res.json({ transcript });
-  } catch (err) {
-    res.status(502).json({
-      error: err instanceof Error ? err.message : 'Audio transcription failed.',
-    });
   }
 });
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Download,
   Heart,
@@ -8,6 +8,7 @@ import {
   Play,
   Plus,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import { TrackArtwork } from '../components/TrackArtwork';
@@ -36,6 +37,10 @@ export const LibraryView: React.FC = () => {
     setActiveView,
     sharePlaylist,
     decodeAndApplyShare,
+    importPlaylistWithTracks,
+    exportLibraryBackup,
+    importLibraryBackup,
+    notify,
   } = useMica();
 
   const [newName, setNewName] = useState('');
@@ -44,6 +49,7 @@ export const LibraryView: React.FC = () => {
   const [importing, setImporting] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
 
   const activePlaylist = playlists.find((p) => p.id === selectedPlaylistId) || null;
 
@@ -58,10 +64,31 @@ export const LibraryView: React.FC = () => {
 
   const handleImportCode = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!importCode.trim() || importing) return;
+    const raw = importCode.trim();
+    if (!raw || importing) return;
     setImporting(true);
     try {
-      const result = await decodeAndApplyShare(importCode);
+      if (/youtube\.com\/playlist\?list=|youtu\.be\/.*\blist=/i.test(raw)) {
+        const res = await fetch('/api/music/import-youtube', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: raw }),
+        });
+        const data = (await res.json()) as { name?: string; tracks?: any[]; error?: string };
+        if (!res.ok || !Array.isArray(data.tracks) || data.tracks.length === 0) {
+          notify(data.error || 'Could not import YouTube playlist.', 'error');
+          return;
+        }
+        const pl = await importPlaylistWithTracks(data.name || 'YouTube Playlist', data.tracks);
+        setSelectedPlaylistId(pl.id);
+        setImportCode('');
+        setImportOpen(false);
+        setTab('playlists');
+        notify(`Imported "${pl.name}" (${data.tracks.length} tracks)`, 'accent');
+        return;
+      }
+
+      const result = await decodeAndApplyShare(raw);
       if (result) {
         setImportCode('');
         setImportOpen(false);
@@ -74,11 +101,59 @@ export const LibraryView: React.FC = () => {
     }
   };
 
+  const handleExportBackup = () => {
+    const json = exportLibraryBackup();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mica-library-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify('Library backup exported.', 'accent');
+  };
+
+  const handleImportBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const raw = await file.text();
+    const ok = await importLibraryBackup(raw);
+    notify(ok ? 'Library backup restored.' : 'Invalid MICA backup JSON.', ok ? 'accent' : 'error');
+  };
+
   return (
     <div className="space-y-6 pb-10">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">Library</h1>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">Library</h1>
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleExportBackup}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg mica-surface text-[11px] font-medium text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+              >
+                <Download className="w-3 h-3" />
+                Export JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => backupInputRef.current?.click()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg mica-surface text-[11px] font-medium text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+              >
+                <Upload className="w-3 h-3" />
+                Restore JSON
+              </button>
+              <input
+                ref={backupInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => void handleImportBackupFile(e)}
+                className="hidden"
+              />
+            </div>
+          </div>
           <p className="text-xs text-[var(--mica-text-secondary)] font-tabular">
             {favorites.length} favorites · {playlists.length} playlists · {offlineTracks.length} downloaded · {history.length} recent
           </p>
@@ -196,13 +271,13 @@ export const LibraryView: React.FC = () => {
                 className="rounded-2xl mica-surface p-4 space-y-2.5"
               >
                 <div className="text-xs font-medium text-[var(--mica-text-secondary)]">
-                  Import MICA Android / Web Share Code
+                  Import MICA Share Code or YouTube Playlist URL
                 </div>
                 <textarea
                   rows={3}
                   value={importCode}
                   onChange={(e) => setImportCode(e.target.value)}
-                  placeholder="Paste MICA:PLAYLIST:..., MICA:SONG:..., or MICA deep link"
+                  placeholder="Paste MICA:PLAYLIST:..., deep link, or youtube.com/playlist?list=..."
                   className="w-full px-3 py-2 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] font-mono text-[11px] text-[var(--mica-text)] focus:outline-none focus:border-[var(--mica-accent)] resize-none"
                 />
                 <button

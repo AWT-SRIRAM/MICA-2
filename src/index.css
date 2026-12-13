@@ -16,6 +16,39 @@
    ============================================================================ */
 
 :root,
+[data-theme="spotify-dark"] {
+  --mica-mood-primary: 29, 185, 84;
+  --mica-mood-secondary: 255, 64, 129;
+  --mica-canvas: #000000;
+  --mica-canvas-gradient: linear-gradient(180deg, #121212 0%, #090909 100%);
+  --mica-surface: #181818;
+  --mica-surface-elevated: #202020;
+  --mica-surface-hover: #242424;
+  --mica-sidebar: #000000;
+  --mica-dock: #000000;
+  --mica-border: rgba(255, 255, 255, 0.09);
+  --mica-border-strong: rgba(255, 255, 255, 0.20);
+  --mica-specular-top: rgba(255, 255, 255, 0.06);
+  --mica-selected-bg: rgba(29, 185, 84, 0.14);
+  --mica-selected-border: rgba(29, 185, 84, 0.42);
+  --mica-cobalt-gradient: linear-gradient(135deg, #1DB954 0%, #1ED760 100%);
+  --mica-text: #FFFFFF;
+  --mica-text-secondary: #B3B3B3;
+  --mica-text-muted: #727272;
+  --mica-accent: #1DB954;
+  --mica-accent-hover: #1ED760;
+  --mica-accent-soft: rgba(29, 185, 84, 0.16);
+  --mica-accent-contrast: #000000;
+  --mica-glass-blur: none;
+  --mica-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.85);
+  color-scheme: dark;
+}
+
+html, body {
+  touch-action: manipulation;
+  overscroll-behavior-y: contain;
+}
+
 [data-theme="dark-liquid-glass"] {
   --mica-mood-primary: 56, 189, 248;
   --mica-mood-secondary: 10, 102, 255;

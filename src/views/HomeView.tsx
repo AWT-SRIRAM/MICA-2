@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Compass, Heart, ListMusic, Loader2, Lock, Play, Sparkles } from 'lucide-react';
+import { ArrowLeft, Heart, ListMusic, Loader2, Play } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
-import type { AiDiscoverySection, OnlinePlaylist, Track } from '../shared/types';
+import type { OnlinePlaylist, Track } from '../shared/types';
 import { TrackArtwork } from '../components/TrackArtwork';
 import { MicaDiceShuffleIcon } from '../components/MicaIcons';
 import { TrackRow } from '../components/TrackRow';
@@ -25,15 +25,6 @@ const CURATED_ARTISTS = [
   { name: 'The Weeknd', artworkUrl: '/src/assets/images/collection_english_chill_1796992073710.jpg' },
 ];
 
-const AI_LANGUAGES = ['Tamil', 'English', 'Hindi', 'Malayalam', 'Telugu'];
-const AI_MOODS = [
-  'Late Night Chill',
-  'Monsoon Acoustic',
-  'Deep Focus',
-  'High-Energy Drive',
-  'Morning Coffee',
-];
-
 interface HomeViewProps {
   onQuickSearch: (query: string) => void;
 }
@@ -41,9 +32,9 @@ interface HomeViewProps {
 export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
   const {
     playTrack,
+    playKodaiFm,
+    playRandomTamilSong,
     topArtists,
-    aiStatus,
-    setActiveView,
     notify,
     likedOnlinePlaylistKeys,
     savingOnlinePlaylistKeys,
@@ -65,13 +56,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
   const [selectedOnlinePlaylist, setSelectedOnlinePlaylist] = useState<OnlinePlaylist | null>(null);
   const [playlistTracks, setPlaylistTracks] = useState<Track[]>([]);
   const [playlistLoading, setPlaylistLoading] = useState(false);
-
-  // AI Discovery state
-  const [selectedLang, setSelectedLang] = useState('Tamil');
-  const [selectedMood, setSelectedMood] = useState('Late Night Chill');
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiResult, setAiResult] = useState<AiDiscoverySection | null>(null);
-  const [aiError, setAiError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -145,39 +129,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
     }
   };
 
-  const handleAiDiscover = async () => {
-    if (!aiStatus.unlocked) {
-      setActiveView('settings');
-      return;
-    }
-    setAiLoading(true);
-    setAiError(null);
-    try {
-      const res = await fetch('/api/ai/discover', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'MICA',
-        },
-        body: JSON.stringify({
-          language: selectedLang,
-          mood: selectedMood,
-        }),
-      });
-      const data = (await res.json()) as AiDiscoverySection & { error?: string };
-      if (!res.ok) {
-        setAiError(data.error || 'AI Discovery failed.');
-        return;
-      }
-      setAiResult(data);
-    } catch {
-      setAiError('Unable to reach AI Discovery gateway.');
-    } finally {
-      setAiLoading(false);
-    }
-  };
-
   const displayArtists =
     topArtists.length > 0
       ? topArtists.slice(0, 10).map((a) => ({
@@ -195,8 +146,16 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
 
   return (
     <div className="space-y-8 pb-10">
-      {/* 1. Category / Mood Chips */}
+      {/* 1. Category / Mood Chips + 1-Tap Kodai 100.5 FM */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        <button
+          type="button"
+          onClick={playKodaiFm}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--mica-accent-soft)] border border-[var(--mica-accent)]/40 text-xs font-semibold text-[var(--mica-accent)] whitespace-nowrap shrink-0 cursor-pointer hover:brightness-110"
+        >
+          <span className="w-2 h-2 rounded-full bg-[var(--mica-accent)] animate-pulse" />
+          Kodai 100.5 FM
+        </button>
         {MICA_CATEGORIES.map((cat) => {
           const active = activeCategory === cat.label;
           return (
@@ -231,14 +190,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  const pool = shelves.tamil.length > 0 ? shelves.tamil : quickPicks;
-                  const pick = pool[Math.floor(Math.random() * pool.length)];
-                  if (pick) {
-                    playTrack(pick, pool);
-                    notify(`Playing random Tamil pick: "${pick.title}"`, 'accent');
-                  }
-                }}
+                onClick={() => void playRandomTamilSong()}
                 title="Play a random Tamil song"
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full mica-surface border border-[var(--mica-border-strong)] text-xs font-semibold text-[var(--mica-accent)] hover:brightness-110 cursor-pointer"
               >
@@ -516,91 +468,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
             </div>
           )}
         </div>
-      </section>
-
-      {/* 6. AI Discovery */}
-      <section className="rounded-2xl mica-surface p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[var(--mica-accent)]" />
-            <h2 className="font-display text-lg font-semibold text-[var(--mica-text)]">
-              AI Discovery
-            </h2>
-          </div>
-
-          {!aiStatus.unlocked ? (
-            <button
-              type="button"
-              onClick={() => setActiveView('settings')}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              Unlock in Settings
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void handleAiDiscover()}
-              disabled={aiLoading}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Compass className="w-3.5 h-3.5" />}
-              {aiLoading ? 'Curating…' : 'Curate Session'}
-            </button>
-          )}
-        </div>
-
-        {aiStatus.unlocked ? (
-          <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row gap-4">
-              <div className="flex flex-wrap gap-1.5">
-                {AI_LANGUAGES.map((lang) => (
-                  <button
-                    key={lang}
-                    type="button"
-                    onClick={() => setSelectedLang(lang)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
-                      selectedLang === lang
-                        ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)]'
-                        : 'bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-[var(--mica-text-secondary)]'
-                    }`}
-                  >
-                    {lang}
-                  </button>
-                ))}
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {AI_MOODS.map((mood) => (
-                  <button
-                    key={mood}
-                    type="button"
-                    onClick={() => setSelectedMood(mood)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
-                      selectedMood === mood
-                        ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)]'
-                        : 'bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-[var(--mica-text-secondary)]'
-                    }`}
-                  >
-                    {mood}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {aiError ? <div className="text-xs text-rose-400">{aiError}</div> : null}
-
-            {aiResult ? (
-              <div className="space-y-1">
-                {aiResult.recommendations
-                  .map((r) => r.track)
-                  .filter((t): t is Track => Boolean(t))
-                  .map((track, idx, arr) => (
-                    <TrackRow key={track.id} track={track} index={idx} contextQueue={arr} />
-                  ))}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
       </section>
     </div>
   );

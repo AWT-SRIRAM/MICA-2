@@ -1,5 +1,5 @@
 import Hls from 'hls.js';
-import { computeEffectiveEq, EQ_BANDS, type Track } from '../shared/types';
+import type { Track } from '../shared/types';
 
 export interface AudioEngineCallbacks {
   onTimeUpdate: (currentTime: number, duration: number) => void;
@@ -7,34 +7,31 @@ export interface AudioEngineCallbacks {
   onBufferingChange: (buffering: boolean) => void;
   onEnded: () => void;
   onError: (message: string) => void;
+  onAutoplayBlocked?: () => void;
   onMediaSessionNext: () => void;
   onMediaSessionPrev: () => void;
 }
 
+/**
+ * Pure Native HTML5 <audio> + hls.js Engine (Zero WebAudio EQ graph)
+ * Engineered for background lockscreen playback across Chrome, Brave,
+ * Samsung Internet, Firefox, Edge, Safari, and desktop browsers.
+ */
 export class MicaAudioEngine {
   private audio: HTMLAudioElement;
   private preloadAudio: HTMLAudioElement;
   private hls: Hls | null = null;
-  private ctx: AudioContext | null = null;
-  private sourceNode: MediaElementAudioSourceNode | null = null;
-  private preampGain: GainNode | null = null;
-  private eqFilters: BiquadFilterNode[] = [];
-  private masterGain: GainNode | null = null;
   private callbacks: AudioEngineCallbacks;
-  private currentBaseEqGains: number[] = EQ_BANDS.map(() => 0);
-  private currentBassBoostPercent = 0;
   private currentVolume = 0.85;
   private isMuted = false;
 
   constructor(callbacks: AudioEngineCallbacks) {
     this.callbacks = callbacks;
     this.audio = new Audio();
-    this.audio.crossOrigin = 'anonymous';
-    this.audio.preload = 'auto';
+    this.audio.setAttribute('playsinline', '');
+    this.audio.preload = 'metadata';
 
-    // Secondary audio element used for gapless next-track pre-buffering
     this.preloadAudio = new Audio();
-    this.preloadAudio.crossOrigin = 'anonymous';
     this.preloadAudio.preload = 'metadata';
 
     this.bindAudioEvents();
@@ -84,88 +81,22 @@ export class MicaAudioEngine {
     this.audio.addEventListener('error', () => {
       this.callbacks.onBufferingChange(false);
       this.callbacks.onPlayStateChange(false);
-      this.callbacks.onError('Stream could not be decoded. Try another source or search result.');
+      this.callbacks.onError('Stream could not be decoded. Try another station or track.');
     });
   }
 
   private bindMediaSessionHandlers(): void {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     try {
-      navigator.mediaSession.setActionHandler('play', () => {
-        void this.play();
-      });
-      navigator.mediaSession.setActionHandler('pause', () => {
-        this.pause();
-      });
-      navigator.mediaSession.setActionHandler('previoustrack', () => {
-        this.callbacks.onMediaSessionPrev();
-      });
-      navigator.mediaSession.setActionHandler('nexttrack', () => {
-        this.callbacks.onMediaSessionNext();
-      });
+      navigator.mediaSession.setActionHandler('play', () => void this.play());
+      navigator.mediaSession.setActionHandler('pause', () => this.pause());
+      navigator.mediaSession.setActionHandler('previoustrack', () => this.callbacks.onMediaSessionPrev());
+      navigator.mediaSession.setActionHandler('nexttrack', () => this.callbacks.onMediaSessionNext());
       navigator.mediaSession.setActionHandler('seekto', (details) => {
-        if (typeof details.seekTime === 'number') {
-          this.seek(details.seekTime);
-        }
+        if (typeof details.seekTime === 'number') this.seek(details.seekTime);
       });
     } catch {
-      // Some browsers restrict specific MediaSession actions
-    }
-  }
-
-  private ensureWebAudioGraph(): void {
-    if (this.ctx) {
-      if (this.ctx.state === 'suspended') {
-        void this.ctx.resume();
-      }
-      return;
-    }
-
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-
-    try {
-      this.ctx = new AudioCtx();
-      this.sourceNode = this.ctx.createMediaElementSource(this.audio);
-
-      const { effectiveGains, preampDb } = computeEffectiveEq(
-        this.currentBaseEqGains,
-        this.currentBassBoostPercent
-      );
-
-      // Automatic anti-clipping preamp attenuation (matches MICA Android AudioEffects.kt)
-      this.preampGain = this.ctx.createGain();
-      this.preampGain.gain.value = Math.pow(10, preampDb / 20);
-
-      // 10-Band Graphic Equalizer (32Hz -> 16kHz)
-      this.eqFilters = EQ_BANDS.map((freq, index) => {
-        const filter = this.ctx!.createBiquadFilter();
-        filter.type =
-          index === 0 ? 'lowshelf' : index === EQ_BANDS.length - 1 ? 'highshelf' : 'peaking';
-        filter.frequency.value = freq;
-        filter.Q.value = 1.4;
-        filter.gain.value = effectiveGains[index] ?? 0;
-        return filter;
-      });
-
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.isMuted ? 0 : this.currentVolume;
-
-      // Wire signal chain: source -> preampGain -> 10 EQ bands -> masterGain -> destination
-      let prevNode: AudioNode = this.sourceNode;
-      prevNode.connect(this.preampGain);
-      prevNode = this.preampGain;
-      for (const band of this.eqFilters) {
-        prevNode.connect(band);
-        prevNode = band;
-      }
-      prevNode.connect(this.masterGain);
-      this.masterGain.connect(this.ctx.destination);
-    } catch {
-      // Fallback to direct HTML5 element audio if Web Audio init fails
-      this.ctx = null;
+      // Unsupported browser action
     }
   }
 
@@ -187,7 +118,7 @@ export class MicaAudioEngine {
           : [],
       });
     } catch {
-      // Ignore MediaMetadata errors on unsupported browsers
+      // Ignore MediaMetadata errors
     }
   }
 
@@ -203,7 +134,7 @@ export class MicaAudioEngine {
         position: Math.min(this.audio.currentTime || 0, duration),
       });
     } catch {
-      // Ignore transient position mismatch
+      // Ignore transient mismatch
     }
   }
 
@@ -220,12 +151,35 @@ export class MicaAudioEngine {
     const isHlsStream = Boolean(track.isHls || src.includes('.m3u8'));
 
     if (isHlsStream && Hls.isSupported()) {
-      this.hls = new Hls({ enableWorker: true });
-      this.hls.loadSource(src);
-      this.hls.attachMedia(this.audio);
+      let triedProxyFallback = false;
+      const attachHls = (hlsSrc: string) => {
+        if (this.hls) this.hls.destroy();
+        this.hls = new Hls({
+          enableWorker: true,
+          lowLatencyMode: false,
+          backBufferLength: 30,
+        });
+        this.hls.on(Hls.Events.ERROR, (_ev, data) => {
+          if (!data.fatal) return;
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !triedProxyFallback && hlsSrc.startsWith('https://')) {
+            triedProxyFallback = true;
+            attachHls(`/api/music/stream?url=${encodeURIComponent(hlsSrc)}`);
+            return;
+          }
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            this.hls?.startLoad();
+          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            this.hls?.recoverMediaError();
+          }
+        });
+        this.hls.loadSource(hlsSrc);
+        this.hls.attachMedia(this.audio);
+      };
+
+      attachHls(src);
       await new Promise<void>((resolve) => {
         this.hls?.once(Hls.Events.MANIFEST_PARSED, () => resolve());
-        setTimeout(resolve, 1500);
+        setTimeout(resolve, 1800);
       });
     } else {
       this.audio.src = src;
@@ -244,19 +198,26 @@ export class MicaAudioEngine {
   }
 
   public preloadNextTrack(track: Track | null): void {
-    if (!track || !track.streamUrl || track.isHls) return;
-    if (this.preloadAudio.src !== new URL(track.streamUrl, window.location.origin).toString()) {
-      this.preloadAudio.src = track.streamUrl;
+    if (!track || !track.streamUrl || track.isHls || track.isLive) return;
+    try {
+      const abs = new URL(track.streamUrl, window.location.origin).toString();
+      if (this.preloadAudio.src !== abs) {
+        this.preloadAudio.src = track.streamUrl;
+      }
+    } catch {
+      // ignore invalid URL
     }
   }
 
   public async play(): Promise<void> {
-    this.ensureWebAudioGraph();
     try {
       await this.audio.play();
-    } catch {
+    } catch (err) {
       this.callbacks.onBufferingChange(false);
       this.callbacks.onPlayStateChange(false);
+      if ((err as { name?: string })?.name === 'NotAllowedError') {
+        this.callbacks.onAutoplayBlocked?.();
+      }
     }
   }
 
@@ -277,12 +238,7 @@ export class MicaAudioEngine {
   public setVolume(vol: number): void {
     const clamped = Math.max(0, Math.min(1, vol));
     this.currentVolume = clamped;
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.isMuted ? 0 : clamped, this.ctx.currentTime, 0.015);
-      this.audio.volume = 1;
-    } else {
-      this.audio.volume = this.isMuted ? 0 : clamped;
-    }
+    this.audio.volume = this.isMuted ? 0 : clamped;
   }
 
   public setMuted(muted: boolean): void {
@@ -296,35 +252,11 @@ export class MicaAudioEngine {
     this.updatePositionState();
   }
 
-  public applyEqSettings(baseGains: number[], bassBoostPercent: number): void {
-    this.currentBaseEqGains = baseGains.slice(0, EQ_BANDS.length);
-    this.currentBassBoostPercent = Math.max(0, Math.min(100, bassBoostPercent));
-    if (!this.ctx || this.eqFilters.length === 0) return;
-
-    const { effectiveGains, preampDb } = computeEffectiveEq(
-      this.currentBaseEqGains,
-      this.currentBassBoostPercent
-    );
-
-    if (this.preampGain) {
-      const linearPreamp = Math.pow(10, preampDb / 20);
-      this.preampGain.gain.setTargetAtTime(linearPreamp, this.ctx.currentTime, 0.02);
-    }
-
-    this.eqFilters.forEach((filter, idx) => {
-      filter.gain.setTargetAtTime(effectiveGains[idx] ?? 0, this.ctx!.currentTime, 0.02);
-    });
-  }
-
   public destroy(): void {
     this.audio.pause();
     if (this.hls) {
       this.hls.destroy();
       this.hls = null;
-    }
-    if (this.ctx) {
-      void this.ctx.close();
-      this.ctx = null;
     }
   }
 }

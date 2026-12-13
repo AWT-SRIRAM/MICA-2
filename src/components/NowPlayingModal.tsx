@@ -33,6 +33,9 @@ export const NowPlayingModal: React.FC = () => {
     favoriteIds,
     offlineTrackIds,
     lyrics,
+    autoplayBlocked,
+    clearAutoplayBlocked,
+    playTrack,
     togglePlay,
     playNext,
     playPrev,
@@ -94,7 +97,7 @@ export const NowPlayingModal: React.FC = () => {
       <div className="max-w-5xl w-full mx-auto flex-1 grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
         <div className="flex flex-col items-center space-y-6">
           <div
-            className={`w-64 h-64 sm:w-80 sm:h-80 rounded-3xl overflow-hidden border border-white/15 shadow-2xl transition-transform duration-500 ${
+            className={`relative w-64 h-64 sm:w-80 sm:h-80 rounded-3xl overflow-hidden border border-white/15 shadow-2xl transition-transform duration-500 ${
               isPlaying ? 'scale-100' : 'scale-95 opacity-90'
             }`}
           >
@@ -103,6 +106,23 @@ export const NowPlayingModal: React.FC = () => {
               alt={currentTrack.title}
               className="w-full h-full"
             />
+            {autoplayBlocked ? (
+              <button
+                type="button"
+                onClick={() => {
+                  clearAutoplayBlocked();
+                  void playTrack(currentTrack);
+                }}
+                className="absolute inset-0 bg-black/65 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-white cursor-pointer"
+              >
+                <span className="w-16 h-16 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] flex items-center justify-center shadow-xl">
+                  <Play className="w-7 h-7 fill-current ml-0.5" />
+                </span>
+                <span className="text-xs font-bold uppercase tracking-wider">
+                  Tap to Play
+                </span>
+              </button>
+            ) : null}
           </div>
 
           <div className="w-full max-w-sm space-y-4">

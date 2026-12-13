@@ -46,6 +46,8 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
   const [savingSpotify, setSavingSpotify] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
 
   useEffect(() => {
     if (initialQuery) {
@@ -63,6 +65,37 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
     /(?:youtube\.com\/watch|youtu\.be\/|youtube\.com\/shorts\/|music\.apple\.com|music\.amazon\.|\.m3u8|\.mp4|\.webm)/i.test(
       trimmedQuery
     );
+  const isYouTubePlaylistUrl =
+    !isMicaShareCode &&
+    /youtube\.com\/playlist\?list=/i.test(trimmedQuery);
+
+  // 250ms debounced live search autocomplete suggestions
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2 || isMicaShareCode || isDirectVideoOrStreamUrl || isYouTubePlaylistUrl) {
+      setSuggestions([]);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/music/suggestions?q=${encodeURIComponent(trimmed)}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as { suggestions?: string[] };
+        if (Array.isArray(data.suggestions)) {
+          setSuggestions(data.suggestions.slice(0, 7));
+        }
+      } catch {
+        // Ignore aborted suggestion lookups
+      }
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, isMicaShareCode, isDirectVideoOrStreamUrl, isYouTubePlaylistUrl]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -85,11 +118,22 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
           provider,
           limit: '18',
         });
-        const [res, plRes] = await Promise.all([
-          fetch(`/api/music/search?${params.toString()}`, { signal: controller.signal }),
-          fetch(`/api/music/playlists?q=${encodeURIComponent(trimmed)}`, { signal: controller.signal }).catch(() => null),
-        ]);
+        const [res, plRes] = isYouTubePlaylistUrl
+          ? [
+              await fetch('/api/music/import-youtube', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url: trimmed }),
+                signal: controller.signal,
+              }),
+              null,
+            ]
+          : await Promise.all([
+              fetch(`/api/music/search?${params.toString()}`, { signal: controller.signal }),
+              fetch(`/api/music/playlists?q=${encodeURIComponent(trimmed)}`, { signal: controller.signal }).catch(() => null),
+            ]);
         const data = (await res.json()) as {
+          name?: string;
           tracks?: Track[];
           resolvedFromSpotify?: boolean;
           spotifyImport?: SpotifyImportResult;
@@ -105,6 +149,18 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
           setError(data.error || 'Search request failed.');
           setTracks([]);
           setSpotifyImport(null);
+        } else if (isYouTubePlaylistUrl) {
+          const ytTracks = Array.isArray(data.tracks) ? data.tracks : [];
+          setTracks(ytTracks);
+          setResolvedSpotify(true);
+          setSpotifyImport({
+            title: data.name || 'YouTube Playlist',
+            author: 'YouTube',
+            artworkUrl: ytTracks[0]?.artworkUrl || '',
+            totalCount: ytTracks.length,
+            tracks: ytTracks,
+          });
+          setHasSearched(true);
         } else {
           const found = Array.isArray(data.tracks) ? data.tracks : [];
           setTracks(found);
@@ -124,11 +180,11 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
       }
     }, 320);
 
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [query, provider, isMicaShareCode, addSearchHistory]);
+      return () => {
+        window.clearTimeout(timer);
+        controller.abort();
+      };
+    }, [query, provider, isMicaShareCode, isYouTubePlaylistUrl, addSearchHistory]);
 
   return (
     <div className="space-y-6 pb-10">
@@ -141,11 +197,37 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
           <input
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search songs, artists, albums, or paste a Spotify track / playlist URL…"
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setShowSuggestions(true);
+            }}
+            onFocus={() => setShowSuggestions(true)}
+            onBlur={() => {
+              window.setTimeout(() => setShowSuggestions(false), 160);
+            }}
+            placeholder="Search songs, artists, albums, or paste a Spotify / YouTube playlist URL…"
             aria-label="Search music"
             className="w-full pl-11 pr-10 py-3 rounded-xl mica-surface text-sm text-[var(--mica-text)] placeholder:text-[var(--mica-text-muted)] focus:outline-none focus:border-[var(--mica-accent)]"
           />
+          {showSuggestions && suggestions.length > 0 ? (
+            <div className="absolute left-0 right-0 top-full mt-1.5 z-30 rounded-xl mica-surface-elevated border border-[var(--mica-border)] shadow-2xl overflow-hidden">
+              {suggestions.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setQuery(item);
+                    setShowSuggestions(false);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-4 py-2 text-left text-xs text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] cursor-pointer"
+                >
+                  <Search className="w-3.5 h-3.5 text-[var(--mica-text-muted)] shrink-0" />
+                  <span className="truncate">{item}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
           {query ? (
             <button
               type="button"

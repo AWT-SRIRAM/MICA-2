@@ -8,21 +8,16 @@ import React, {
   useState,
 } from 'react';
 import { MicaAudioEngine } from '../audio/audioEngine';
-import {
-  computeEffectiveEq,
-  EQ_BANDS,
-  EQ_PRESETS,
-  type AiAccessStatus,
-  type EqPresetId,
-  type HistoryEntry,
-  type JamBridgeMode,
-  type JamRoomState,
-  type LyricsPayload,
-  type MicaShareDecodeResult,
-  type MicaThemeId,
-  type OnlinePlaylist,
-  type Playlist,
-  type Track,
+import type {
+  HistoryEntry,
+  JamBridgeMode,
+  JamRoomState,
+  LyricsPayload,
+  MicaShareDecodeResult,
+  MicaThemeId,
+  OnlinePlaylist,
+  Playlist,
+  Track,
 } from '../shared/types';
 import {
   addTrackToExistingPlaylist,
@@ -75,6 +70,10 @@ interface MicaContextValue {
   setLibraryTab: (tab: LibraryTabId) => void;
   nowPlayingOpen: boolean;
   setNowPlayingOpen: (open: boolean) => void;
+  rightPanelOpen: boolean;
+  setRightPanelOpen: (open: boolean) => void;
+  autoplayBlocked: boolean;
+  clearAutoplayBlocked: () => void;
   activeDrawer: ActiveDrawer;
   toggleDrawer: (drawer: Exclude<ActiveDrawer, 'none'>) => void;
   closeDrawer: () => void;
@@ -96,15 +95,12 @@ interface MicaContextValue {
   volume: number;
   muted: boolean;
   playbackRate: number;
-  bassBoostPercent: number;
-  tenBandMode: boolean;
-  preampDb: number;
-  eqPreset: EqPresetId;
-  eqGains: number[];
   shuffle: boolean;
   repeat: 'off' | 'all' | 'one';
   sleepTimerSec: number | null;
   playTrack: (track: Track, newQueue?: Track[]) => void;
+  playKodaiFm: () => void;
+  playRandomTamilSong: () => Promise<void>;
   pauseAudio: () => void;
   togglePlay: () => void;
   playNext: () => void;
@@ -113,11 +109,6 @@ interface MicaContextValue {
   setVolume: (v: number) => void;
   toggleMute: () => void;
   setPlaybackRate: (rate: number) => void;
-  setBassBoostPercent: (percent: number) => void;
-  setTenBandMode: (enabled: boolean) => void;
-  applyEqPreset: (preset: Exclude<EqPresetId, 'custom'>) => void;
-  setEqBandGain: (bandIndex: number, db: number) => void;
-  setFiveBandGain: (fiveBandIndex: number, db: number) => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
   setSleepTimerMinutes: (minutes: number | null) => void;
@@ -174,18 +165,32 @@ interface MicaContextValue {
   joinJamRoom: (roomCode: string, displayName: string) => void;
   leaveJamRoom: () => void;
 
-  // AI Access TOTP Gate
-  aiStatus: AiAccessStatus;
-  refreshAiStatus: () => Promise<void>;
-  unlockAi: (code: string) => Promise<{ ok: boolean; error?: string }>;
-  lockAi: () => Promise<void>;
+  // Backup Export / Import
+  exportLibraryBackup: () => string;
+  importLibraryBackup: (rawJson: string) => Promise<boolean>;
 
   // Toast
   toast: ToastMessage | null;
   notify: (text: string, tone?: ToastMessage['tone']) => void;
 }
 
+export const KODAI_FM_TRACK: Track = {
+  id: 'radio:kodai-fm-100-5',
+  provider: 'audius',
+  title: 'Kodai FM 100.5',
+  artist: 'Tamil Nadu · Akashvani 100.5 FM',
+  album: 'Live Radio',
+  language: 'Tamil',
+  durationSec: 0,
+  artworkUrl: '/mica-logo.png',
+  streamUrl: 'https://air.pc.cdn.bitgravity.com/air/live/pbaudio051/chunklist.m3u8',
+  isHls: true,
+  isLive: true,
+  bitrate: 'Live HLS',
+};
+
 const THEME_META_COLOR: Record<MicaThemeId, string> = {
+  'spotify-dark': '#000000',
   'dark-liquid-glass': '#03060C',
   dark: '#070A0F',
   'white-liquid-glass': '#F4F8FF',
@@ -234,6 +239,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [libraryTab, setLibraryTab] = useState<LibraryTabId>('favorites');
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  const [rightPanelOpen, setRightPanelOpen] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const clearAutoplayBlocked = useCallback(() => setAutoplayBlocked(false), []);
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>('none');
   const [pendingShieldUrl, setPendingShieldUrl] = useState('');
   const [savingOnlinePlaylistKeys, setSavingOnlinePlaylistKeys] = useState<Set<string>>(new Set());
@@ -274,10 +282,11 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const canGoBack = activeDrawer !== 'none' || (activeView === 'library' && Boolean(selectedPlaylistId)) || activeView !== 'home';
 
-  // 4 Signature MICA Themes (default: dark-liquid-glass)
+  // 4 Signature MICA Themes (default: spotify-dark)
   const [theme, setThemeState] = useState<MicaThemeId>(() => {
     const saved = typeof window !== 'undefined' ? localStorage.getItem('mica:theme') : null;
     if (
+      saved === 'spotify-dark' ||
       saved === 'dark-liquid-glass' ||
       saved === 'dark' ||
       saved === 'white-liquid-glass' ||
@@ -285,7 +294,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ) {
       return saved;
     }
-    return 'dark-liquid-glass';
+    return 'spotify-dark';
   });
 
   // Audio state
@@ -298,18 +307,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [volume, setVolumeState] = useState(0.85);
   const [muted, setMuted] = useState(false);
   const [playbackRate, setPlaybackRateState] = useState(1);
-  const [bassBoostPercent, setBassBoostPercentState] = useState(0);
-  const [tenBandMode, setTenBandMode] = useState(true);
-  const [eqPreset, setEqPreset] = useState<EqPresetId>('original');
-  const [eqGains, setEqGains] = useState<number[]>(EQ_BANDS.map(() => 0));
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<'off' | 'all' | 'one'>('off');
   const [sleepTimerSec, setSleepTimerSec] = useState<number | null>(null);
-
-  const { preampDb } = useMemo(
-    () => computeEffectiveEq(eqGains, bassBoostPercent),
-    [eqGains, bassBoostPercent]
-  );
 
   // Synced Lyrics
   const [lyrics, setLyrics] = useState<LyricsPayload | null>(null);
@@ -334,13 +334,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [jamClientId, setJamClientId] = useState<string | null>(null);
   const [jamRoom, setJamRoom] = useState<JamRoomState | null>(null);
   const [jamDriftMs, setJamDriftMs] = useState(0);
-
-  // AI Access
-  const [aiStatus, setAiStatus] = useState<AiAccessStatus>({
-    unlocked: false,
-    configuredViaEnv: false,
-    needsSetup: false,
-  });
+  const recentDiceIdsRef = useRef<string[]>([]);
 
   // Toast
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -510,9 +504,13 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       },
       onPlayStateChange: (playing) => {
         setIsPlaying(playing);
+        if (playing) setAutoplayBlocked(false);
       },
       onBufferingChange: (buf) => {
         setIsBuffering(buf);
+      },
+      onAutoplayBlocked: () => {
+        setAutoplayBlocked(true);
       },
       onEnded: () => {
         if (repeatRef.current === 'one' && currentTrackRef.current) {
@@ -552,27 +550,8 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setPlaylists(pls);
         setHistory(hist);
         if (resume) {
-          const legacyResume = resume as typeof resume & { bassBoostDb?: number };
-          const restoredBoost =
-            typeof resume.bassBoostPercent === 'number'
-              ? resume.bassBoostPercent
-              : typeof legacyResume.bassBoostDb === 'number'
-                ? Math.round((legacyResume.bassBoostDb / 12) * 100)
-                : 0;
-          const rawPreset = resume.eqPreset as string | undefined;
-          const validPreset: EqPresetId =
-            rawPreset === 'custom' || (rawPreset && rawPreset in EQ_PRESETS)
-              ? (rawPreset as EqPresetId)
-              : 'original';
-          const restoredGains =
-            resume.eqGains?.length === EQ_BANDS.length ? resume.eqGains : EQ_BANDS.map(() => 0);
-
           setVolumeState(resume.volume ?? 0.85);
           setPlaybackRateState(resume.playbackRate ?? 1);
-          setBassBoostPercentState(restoredBoost);
-          setTenBandMode(resume.tenBandMode ?? true);
-          setEqPreset(validPreset);
-          setEqGains(restoredGains);
           setShuffle(Boolean(resume.shuffle));
           setRepeat(resume.repeat ?? 'off');
           if (resume.queue?.length) setQueue(resume.queue);
@@ -584,7 +563,6 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
           engineRef.current?.setVolume(resume.volume ?? 0.85);
           engineRef.current?.setPlaybackRate(resume.playbackRate ?? 1);
-          engineRef.current?.applyEqSettings(restoredGains, restoredBoost);
         }
       } catch {
         // IndexedDB unavailable in private sandbox; continue with memory state
@@ -605,17 +583,13 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         positionSec: engineRef.current?.getCurrentTime() || 0,
         volume,
         playbackRate,
-        bassBoostPercent,
-        tenBandMode,
-        eqPreset,
-        eqGains,
         shuffle,
         repeat,
         updatedAt: Date.now(),
       }).catch(() => {});
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [volume, playbackRate, bassBoostPercent, tenBandMode, eqPreset, eqGains, shuffle, repeat]);
+  }, [volume, playbackRate, shuffle, repeat]);
 
   // Preload next track in queue for gapless feel
   useEffect(() => {
@@ -671,71 +645,6 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => window.clearInterval(id);
   }, [sleepTimerSec, notify]);
 
-  // AI Access status check
-  const refreshAiStatus = useCallback(async () => {
-    try {
-      const res = await fetch('/api/ai/status', { credentials: 'include' });
-      if (res.ok) {
-        const data = (await res.json()) as AiAccessStatus;
-        setAiStatus(data);
-      }
-    } catch {
-      // Offline
-    }
-  }, []);
-
-  useEffect(() => {
-    void refreshAiStatus();
-  }, [refreshAiStatus]);
-
-  const unlockAi = useCallback(
-    async (code: string): Promise<{ ok: boolean; error?: string }> => {
-      try {
-        const res = await fetch('/api/ai/unlock', {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'MICA',
-          },
-          body: JSON.stringify({ code }),
-        });
-        const data = (await res.json()) as AiAccessStatus & { error?: string };
-        if (!res.ok) {
-          return { ok: false, error: data.error || 'Verification failed.' };
-        }
-        setAiStatus({
-          unlocked: Boolean(data.unlocked),
-          configuredViaEnv: Boolean(data.configuredViaEnv),
-          needsSetup: Boolean(data.needsSetup),
-          expiresAt: data.expiresAt,
-        });
-        notify('AI Access unlocked for this session.', 'accent');
-        return { ok: true };
-      } catch {
-        return { ok: false, error: 'Network error contacting server.' };
-      }
-    },
-    [notify]
-  );
-
-  const lockAi = useCallback(async () => {
-    try {
-      const res = await fetch('/api/ai/lock', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'X-Requested-With': 'MICA' },
-      });
-      if (res.ok) {
-        const data = (await res.json()) as AiAccessStatus;
-        setAiStatus(data);
-        notify('AI Access locked.');
-      }
-    } catch {
-      notify('Unable to lock AI session while offline.', 'error');
-    }
-  }, [notify]);
-
   // Core playback actions
   const playTrack = useCallback(
     (track: Track, newQueue?: Track[]) => {
@@ -747,6 +656,8 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCurrentTrack(track);
       setDuration(track.durationSec || 0);
       setCurrentTime(0);
+      setAutoplayBlocked(false);
+      setRightPanelOpen(true);
       recordArtistPlay(track);
       void engineRef.current?.loadTrack(track, true, 0);
       void appendHistoryTrack(track)
@@ -918,53 +829,47 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     engineRef.current?.setPlaybackRate(rate);
   }, []);
 
-  const setBassBoostPercent = useCallback(
-    (percent: number) => {
-      const clamped = Math.max(0, Math.min(100, Math.round(percent)));
-      setBassBoostPercentState(clamped);
-      engineRef.current?.applyEqSettings(eqGains, clamped);
-    },
-    [eqGains]
-  );
+  const playKodaiFm = useCallback(() => {
+    playTrack(KODAI_FM_TRACK, [KODAI_FM_TRACK]);
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setNowPlayingOpen(true);
+    }
+  }, [playTrack]);
 
-  const applyEqPreset = useCallback(
-    (preset: Exclude<EqPresetId, 'custom'>) => {
-      const gains = [...EQ_PRESETS[preset].gains];
-      setEqPreset(preset);
-      setEqGains(gains);
-      engineRef.current?.applyEqSettings(gains, bassBoostPercent);
-    },
-    [bassBoostPercent]
-  );
-
-  const setEqBandGain = useCallback(
-    (bandIndex: number, db: number) => {
-      setEqPreset('custom');
-      setEqGains((prev) => {
-        const next = [...prev];
-        next[bandIndex] = db;
-        engineRef.current?.applyEqSettings(next, bassBoostPercent);
-        return next;
-      });
-    },
-    [bassBoostPercent]
-  );
-
-  const setFiveBandGain = useCallback(
-    (fiveBandIndex: number, db: number) => {
-      const lowIdx = fiveBandIndex * 2;
-      const highIdx = lowIdx + 1;
-      setEqPreset('custom');
-      setEqGains((prev) => {
-        const next = [...prev];
-        if (lowIdx < next.length) next[lowIdx] = db;
-        if (highIdx < next.length) next[highIdx] = db;
-        engineRef.current?.applyEqSettings(next, bassBoostPercent);
-        return next;
-      });
-    },
-    [bassBoostPercent]
-  );
+  const playRandomTamilSong = useCallback(async () => {
+    const queries = [
+      'Anirudh Ravichander Tamil hits',
+      'AR Rahman Tamil classics',
+      'Harris Jayaraj Tamil melody',
+      'Yuvan Shankar Raja Tamil hits',
+      'Latest Tamil hit songs 2025',
+    ];
+    const q = queries[Math.floor(Math.random() * queries.length)];
+    let pool: Track[] = [];
+    try {
+      const res = await fetch(`/api/music/search?q=${encodeURIComponent(q)}&limit=25`);
+      if (res.ok) {
+        const data = (await res.json()) as { tracks?: Track[] };
+        if (Array.isArray(data.tracks)) pool = data.tracks;
+      }
+    } catch {
+      // fallback to local favorites/history
+    }
+    if (pool.length === 0) {
+      pool = [...favorites, ...history.map((h) => h.track)];
+    }
+    const recent = new Set(recentDiceIdsRef.current);
+    const candidates = pool.filter((t) => !recent.has(t.id));
+    const chosenList = fisherYatesShuffle(candidates.length > 0 ? candidates : pool);
+    const pick = chosenList[0];
+    if (!pick) {
+      notify('Unable to load a random Tamil track right now.', 'error');
+      return;
+    }
+    recentDiceIdsRef.current = [pick.id, ...recentDiceIdsRef.current].slice(0, 10);
+    playTrack(pick, chosenList.slice(0, 25));
+    notify(`Playing random Tamil pick: "${pick.title}"`, 'accent');
+  }, [favorites, fisherYatesShuffle, history, notify, playTrack]);
 
   const toggleShuffle = useCallback(() => {
     const nextShuffle = !shuffleRef.current;
@@ -1311,7 +1216,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [importPlaylistWithTracks, notify, playTrack]
   );
 
-  // Auto-resolve deep-linked MICA share hash (#s=... / #p=...) or direct FM link (#fm=kodai)
+  // Auto-resolve deep-linked MICA share hash (#s=... / #p=...) or direct Kodai 100.5 FM route (/kodai, ?radio=kodai, #fm=kodai)
   useEffect(() => {
     const hash = window.location.hash.toLowerCase();
     const search = window.location.search.toLowerCase();
@@ -1322,23 +1227,11 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       search.includes('kodai') ||
       search.includes('100.5') ||
       pathname.endsWith('/kodai') ||
+      pathname.endsWith('/radio/kodai') ||
       pathname.endsWith('/100.5')
     ) {
       setActiveViewRaw('radio');
-      playTrack({
-        id: 'radio:kodai-fm-100-5',
-        provider: 'audius',
-        title: 'Kodai FM 100.5',
-        artist: 'Tamil Nadu • Akashvani 100.5 FM · India',
-        album: 'Live Radio',
-        language: 'Tamil',
-        durationSec: 0,
-        artworkUrl: '',
-        streamUrl: 'https://air.pc.cdn.bitgravity.com/air/live/pbaudio051/chunklist.m3u8',
-        isHls: true,
-        bitrate: 'Live HLS',
-      });
-      notify('Loaded Kodai FM 100.5 — tap Play if your browser pauses autoplay.', 'accent');
+      playKodaiFm();
       return;
     }
     if (!hash) return;
@@ -1347,7 +1240,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
       void decodeAndApplyShare(fullHref);
     }
-  }, [decodeAndApplyShare, notify, playTrack]);
+  }, [decodeAndApplyShare, playKodaiFm]);
 
   // WebSocket Jam Sync connection with auto-reconnect & sub-250ms drift reconciliation
   useEffect(() => {
@@ -1574,6 +1467,56 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const isJamHost = Boolean(jamRoom && jamClientId && jamRoom.hostId === jamClientId);
 
+  const exportLibraryBackup = useCallback((): string => {
+    return JSON.stringify(
+      {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        favorites,
+        playlists,
+        theme,
+      },
+      null,
+      2
+    );
+  }, [favorites, playlists, theme]);
+
+  const importLibraryBackup = useCallback(
+    async (rawJson: string): Promise<boolean> => {
+      try {
+        const parsed = JSON.parse(rawJson) as {
+          favorites?: Track[];
+          playlists?: Playlist[];
+        };
+        if (Array.isArray(parsed.favorites)) {
+          for (const t of parsed.favorites) {
+            if (t?.id && !favoriteIds.has(t.id)) {
+              await toggleFavoriteTrack(t);
+            }
+          }
+          setFavorites(await loadFavorites());
+        }
+        if (Array.isArray(parsed.playlists)) {
+          for (const pl of parsed.playlists) {
+            if (pl?.name && Array.isArray(pl.tracks)) {
+              await createPlaylistWithTracks(pl.name, pl.tracks, pl.description, {
+                sourceKey: pl.sourceKey,
+                coverUrl: pl.coverUrl,
+              });
+            }
+          }
+          setPlaylists(await loadPlaylists());
+        }
+        notify('Library backup restored.', 'accent');
+        return true;
+      } catch {
+        notify('Invalid backup file.', 'error');
+        return false;
+      }
+    },
+    [favoriteIds, notify]
+  );
+
   const value: MicaContextValue = {
     activeView,
     setActiveView,
@@ -1585,6 +1528,10 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setLibraryTab,
     nowPlayingOpen,
     setNowPlayingOpen,
+    rightPanelOpen,
+    setRightPanelOpen,
+    autoplayBlocked,
+    clearAutoplayBlocked,
     activeDrawer,
     toggleDrawer,
     closeDrawer,
@@ -1602,15 +1549,12 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     volume,
     muted,
     playbackRate,
-    bassBoostPercent,
-    tenBandMode,
-    preampDb,
-    eqPreset,
-    eqGains,
     shuffle,
     repeat,
     sleepTimerSec,
     playTrack,
+    playKodaiFm,
+    playRandomTamilSong,
     pauseAudio,
     togglePlay,
     playNext,
@@ -1619,11 +1563,6 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setVolume,
     toggleMute,
     setPlaybackRate,
-    setBassBoostPercent,
-    setTenBandMode,
-    applyEqPreset,
-    setEqBandGain,
-    setFiveBandGain,
     toggleShuffle,
     cycleRepeat,
     setSleepTimerMinutes,
@@ -1666,10 +1605,8 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     createJamRoom,
     joinJamRoom,
     leaveJamRoom,
-    aiStatus,
-    refreshAiStatus,
-    unlockAi,
-    lockAi,
+    exportLibraryBackup,
+    importLibraryBackup,
     toast,
     notify,
   };

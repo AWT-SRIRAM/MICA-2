@@ -3,13 +3,7 @@
 export interface Env {
   ASSETS: Fetcher;
   JAM_ROOMS: DurableObjectNamespace;
-  GEMINI_API_KEY?: string;
-  MICA_AI_TOTP_SECRET?: string;
-  MICA_SESSION_SECRET?: string;
 }
-
-const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-const AI_COOKIE_NAME = 'mica_ai_session';
 
 const ALLOWED_MEDIA_SUFFIXES = [
   'saavncdn.com',
@@ -35,6 +29,51 @@ const ALLOWED_MEDIA_SUFFIXES = [
   'cloudfront.net',
 ];
 
+const BLOCKED_AD_TRACKER_SUFFIXES = [
+  'doubleclick.net',
+  'googlesyndication.com',
+  'google-analytics.com',
+  'adservice.google.com',
+  'ads.youtube.com',
+  'taboola.com',
+  'outbrain.com',
+];
+
+const TRACKING_PARAMS = new Set([
+  'fbclid',
+  'gclid',
+  'yclid',
+  'si',
+  'pp',
+  'feature',
+  'igshid',
+  'mc_cid',
+  'mc_eid',
+  'ref_src',
+]);
+
+function isBlockedAdOrTrackerHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return BLOCKED_AD_TRACKER_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`));
+}
+
+function sanitizeExternalUrl(rawUrl: string): { cleanUrl: string; strippedCount: number } {
+  try {
+    const parsed = new URL(rawUrl);
+    let stripped = 0;
+    for (const key of Array.from(parsed.searchParams.keys())) {
+      const lower = key.toLowerCase();
+      if (lower.startsWith('utm_') || TRACKING_PARAMS.has(lower)) {
+        parsed.searchParams.delete(key);
+        stripped++;
+      }
+    }
+    return { cleanUrl: parsed.toString(), strippedCount: stripped };
+  } catch {
+    return { cleanUrl: rawUrl, strippedCount: 0 };
+  }
+}
+
 function isAllowedMediaUrl(raw: string): URL | null {
   try {
     const parsed = new URL(raw);
@@ -43,12 +82,35 @@ function isAllowedMediaUrl(raw: string): URL | null {
     if (host === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':')) {
       return null;
     }
+    if (isBlockedAdOrTrackerHost(host)) return null;
     return ALLOWED_MEDIA_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`))
       ? parsed
       : null;
   } catch {
     return null;
   }
+}
+
+function applyShieldHeaders(response: Response, strippedCount = 0): Response {
+  const headers = new Headers(response.headers);
+  headers.delete('Set-Cookie');
+  headers.delete('X-Powered-By');
+  headers.set('Referrer-Policy', 'no-referrer');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('X-Frame-Options', 'SAMEORIGIN');
+  headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), interest-cohort=()');
+  headers.set(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' https: blob:; frame-src 'self' https://www.youtube-nocookie.com; connect-src 'self' https: wss:;"
+  );
+  if (strippedCount > 0) {
+    headers.set('X-MICA-Shield-Stripped', String(strippedCount));
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 function decodeHtml(s: string): string {
@@ -82,6 +144,7 @@ interface EdgeTrack {
   artworkUrl: string;
   streamUrl: string;
   isHls?: boolean;
+  isLive?: boolean;
   bitrate?: string;
 }
 
@@ -145,7 +208,10 @@ async function searchSaavnSongs(query: string, limit = 16): Promise<EdgeTrack[]>
   ];
   for (const url of mirrors) {
     try {
-      const res = await fetch(url, { headers: { 'User-Agent': 'MICA-Edge/1.1' } });
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'MICA-Edge/1.1' },
+        signal: AbortSignal.timeout(4500),
+      });
       if (!res.ok) continue;
       const json = (await res.json()) as { data?: { results?: Array<Record<string, unknown>> } };
       const results = Array.isArray(json?.data?.results) ? json.data.results : [];
@@ -218,96 +284,119 @@ function getCuratedPlaylists() {
   }));
 }
 
-function base32ToBytes(secret: string): Uint8Array {
-  const clean = secret.toUpperCase().replace(/[^A-Z2-7]/g, '');
-  let bits = 0;
-  let value = 0;
-  const out: number[] = [];
-  for (const ch of clean) {
-    const idx = BASE32_ALPHABET.indexOf(ch);
-    if (idx === -1) continue;
-    value = (value << 5) | idx;
-    bits += 5;
-    if (bits >= 8) {
-      out.push((value >>> (bits - 8)) & 0xff);
-      bits -= 8;
+async function raceYouTubeSearch(query: string, limit: number) {
+  const fromInnerTube = async () => {
+    const res = await fetch('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
+      method: 'POST',
+      signal: AbortSignal.timeout(3000),
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0' },
+      body: JSON.stringify({
+        context: { client: { clientName: 'WEB', clientVersion: '2.20241126.01.00' } },
+        query,
+      }),
+    });
+    if (!res.ok) throw new Error('innertube');
+    const json = (await res.json()) as {
+      contents?: {
+        twoColumnSearchResultsRenderer?: {
+          primaryContents?: {
+            sectionListRenderer?: {
+              contents?: Array<{
+                itemSectionRenderer?: {
+                  contents?: Array<{
+                    videoRenderer?: {
+                      videoId?: string;
+                      title?: { runs?: Array<{ text?: string }> };
+                      ownerText?: { runs?: Array<{ text?: string }> };
+                    };
+                  }>;
+                };
+              }>;
+            };
+          };
+        };
+      };
+    };
+    const secs =
+      json?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || [];
+    const out: Array<Record<string, unknown>> = [];
+    for (const sec of secs) {
+      for (const item of sec.itemSectionRenderer?.contents || []) {
+        const vr = item.videoRenderer;
+        if (!vr?.videoId) continue;
+        out.push({
+          videoId: vr.videoId,
+          title: vr.title?.runs?.map((r) => r.text || '').join('') || 'YouTube Video',
+          author: vr.ownerText?.runs?.[0]?.text || 'YouTube',
+          durationSec: 0,
+          thumbnailUrl: `/api/music/artwork?url=${encodeURIComponent(`https://i.ytimg.com/vi/${vr.videoId}/hqdefault.jpg`)}`,
+          watchUrl: `https://www.youtube.com/watch?v=${vr.videoId}`,
+        });
+        if (out.length >= limit) break;
+      }
     }
+    if (out.length === 0) throw new Error('empty');
+    return out;
+  };
+
+  const fromInvidious = async (host: string) => {
+    const res = await fetch(
+      `${host}/api/v1/search?q=${encodeURIComponent(query)}&type=video`,
+      { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(3000) }
+    );
+    if (!res.ok) throw new Error('invidious');
+    const items = (await res.json()) as Array<{
+      videoId?: string;
+      title?: string;
+      author?: string;
+      lengthSeconds?: number;
+    }>;
+    if (!Array.isArray(items) || items.length === 0) throw new Error('empty');
+    return items.slice(0, limit).map((it) => ({
+      videoId: it.videoId || '',
+      title: it.title || 'YouTube Video',
+      author: it.author || 'YouTube',
+      durationSec: Number(it.lengthSeconds) || 0,
+      thumbnailUrl: `/api/music/artwork?url=${encodeURIComponent(`https://i.ytimg.com/vi/${it.videoId}/hqdefault.jpg`)}`,
+      watchUrl: `https://www.youtube.com/watch?v=${it.videoId}`,
+    }));
+  };
+
+  try {
+    return await Promise.any([
+      fromInnerTube(),
+      fromInvidious('https://invidious.nerdvpn.de'),
+      fromInvidious('https://inv.nadeko.net'),
+      fromInvidious('https://yewtu.be'),
+    ]);
+  } catch {
+    return [];
   }
-  return new Uint8Array(out);
-}
-
-async function verifyTotpWebCrypto(code: string, secret: string): Promise<boolean> {
-  const clean = code.replace(/\s+/g, '');
-  if (!/^\d{6}$/.test(clean)) return false;
-  const keyBytes = base32ToBytes(secret);
-  const cryptoKey = await crypto.subtle.importKey(
-    'raw',
-    keyBytes,
-    { name: 'HMAC', hash: 'SHA-1' },
-    false,
-    ['sign']
-  );
-
-  const nowStep = Math.floor(Date.now() / 1000 / 30);
-  for (let offset = -1; offset <= 1; offset++) {
-    const step = nowStep + offset;
-    const msg = new Uint8Array(8);
-    let tmp = step;
-    for (let i = 7; i >= 0; i--) {
-      msg[i] = tmp & 0xff;
-      tmp = Math.floor(tmp / 256);
-    }
-    const sig = new Uint8Array(await crypto.subtle.sign('HMAC', cryptoKey, msg));
-    const binOffset = sig[sig.length - 1] & 0x0f;
-    const bin =
-      ((sig[binOffset] & 0x7f) << 24) |
-      ((sig[binOffset + 1] & 0xff) << 16) |
-      ((sig[binOffset + 2] & 0xff) << 8) |
-      (sig[binOffset + 3] & 0xff);
-    const otp = String(bin % 1_000_000).padStart(6, '0');
-    if (otp === clean) return true;
-  }
-  return false;
-}
-
-async function signSessionValue(value: string, secret: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value));
-  const sigHex = Array.from(new Uint8Array(mac))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-  return `${value}.${sigHex}`;
-}
-
-function hasValidCsrfCheck(request: Request): boolean {
-  if (request.headers.get('x-requested-with') === 'MICA') return true;
-  const origin = request.headers.get('origin');
-  if (!origin) return true;
-  return new URL(origin).origin === new URL(request.url).origin;
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
-    // WebSocket Jam Sync -> Durable Object Room
+    // 1. Health Check
+    if (url.pathname === '/api/health') {
+      return applyShieldHeaders(Response.json({ ok: true, shield: 'active' }));
+    }
+
+    // 2. WebSocket Jam Sync -> Durable Object Room
     if (url.pathname === '/ws/jam' || url.pathname.startsWith('/ws/jam/')) {
       const roomCode = (url.searchParams.get('room') || 'default').toUpperCase();
       const id = env.JAM_ROOMS.idFromName(roomCode);
       return env.JAM_ROOMS.get(id).fetch(request);
     }
 
-    // Proxy Music Stream & Artwork with SSRF allowlist
+    // 3. Proxy Music Stream (with CORS-safe .m3u8 manifest rewriting) & Artwork
     if (url.pathname === '/api/music/stream' || url.pathname === '/api/music/artwork') {
-      let target = isAllowedMediaUrl(url.searchParams.get('url') || '');
+      const rawParam = url.searchParams.get('url') || '';
+      const { cleanUrl, strippedCount } = sanitizeExternalUrl(rawParam);
+      let target = isAllowedMediaUrl(cleanUrl);
       if (!target) {
-        return Response.json({ error: 'Disallowed media URL' }, { status: 400 });
+        return applyShieldHeaders(Response.json({ error: 'Disallowed media URL' }, { status: 403 }), strippedCount);
       }
       const upstreamHeaders = new Headers({ 'User-Agent': 'MICA-Edge/1.1' });
       const range = request.headers.get('range');
@@ -326,7 +415,7 @@ export default {
           if (!loc) break;
           const nextTarget = isAllowedMediaUrl(new URL(loc, target).toString());
           if (!nextTarget) {
-            return Response.json({ error: 'Disallowed redirect target' }, { status: 403 });
+            return applyShieldHeaders(Response.json({ error: 'Disallowed redirect target' }, { status: 403 }), strippedCount);
           }
           target = nextTarget;
           continue;
@@ -335,10 +424,39 @@ export default {
         break;
       }
 
-      if (!res) return Response.json({ error: 'Upstream unavailable' }, { status: 502 });
+      if (!res) return applyShieldHeaders(Response.json({ error: 'Upstream unavailable' }, { status: 502 }), strippedCount);
+
+      const contentType = res.headers.get('content-type') || '';
+      if (
+        url.pathname === '/api/music/stream' &&
+        (target.pathname.endsWith('.m3u8') || contentType.includes('mpegurl'))
+      ) {
+        const text = await res.text();
+        const rewritten = text
+          .split('\n')
+          .map((line) => {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.startsWith('#')) return line;
+            try {
+              const abs = new URL(trimmed, target).toString();
+              return `/api/music/stream?url=${encodeURIComponent(abs)}`;
+            } catch {
+              return line;
+            }
+          })
+          .join('\n');
+        const hlsHeaders = new Headers({
+          'Content-Type': 'application/vnd.apple.mpegurl',
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-cache',
+        });
+        return applyShieldHeaders(new Response(rewritten, { status: res.status, headers: hlsHeaders }), strippedCount);
+      }
+
       const headers = new Headers(res.headers);
+      headers.set('Access-Control-Allow-Origin', '*');
       headers.set('Cache-Control', 'public, max-age=86400');
-      return new Response(res.body, { status: res.status, headers });
+      return applyShieldHeaders(new Response(res.body, { status: res.status, headers }), strippedCount);
     }
 
     if (url.pathname === '/api/music/home' && request.method === 'GET') {
@@ -347,23 +465,46 @@ export default {
         searchSaavnSongs('The Weeknd Coldplay acoustic chill', 16),
         searchSaavnSongs('Arijit Singh Pritam Hindi melody', 16),
       ]);
-      return Response.json({ tamil, english, hindi });
+      return applyShieldHeaders(Response.json({ tamil, english, hindi }));
     }
 
     if (url.pathname === '/api/music/search' && request.method === 'GET') {
       const q = (url.searchParams.get('q') || '').trim().slice(0, 180);
       const limit = Math.min(60, Math.max(1, Number(url.searchParams.get('limit')) || 24));
-      if (!q) return Response.json({ query: '', resolvedFromSpotify: false, tracks: [] });
+      if (!q) return applyShieldHeaders(Response.json({ query: '', resolvedFromSpotify: false, tracks: [] }));
       const tracks = await searchSaavnSongs(q, limit);
-      return Response.json({ query: q, resolvedFromSpotify: false, tracks });
+      return applyShieldHeaders(Response.json({ query: q, resolvedFromSpotify: false, tracks }));
+    }
+
+    if (url.pathname === '/api/music/suggestions' && request.method === 'GET') {
+      const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
+      if (!q) return applyShieldHeaders(Response.json({ suggestions: [] }));
+      const cacheKey = new Request(url.toString(), { method: 'GET' });
+      const cached = await caches.default.match(cacheKey);
+      if (cached) return applyShieldHeaders(cached);
+
+      try {
+        const res = await fetch(
+          `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${encodeURIComponent(q)}`,
+          { signal: AbortSignal.timeout(2500) }
+        );
+        const json = (await res.json()) as [string, string[]];
+        const suggestions = Array.isArray(json?.[1]) ? json[1].slice(0, 8) : [];
+        const out = Response.json({ suggestions }, { headers: { 'Cache-Control': 'public, max-age=300' } });
+        ctx.waitUntil(caches.default.put(cacheKey, out.clone()));
+        return applyShieldHeaders(out);
+      } catch {
+        return applyShieldHeaders(Response.json({ suggestions: [] }));
+      }
     }
 
     if (url.pathname === '/api/music/playlists' && request.method === 'GET') {
       const q = (url.searchParams.get('q') || '').trim();
-      if (!q) return Response.json({ playlists: getCuratedPlaylists() });
+      if (!q) return applyShieldHeaders(Response.json({ playlists: getCuratedPlaylists() }));
       try {
         const res = await fetch(
-          `https://saavn.sumit.co/api/search/playlists?query=${encodeURIComponent(q)}&limit=12`
+          `https://saavn.sumit.co/api/search/playlists?query=${encodeURIComponent(q)}&limit=12`,
+          { signal: AbortSignal.timeout(4500) }
         );
         const json = (await res.json()) as { data?: { results?: Array<Record<string, unknown>> } };
         const items = Array.isArray(json?.data?.results) ? json.data.results : [];
@@ -384,9 +525,9 @@ export default {
             songCount: Number(item.songCount) || 40,
           };
         });
-        return Response.json({ playlists });
+        return applyShieldHeaders(Response.json({ playlists }));
       } catch {
-        return Response.json({ playlists: [] });
+        return applyShieldHeaders(Response.json({ playlists: [] }));
       }
     }
 
@@ -398,7 +539,8 @@ export default {
       if (id) {
         try {
           const res = await fetch(
-            `https://saavn.sumit.co/api/playlists?id=${encodeURIComponent(id)}&limit=100`
+            `https://saavn.sumit.co/api/playlists?id=${encodeURIComponent(id)}&limit=100`,
+            { signal: AbortSignal.timeout(5000) }
           );
           if (res.ok) {
             const json = (await res.json()) as { data?: { songs?: Array<Record<string, unknown>> } };
@@ -408,57 +550,101 @@ export default {
             );
           }
         } catch {
-          // fallback to search below
+          // fallback below
         }
       }
       if (collected.length < limit) {
         const extra = await searchSaavnSongs(q, limit - collected.length);
         collected = dedupeEdgeTracks([...collected, ...extra]).slice(0, limit);
       }
-      return Response.json({ tracks: collected.slice(0, limit) });
+      return applyShieldHeaders(Response.json({ tracks: collected.slice(0, limit) }));
+    }
+
+    if (url.pathname === '/api/music/import-youtube' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as { url?: string };
+      const rawUrl = (body.url || '').trim();
+      const listMatch = /[?&]list=([a-zA-Z0-9_-]+)/.exec(rawUrl);
+      if (!listMatch) {
+        return applyShieldHeaders(Response.json({ error: 'Invalid YouTube playlist URL' }, { status: 400 }));
+      }
+      const listId = listMatch[1];
+      try {
+        const res = await fetch(
+          `https://invidious.nerdvpn.de/api/v1/playlists/${encodeURIComponent(listId)}`,
+          { signal: AbortSignal.timeout(4500) }
+        );
+        if (res.ok) {
+          const json = (await res.json()) as {
+            title?: string;
+            videos?: Array<{ videoId?: string; title?: string; author?: string }>;
+          };
+          const titles = (json.videos || []).slice(0, 20);
+          const resolved = await Promise.all(
+            titles.map(async (v) => {
+              const q = `${v.title || ''} ${v.author || ''}`.trim();
+              const hits = q ? await searchSaavnSongs(q, 1) : [];
+              return hits[0] || null;
+            })
+          );
+          const tracks = dedupeEdgeTracks(resolved.filter((t): t is EdgeTrack => Boolean(t)));
+          return applyShieldHeaders(
+            Response.json({
+              title: json.title || 'YouTube Playlist',
+              coverUrl: tracks[0]?.artworkUrl || '',
+              tracks,
+            })
+          );
+        }
+      } catch {
+        // fallback below
+      }
+      return applyShieldHeaders(Response.json({ error: 'Could not import YouTube playlist right now.' }, { status: 502 }));
     }
 
     if (url.pathname === '/api/music/radio' && request.method === 'GET') {
       const q = (url.searchParams.get('q') || '').trim();
       const tag = (url.searchParams.get('tag') || '').trim();
-      const curated = [
+      const curated: EdgeTrack[] = [
         {
           id: 'radio:kodai-fm-100-5',
           provider: 'audius',
           title: 'Kodai FM 100.5',
-          artist: 'Tamil Nadu • Akashvani 100.5 FM · India',
+          artist: 'Tamil Nadu · Akashvani 100.5 FM',
           album: 'Live Radio',
           language: 'Tamil',
           durationSec: 0,
-          artworkUrl: '',
+          artworkUrl: '/mica-logo.png',
           streamUrl: 'https://air.pc.cdn.bitgravity.com/air/live/pbaudio051/chunklist.m3u8',
           isHls: true,
+          isLive: true,
           bitrate: 'Live HLS',
         },
         {
           id: 'radio:fcc-coderadio',
           provider: 'audius',
           title: 'freeCodeCamp Code Radio',
-          artist: 'Focus • Instrumental Beats · Global 24/7',
+          artist: 'Focus · Instrumental Beats',
           album: 'Live Radio',
           language: 'Global',
           durationSec: 0,
-          artworkUrl: '',
+          artworkUrl: '/mica-logo.png',
           streamUrl: 'https://coderadio-admin-v2.freecodecamp.org/listen/coderadio/radio.mp3',
           isHls: false,
+          isLive: true,
           bitrate: '128kbps MP3',
         },
         {
           id: 'radio:nightwave-plaza',
           provider: 'audius',
           title: 'Nightwave Plaza',
-          artist: 'Synthwave • Vaporwave · Global 24/7',
+          artist: 'Synthwave · Vaporwave',
           album: 'Live Radio',
           language: 'Global',
           durationSec: 0,
-          artworkUrl: '',
+          artworkUrl: '/mica-logo.png',
           streamUrl: 'https://radio.plaza.one/mp3',
           isHls: false,
+          isLive: true,
           bitrate: '128kbps MP3',
         },
       ];
@@ -472,9 +658,10 @@ export default {
       if (tag) params.set('tag', tag);
       let stations: EdgeTrack[] = [];
       try {
-        const res = await fetch(`https://de1.api.radio-browser.info/json/stations/search?${params.toString()}`, {
-          headers: { 'User-Agent': 'MICA/1.1' },
-        });
+        const res = await fetch(
+          `https://de1.api.radio-browser.info/json/stations/search?${params.toString()}`,
+          { headers: { 'User-Agent': 'MICA/1.1' }, signal: AbortSignal.timeout(4500) }
+        );
         if (res.ok) {
           const rows = (await res.json()) as Array<{
             stationuuid?: string;
@@ -501,162 +688,127 @@ export default {
                   : '',
               streamUrl: r.url_resolved || '',
               isHls: (r.url_resolved || '').includes('.m3u8'),
+              isLive: true,
               bitrate: r.bitrate ? `${r.bitrate}kbps` : 'Live',
             }));
         }
       } catch {
-        // return curated stations cleanly
+        // fallback to curated
       }
-      return Response.json({ curated, stations });
+      return applyShieldHeaders(Response.json({ curated, stations }));
     }
 
     if (url.pathname === '/api/music/lyrics' && request.method === 'GET') {
       const title = (url.searchParams.get('title') || '').trim();
       const artist = (url.searchParams.get('artist') || '').trim();
-      if (!title) return Response.json({ synced: false, lines: [], source: 'Unavailable' });
+      if (!title) return applyShieldHeaders(Response.json({ synced: false, lines: [], source: 'Unavailable' }));
       try {
         const res = await fetch(
-          `https://lrclib.net/api/search?q=${encodeURIComponent(`${title} ${artist}`)}`
+          `https://lrclib.net/api/search?q=${encodeURIComponent(`${title} ${artist}`)}`,
+          { signal: AbortSignal.timeout(4000) }
         );
         const list = (await res.json()) as Array<{ syncedLyrics?: string; plainLyrics?: string }>;
         const first = Array.isArray(list) ? list.find((x) => x.syncedLyrics) || list[0] : null;
         if (!first?.plainLyrics && !first?.syncedLyrics) {
-          return Response.json({ synced: false, lines: [], source: 'Unavailable' });
+          return applyShieldHeaders(Response.json({ synced: false, lines: [], source: 'Unavailable' }));
         }
-        return Response.json({
-          synced: Boolean(first.syncedLyrics),
-          lines: (first.plainLyrics || '')
-            .split('\n')
-            .filter(Boolean)
-            .map((text, idx) => ({ timeSec: idx * 4, text })),
-          plainLyrics: first.plainLyrics,
-          source: 'LRCLIB',
-        });
+        return applyShieldHeaders(
+          Response.json({
+            synced: Boolean(first.syncedLyrics),
+            lines: (first.plainLyrics || '')
+              .split('\n')
+              .filter(Boolean)
+              .map((text, idx) => ({ timeSec: idx * 4, text })),
+            plainLyrics: first.plainLyrics,
+            source: 'LRCLIB',
+          })
+        );
       } catch {
-        return Response.json({ synced: false, lines: [], source: 'Unavailable' });
+        return applyShieldHeaders(Response.json({ synced: false, lines: [], source: 'Unavailable' }));
       }
     }
 
     if (url.pathname === '/api/stream/yt-search' && request.method === 'GET') {
       const q = (url.searchParams.get('q') || '').trim();
       const limit = Math.min(20, Math.max(1, Number(url.searchParams.get('limit')) || 12));
-      if (!q) return Response.json({ results: [] });
-      try {
-        const res = await fetch(
-          `https://invidious.nerdvpn.de/api/v1/search?q=${encodeURIComponent(q)}&type=video`,
-          { headers: { Accept: 'application/json' } }
-        );
-        if (res.ok) {
-          const items = (await res.json()) as Array<{
-            videoId?: string;
-            title?: string;
-            author?: string;
-            lengthSeconds?: number;
-          }>;
-          if (Array.isArray(items)) {
-            return Response.json({
-              results: items.slice(0, limit).map((it) => ({
-                videoId: it.videoId || '',
-                title: it.title || 'YouTube Video',
-                author: it.author || 'YouTube',
-                durationSec: Number(it.lengthSeconds) || 0,
-                thumbnailUrl: `/api/music/artwork?url=${encodeURIComponent(
-                  `https://i.ytimg.com/vi/${it.videoId}/hqdefault.jpg`
-                )}`,
-                watchUrl: `https://www.youtube.com/watch?v=${it.videoId}`,
-              })),
-            });
-          }
-        }
-      } catch {
-        // fallback empty so client uses playable cards
+      if (!q) return applyShieldHeaders(Response.json({ results: [] }));
+
+      const cacheKey = new Request(url.toString(), { method: 'GET' });
+      const cached = await caches.default.match(cacheKey);
+      if (cached) return applyShieldHeaders(cached);
+
+      const results = await raceYouTubeSearch(q, limit);
+      const out = Response.json(
+        { results },
+        { headers: { 'Cache-Control': results.length > 0 ? 'public, max-age=600' : 'no-store' } }
+      );
+      if (results.length > 0) {
+        ctx.waitUntil(caches.default.put(cacheKey, out.clone()));
       }
-      return Response.json({ results: [] });
+      return applyShieldHeaders(out);
     }
 
     if (url.pathname === '/api/stream/resolve' && request.method === 'POST') {
       const body = (await request.json().catch(() => ({}))) as { url?: string };
-      const rawUrl = (body.url || '').trim();
+      const { cleanUrl, strippedCount } = sanitizeExternalUrl((body.url || '').trim());
       const ytMatch =
-        /(?:v=|youtu\.be\/|\/shorts\/|\/embed\/)([a-zA-Z0-9_-]{11})/.exec(rawUrl);
+        /(?:v=|youtu\.be\/|\/shorts\/|\/embed\/)([a-zA-Z0-9_-]{11})/.exec(cleanUrl);
       if (ytMatch) {
         const vid = ytMatch[1];
-        return Response.json({
-          kind: 'youtube-shield',
-          originalUrl: rawUrl,
-          streamUrl: `https://www.youtube-nocookie.com/embed/${vid}?autoplay=1&rel=0`,
-          embedUrl: `https://www.youtube-nocookie.com/embed/${vid}?autoplay=1&rel=0`,
-          videoId: vid,
-          title: 'YouTube Shield Playback',
-          author: 'YouTube',
-          artworkUrl: `/api/music/artwork?url=${encodeURIComponent(`https://i.ytimg.com/vi/${vid}/hqdefault.jpg`)}`,
-          durationSec: 0,
-          providerLabel: 'MICA Shield Browser',
-        });
-      }
-      return Response.json({
-        kind: rawUrl.includes('.m3u8') ? 'hls' : 'direct-video',
-        originalUrl: rawUrl,
-        streamUrl: rawUrl,
-        title: 'Network Stream',
-        author: 'Direct URL',
-        artworkUrl: '',
-        durationSec: 0,
-        providerLabel: 'Direct Stream',
-      });
-    }
-
-    if (url.pathname === '/api/ai/status' && request.method === 'GET') {
-      const cookieHeader = request.headers.get('cookie') || '';
-      const hasSession = cookieHeader.includes(`${AI_COOKIE_NAME}=`);
-      return Response.json({
-        unlocked: hasSession,
-        configuredViaEnv: Boolean(env.MICA_AI_TOTP_SECRET),
-        needsSetup: !env.MICA_AI_TOTP_SECRET,
-      });
-    }
-
-    if (url.pathname === '/api/ai/unlock' && request.method === 'POST') {
-      if (!hasValidCsrfCheck(request)) {
-        return Response.json({ error: 'Cross-site request rejected.' }, { status: 403 });
-      }
-      if (!env.MICA_AI_TOTP_SECRET) {
-        return Response.json(
-          { error: 'Configure MICA_AI_TOTP_SECRET in Cloudflare Worker Secrets.' },
-          { status: 503 }
+        return applyShieldHeaders(
+          Response.json({
+            kind: 'youtube-shield',
+            originalUrl: cleanUrl,
+            streamUrl: `https://www.youtube-nocookie.com/embed/${vid}?autoplay=1&rel=0`,
+            embedUrl: `https://www.youtube-nocookie.com/embed/${vid}?autoplay=1&rel=0`,
+            videoId: vid,
+            title: 'YouTube Shield Playback',
+            author: 'YouTube',
+            artworkUrl: `/api/music/artwork?url=${encodeURIComponent(`https://i.ytimg.com/vi/${vid}/hqdefault.jpg`)}`,
+            durationSec: 0,
+            providerLabel: 'MICA Shield Browser',
+          }),
+          strippedCount
         );
       }
+      try {
+        const parsed = new URL(cleanUrl);
+        if (isBlockedAdOrTrackerHost(parsed.hostname)) {
+          return applyShieldHeaders(Response.json({ error: 'Blocked ad/tracker host' }, { status: 403 }), strippedCount);
+        }
+      } catch {
+        return applyShieldHeaders(Response.json({ error: 'Invalid URL' }, { status: 400 }), strippedCount);
+      }
+      return applyShieldHeaders(
+        Response.json({
+          kind: cleanUrl.includes('.m3u8') ? 'hls' : 'direct-video',
+          originalUrl: cleanUrl,
+          streamUrl: cleanUrl,
+          title: 'Network Stream',
+          author: 'Direct URL',
+          artworkUrl: '',
+          durationSec: 0,
+          providerLabel: 'Direct Stream',
+        }),
+        strippedCount
+      );
+    }
+
+    if (url.pathname === '/api/share/resolve' && request.method === 'POST') {
       const body = (await request.json().catch(() => ({}))) as { code?: string };
-      const ok = await verifyTotpWebCrypto(body.code || '', env.MICA_AI_TOTP_SECRET);
-      if (!ok) {
-        return Response.json({ error: 'Invalid Authenticator code.' }, { status: 401 });
-      }
-      const exp = Date.now() + 1000 * 60 * 60 * 12;
-      const signingKey = env.MICA_SESSION_SECRET || env.MICA_AI_TOTP_SECRET;
-      const signed = await signSessionValue(`ai_${exp}`, signingKey);
-      const cookie = `${AI_COOKIE_NAME}=${signed}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=43200`;
-      return Response.json(
-        { unlocked: true, configuredViaEnv: true, needsSetup: false, expiresAt: exp },
-        { headers: { 'Set-Cookie': cookie } }
+      const raw = (body.code || '').trim();
+      if (!raw) return applyShieldHeaders(Response.json({ error: 'Empty share link' }, { status: 400 }));
+      return applyShieldHeaders(
+        Response.json({ kind: 'unsupported', raw, tracks: [], rawCount: 0 })
       );
     }
 
-    if (url.pathname === '/api/ai/lock' && request.method === 'POST') {
-      if (!hasValidCsrfCheck(request)) {
-        return Response.json({ error: 'Cross-site request rejected.' }, { status: 403 });
-      }
-      const cookie = `${AI_COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0`;
-      return Response.json(
-        { unlocked: false, configuredViaEnv: Boolean(env.MICA_AI_TOTP_SECRET), needsSetup: false },
-        { headers: { 'Set-Cookie': cookie } }
-      );
-    }
-
-    // Serve static Web PWA from Cloudflare Workers Assets
+    // Serve static Web PWA from Cloudflare Workers Assets (including /kodai SPA route)
     if (env.ASSETS) {
-      return env.ASSETS.fetch(request);
+      const assetRes = await env.ASSETS.fetch(request);
+      return applyShieldHeaders(assetRes);
     }
-    return Response.json({ service: 'MICA Cloudflare Gateway', status: 'ready' });
+    return applyShieldHeaders(Response.json({ service: 'MICA Cloudflare Gateway', status: 'ready' }));
   },
 };
 
