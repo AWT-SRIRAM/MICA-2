@@ -334,6 +334,19 @@ const MicaShell: React.FC = () => {
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
+                    onClick={() => setActiveView('radio')}
+                    aria-label="Open Live Radio"
+                    title="Live Radio (Kodai FM 100.5)"
+                    className={`md:hidden w-9 h-9 flex items-center justify-center rounded-full mica-surface cursor-pointer ${
+                      activeView === 'radio'
+                        ? 'text-[var(--mica-accent)] border-[var(--mica-accent)]'
+                        : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                    }`}
+                  >
+                    <MicaRadioIcon className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setActiveView('settings')}
                     aria-label="Open settings"
                     className="md:hidden w-9 h-9 flex items-center justify-center rounded-full mica-surface text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"

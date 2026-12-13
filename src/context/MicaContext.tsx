@@ -1311,16 +1311,43 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [importPlaylistWithTracks, notify, playTrack]
   );
 
-  // Auto-resolve deep-linked MICA share hash (#s=... or #p=...) on initial load
+  // Auto-resolve deep-linked MICA share hash (#s=... / #p=...) or direct FM link (#fm=kodai)
   useEffect(() => {
-    const hash = window.location.hash;
+    const hash = window.location.hash.toLowerCase();
+    const search = window.location.search.toLowerCase();
+    const pathname = window.location.pathname.toLowerCase();
+    if (
+      hash.includes('kodai') ||
+      hash.includes('100.5') ||
+      search.includes('kodai') ||
+      search.includes('100.5') ||
+      pathname.endsWith('/kodai') ||
+      pathname.endsWith('/100.5')
+    ) {
+      setActiveViewRaw('radio');
+      playTrack({
+        id: 'radio:kodai-fm-100-5',
+        provider: 'audius',
+        title: 'Kodai FM 100.5',
+        artist: 'Tamil Nadu • Akashvani 100.5 FM · India',
+        album: 'Live Radio',
+        language: 'Tamil',
+        durationSec: 0,
+        artworkUrl: '',
+        streamUrl: 'https://air.pc.cdn.bitgravity.com/air/live/pbaudio051/chunklist.m3u8',
+        isHls: true,
+        bitrate: 'Live HLS',
+      });
+      notify('Loaded Kodai FM 100.5 — tap Play if your browser pauses autoplay.', 'accent');
+      return;
+    }
     if (!hash) return;
     if (hash.startsWith('#s=') || hash.startsWith('#p=')) {
       const fullHref = window.location.href;
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
       void decodeAndApplyShare(fullHref);
     }
-  }, [decodeAndApplyShare]);
+  }, [decodeAndApplyShare, notify, playTrack]);
 
   // WebSocket Jam Sync connection with auto-reconnect & sub-250ms drift reconciliation
   useEffect(() => {
