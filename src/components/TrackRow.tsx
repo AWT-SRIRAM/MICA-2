@@ -139,7 +139,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
           <span className="truncate">{track.artist}</span>
           {track.album ? (
             <>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
               <span className="truncate hidden sm:inline">{track.album}</span>
             </>
           ) : null}
