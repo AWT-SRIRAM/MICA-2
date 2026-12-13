@@ -707,7 +707,7 @@ export const ShieldStreamView: React.FC = () => {
 
       {/* Active MICA Liquid Glass Video Stage */}
       {resolved ? (
-        <section className="rounded-2xl mica-surface">
+        <section className={isCssFullscreen || isNativeFullscreen ? '' : 'rounded-2xl mica-surface'}>
           <div
             ref={stageRef}
             onDoubleClick={handleStageDoubleClick}
@@ -858,6 +858,14 @@ export const ShieldStreamView: React.FC = () => {
                 }`}
               >
                 Background Play {backgroundContinuity ? 'ON' : 'OFF'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleToggleFullscreen()}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-semibold bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-[var(--mica-text)] hover:border-[var(--mica-accent)] cursor-pointer"
+              >
+                <Maximize2 className="w-3 h-3" />
+                Fullscreen
               </button>
             </div>
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
