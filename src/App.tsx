@@ -291,7 +291,7 @@ const MicaShell: React.FC = () => {
           <div className="pt-3 border-t border-[var(--mica-border)] flex flex-col gap-2 px-2">
             <PWAInstallButton compact />
             <div className="text-[11px] text-[var(--mica-text-muted)] px-1">
-              Created by Sriram
+              Created by SRIRAM S
             </div>
           </div>
         </aside>

@@ -181,7 +181,7 @@ export const SettingsView: React.FC = () => {
           </p>
         </div>
         <span className="text-xs font-medium text-[var(--mica-text-muted)] shrink-0">
-          Created by Sriram
+          Created by SRIRAM S
         </span>
       </section>
     </div>

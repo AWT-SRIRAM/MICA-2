@@ -511,7 +511,7 @@ export const LibraryView: React.FC = () => {
 
       {/* Mobile Library Footer Credit */}
       <div className="md:hidden pt-2 text-center text-[11px] text-[var(--mica-text-muted)]">
-        Created by Sriram
+        Created by SRIRAM S
       </div>
     </div>
   );
