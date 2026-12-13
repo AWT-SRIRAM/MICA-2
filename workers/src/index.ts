@@ -907,7 +907,7 @@ export default {
           album: 'Live Radio',
           language: 'Tamil',
           durationSec: 0,
-          artworkUrl: '/mica-logo.png',
+          artworkUrl: '/kodai-fm-logo.png',
           streamUrl: '/api/music/stream?url=' + encodeURIComponent('https://air.pc.cdn.bitgravity.com/air/live/pbaudio051/chunklist.m3u8'),
           isHls: true,
           isLive: true,
