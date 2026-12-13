@@ -90,16 +90,18 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
     Promise.all([homePromise, affinityPromise, moodPromise])
       .then(([homeData, affinityData, moodData]) => {
         if (!active || !homeData) return;
-        const rawChart = Array.isArray(homeData.tamilChart) ? (homeData.tamilChart as Track[]) : [];
-        const rawQuick = Array.isArray(homeData.quickPicks) ? (homeData.quickPicks as Track[]) : [];
+        const rawTamil = Array.isArray(homeData.tamil) ? (homeData.tamil as Track[]) : [];
+        const rawChart = Array.isArray(homeData.tamilChart) ? (homeData.tamilChart as Track[]) : rawTamil;
+        const rawQuick = Array.isArray(homeData.quickPicks) ? (homeData.quickPicks as Track[]) : rawTamil;
         const affinityTracks = Array.isArray(affinityData?.tracks) ? (affinityData.tracks as Track[]) : [];
         const moodTracks = Array.isArray(moodData?.tracks) ? (moodData.tracks as Track[]) : [];
 
         const strictChart = rawChart.filter(isStrictlyTamilTrack);
-        const top10 = rankTamilTop10([...affinityTracks, ...moodTracks, ...rawQuick, ...strictChart], profile);
+        const pool = [...affinityTracks, ...moodTracks, ...rawQuick, ...strictChart, ...rawTamil];
+        const top10 = rankTamilTop10(pool, profile);
 
-        setTamilChart(strictChart.length > 0 ? strictChart : rawChart);
-        setQuickPicks(top10);
+        setTamilChart(strictChart.length > 0 ? strictChart : rawChart.length > 0 ? rawChart : rawTamil);
+        setQuickPicks(top10.length > 0 ? top10 : rawTamil.slice(0, 10));
         setFeaturedPlaylists(
           Array.isArray(homeData.featuredPlaylists) ? (homeData.featuredPlaylists as OnlinePlaylist[]) : []
         );
