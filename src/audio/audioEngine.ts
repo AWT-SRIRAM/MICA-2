@@ -27,7 +27,9 @@ export class MicaAudioEngine {
   private isMuted = false;
   private userGestureUnlocked = false;
   private autoplayMuted = false;
+  private shouldBePlaying = false;
   private unmuteCleanup: (() => void) | null = null;
+  private visibilityCleanup: (() => void) | null = null;
 
   constructor(callbacks: AudioEngineCallbacks) {
     this.callbacks = callbacks;
@@ -74,6 +76,25 @@ export class MicaAudioEngine {
     this.audio.addEventListener('waiting', () => {
       this.callbacks.onBufferingChange(true);
     });
+
+    this.audio.addEventListener('stalled', () => {
+      if (this.shouldBePlaying && this.hls) {
+        this.hls.startLoad();
+      }
+    });
+
+    if (typeof document !== 'undefined') {
+      const onVisibilityChange = () => {
+        if (document.visibilityState === 'visible' && this.shouldBePlaying && this.audio.paused) {
+          const p = this.audio.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      };
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      this.visibilityCleanup = () => {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      };
+    }
 
     this.audio.addEventListener('canplay', () => {
       this.callbacks.onBufferingChange(false);
@@ -207,6 +228,7 @@ export class MicaAudioEngine {
   }
 
   public async loadTrack(track: Track, autoPlay = true, startSec = 0): Promise<void> {
+    this.shouldBePlaying = autoPlay;
     this.callbacks.onBufferingChange(true);
     this.updateMediaSessionMetadata(track);
 
@@ -227,11 +249,14 @@ export class MicaAudioEngine {
           enableWorker: true,
           lowLatencyMode: true,
           startFragPrefetch: true,
-          maxBufferLength: 6,
-          maxMaxBufferLength: 14,
-          backBufferLength: 12,
+          maxBufferLength: 24,
+          maxMaxBufferLength: 45,
+          backBufferLength: 20,
           liveSyncDurationCount: 1,
-          liveMaxLatencyDurationCount: 3,
+          liveMaxLatencyDurationCount: 6,
+          fragLoadingMaxRetry: 6,
+          manifestLoadingMaxRetry: 4,
+          levelLoadingMaxRetry: 4,
         });
         this.hls.once(Hls.Events.MANIFEST_PARSED, () => {
           if (startSec > 0) {
@@ -294,6 +319,7 @@ export class MicaAudioEngine {
   }
 
   public async play(): Promise<void> {
+    this.shouldBePlaying = true;
     try {
       await this.audio.play();
     } catch (err) {
@@ -306,6 +332,7 @@ export class MicaAudioEngine {
   }
 
   public pause(): void {
+    this.shouldBePlaying = false;
     this.audio.pause();
   }
 
@@ -337,6 +364,15 @@ export class MicaAudioEngine {
   }
 
   public destroy(): void {
+    this.shouldBePlaying = false;
+    if (this.unmuteCleanup) {
+      this.unmuteCleanup();
+      this.unmuteCleanup = null;
+    }
+    if (this.visibilityCleanup) {
+      this.visibilityCleanup();
+      this.visibilityCleanup = null;
+    }
     this.audio.pause();
     if (this.hls) {
       this.hls.destroy();

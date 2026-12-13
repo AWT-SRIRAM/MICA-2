@@ -193,7 +193,7 @@ export const HomeView: React.FC<HomeViewProps> = () => {
               </span>
             </div>
             <p className="text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
-              Akashvani Kodaikanal · Tap to play live Tamil radio
+              Akashvani 100.5 FM
             </p>
           </div>
         </div>
@@ -241,9 +241,6 @@ export const HomeView: React.FC<HomeViewProps> = () => {
             <h1 className="font-display text-xl sm:text-2xl font-bold text-[var(--mica-text)] truncate">
               {activeCategory === 'For You' ? 'Top 10 Tamil Songs' : `${activeCategory} · Tamil`}
             </h1>
-            <p className="text-xs text-[var(--mica-text-secondary)] truncate">
-              Personalized on-device for your Tamil taste
-            </p>
           </div>
           {quickPicks.length > 0 ? (
             <div className="flex items-center gap-2 shrink-0">

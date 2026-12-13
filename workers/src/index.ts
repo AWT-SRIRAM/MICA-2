@@ -639,18 +639,28 @@ export default {
         if (cached) return applyShieldHeaders(cached, strippedCount);
       }
 
-      const upstreamHeaders = new Headers({ 'User-Agent': 'MICA-Edge/1.1' });
+      const upstreamHeaders = new Headers({
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: '*/*',
+      });
       const range = request.headers.get('range');
       if (range) {
         upstreamHeaders.set('Range', range);
       }
 
+      const fetchWithRetry = async (targetUrl: string): Promise<Response> => {
+        const first = await fetch(targetUrl, { headers: upstreamHeaders, redirect: 'manual' });
+        if (first.status === 502 || first.status === 503) {
+          await new Promise((r) => setTimeout(r, 180));
+          return fetch(targetUrl, { headers: upstreamHeaders, redirect: 'manual' });
+        }
+        return first;
+      };
+
       let res: Response | null = null;
       for (let hop = 0; hop < 4; hop++) {
-        const candidate = await fetch(target.toString(), {
-          headers: upstreamHeaders,
-          redirect: 'manual',
-        });
+        const candidate = await fetchWithRetry(target.toString());
         if (candidate.status >= 300 && candidate.status < 400) {
           const loc = candidate.headers.get('location');
           if (!loc) break;

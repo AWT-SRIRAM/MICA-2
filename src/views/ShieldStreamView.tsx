@@ -71,8 +71,11 @@ export const ShieldStreamView: React.FC = () => {
     clearPendingShieldUrl,
     pauseAudio,
     playTrack,
+    seekTo,
     notify,
   } = useMica();
+
+  const [backgroundContinuity, setBackgroundContinuity] = useState(true);
 
   const [input, setInput] = useState('');
   const [activeFeedTab, setActiveFeedTab] = useState(YOUTUBE_FEED_TABS[0].id);
@@ -186,7 +189,9 @@ export const ShieldStreamView: React.FC = () => {
         // Audio/Video mutex: pause background music dock when launching Shield Video
         pauseAudio();
         setResolved(data);
-        setUseShieldEmbed(data.kind === 'youtube-shield');
+        setUseShieldEmbed(
+          data.kind === 'youtube-shield' && !(data.qualities && data.qualities.length > 0)
+        );
         saveRecentStream({
           url: data.originalUrl,
           title: data.title,
@@ -516,6 +521,26 @@ export const ShieldStreamView: React.FC = () => {
           ? 'h-full aspect-[4/3] mx-auto object-fill'
           : 'w-full h-full object-contain';
 
+  // Automatic background audio continuity when switching apps or locking screen
+  useEffect(() => {
+    if (typeof document === 'undefined' || !backgroundContinuity) return;
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'hidden' || !resolved?.audioTrack) return;
+      const vid = videoRef.current;
+      const wasPlayingVideo = vid && !vid.paused && !vid.ended;
+      if (wasPlayingVideo || useShieldEmbed) {
+        const resumeSec = vid ? Math.floor(vid.currentTime || 0) : 0;
+        if (vid && !vid.paused) vid.pause();
+        playTrack(resolved.audioTrack, [resolved.audioTrack]);
+        if (resumeSec > 1) {
+          window.setTimeout(() => seekTo(resumeSec), 350);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [backgroundContinuity, playTrack, resolved, seekTo, useShieldEmbed]);
+
   return (
     <div className="space-y-6 pb-10">
       {/* Header + Built-in MICA Shield Browser Chrome */}
@@ -723,6 +748,32 @@ export const ShieldStreamView: React.FC = () => {
                   Audio Only
                 </button>
               ) : null}
+              {!useShieldEmbed ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const vid = videoRef.current as (HTMLVideoElement & { requestPictureInPicture?: () => Promise<unknown> }) | null;
+                    if (vid && typeof vid.requestPictureInPicture === 'function') {
+                      void vid.requestPictureInPicture().catch(() => {});
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-semibold bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+                >
+                  <PictureInPicture2 className="w-3 h-3" />
+                  PiP
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setBackgroundContinuity((v) => !v)}
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                  backgroundContinuity
+                    ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] border border-[var(--mica-accent)]/40'
+                    : 'bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-[var(--mica-text-muted)]'
+                }`}
+              >
+                Background Play {backgroundContinuity ? 'ON' : 'OFF'}
+              </button>
             </div>
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="min-w-0 space-y-0.5">

@@ -64,7 +64,7 @@ export const JamSyncView: React.FC<{ embedded?: boolean }> = ({ embedded = false
             </div>
 
             {/* Host Bridge Mode Selector */}
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-1.5 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)]">
               <button
                 type="button"
                 onClick={() => setHostMode('android-ntfy')}

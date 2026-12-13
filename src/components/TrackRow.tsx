@@ -143,10 +143,6 @@ export const TrackRow: React.FC<TrackRowProps> = ({
               <span className="truncate hidden sm:inline">{track.album}</span>
             </>
           ) : null}
-          <span aria-hidden="true">·</span>
-          <span className="shrink-0 text-[var(--mica-text-muted)]">
-            {formatProviderName(track.provider)}
-          </span>
         </div>
       </button>
 

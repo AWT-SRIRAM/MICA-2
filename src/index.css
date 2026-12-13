@@ -20,32 +20,31 @@
 [data-theme="rose"] {
   --mica-mood-primary: 244, 63, 94;
   --mica-mood-secondary: 251, 113, 133;
-  --mica-canvas: #0C0609;
-  --mica-canvas-gradient: radial-gradient(1200px 620px at 14% -8%, rgba(244, 63, 94, 0.17), transparent 62%),
-    radial-gradient(900px 520px at 88% 12%, rgba(225, 29, 72, 0.14), transparent 60%),
-    linear-gradient(180deg, #0C0609 0%, #11080D 100%);
-  --mica-surface: #1B0E15;
-  --mica-surface-elevated: #23121B;
-  --mica-surface-hover: #2C1722;
-  --mica-sidebar: #0F070B;
-  --mica-dock: #12080D;
-  --mica-border: rgba(244, 63, 94, 0.22);
-  --mica-border-strong: rgba(244, 63, 94, 0.36);
-  --mica-specular-top: rgba(255, 214, 224, 0.14);
-  --mica-selected-bg: rgba(244, 63, 94, 0.16);
-  --mica-selected-border: rgba(244, 63, 94, 0.45);
+  --mica-canvas: #000000;
+  --mica-canvas-gradient: radial-gradient(960px 460px at 14% -10%, rgba(244, 63, 94, 0.12), transparent 60%),
+    linear-gradient(180deg, #000000 0%, #050204 100%);
+  --mica-surface: #0D090B;
+  --mica-surface-elevated: #140D11;
+  --mica-surface-hover: #1D1218;
+  --mica-sidebar: #050304;
+  --mica-dock: #070406;
+  --mica-border: rgba(244, 63, 94, 0.16);
+  --mica-border-strong: rgba(244, 63, 94, 0.30);
+  --mica-specular-top: rgba(255, 214, 224, 0.10);
+  --mica-selected-bg: rgba(244, 63, 94, 0.14);
+  --mica-selected-border: rgba(244, 63, 94, 0.42);
   --mica-cobalt-gradient: linear-gradient(135deg, #E11D48 0%, #F43F5E 55%, #FB7185 100%);
   --mica-text: #FFF7FA;
   --mica-text-secondary: #E6C8D5;
-  --mica-text-muted: #B898A6;
+  --mica-text-muted: #A18492;
   --mica-accent: #F43F5E;
   --mica-accent-hover: #FB7185;
-  --mica-accent-soft: rgba(244, 63, 94, 0.16);
+  --mica-accent-soft: rgba(244, 63, 94, 0.15);
   --mica-accent-contrast: #FFFFFF;
   --mica-seek-rail: rgba(255, 255, 255, 0.22);
   --mica-seek-fill: #FFFFFF;
-  --mica-glass-blur: blur(18px) saturate(140%);
-  --mica-shadow: 0 16px 36px -18px rgba(0, 0, 0, 0.85);
+  --mica-glass-blur: blur(18px) saturate(135%);
+  --mica-shadow: 0 16px 36px -18px rgba(0, 0, 0, 0.9);
   color-scheme: dark;
 }
 

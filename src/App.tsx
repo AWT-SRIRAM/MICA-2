@@ -180,8 +180,8 @@ const MicaShell: React.FC = () => {
       {/* Main Row: 248px Left Sidebar + Workspace + Right Now Playing Panel */}
       <div className="flex-1 min-h-0 flex">
         {/* 248px Desktop/Laptop Sidebar */}
-        <aside className="mica-sidebar hidden md:flex w-[248px] shrink-0 flex-col justify-between p-4 gap-3">
-          <div className="space-y-5 flex-1 min-h-0 flex flex-col">
+        <aside className="mica-sidebar hidden md:flex w-[248px] shrink-0 flex-col justify-between p-4 gap-3 overflow-hidden">
+          <div className="space-y-4 flex-1 min-h-0 flex flex-col overflow-y-auto pr-0.5">
             {/* Brand mark */}
             <button
               type="button"
@@ -310,7 +310,7 @@ const MicaShell: React.FC = () => {
             </div>
           </div>
 
-          <div className="pt-2 flex flex-col gap-2 px-1">
+          <div className="pt-2 flex flex-col gap-2 px-1 shrink-0">
             <PWAInstallButton compact />
             <CreatorCrest variant="sidebar" />
           </div>
