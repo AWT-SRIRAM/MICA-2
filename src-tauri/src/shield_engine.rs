@@ -97,7 +97,7 @@ impl ShieldEngine {
     }
 
     pub fn check_url(&self, target_url: &str, source_url: &str, resource_type: &str) -> bool {
-        let Ok(req) = Request::new(target_url, source_url, resource_type) else {
+        let Ok(req) = Request::new(target_url, source_url, resource_type, "GET") else {
             return false;
         };
         let matched = self
