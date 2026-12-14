@@ -95,7 +95,7 @@ impl ShieldEngine {
         let (tx, rx) = mpsc::channel::<CheckMsg>();
         std::thread::spawn(move || {
             let mut filter_set = FilterSet::new(true);
-            filter_set.add_filter_list(&rules_text, ParseOptions::default());
+            filter_set.add_filter_list(rules_text, ParseOptions::default());
             let engine = Engine::new_with_filter_set(filter_set);
             while let Ok(msg) = rx.recv() {
                 let matched = Request::new(
