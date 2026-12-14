@@ -30,10 +30,13 @@ jobs:
       - name: Bundle Official VideoLAN libVLC x64 Runtime
         shell: pwsh
         run: |
-          $vlcUrl = "https://get.videolan.org/vlc/3.0.21/win64/vlc-3.0.21-win64.zip"
-          curl.exe -fsSL -A "Mozilla/5.0" $vlcUrl -o "$env:TEMP\vlc-win64.zip"
-          if ($LASTEXITCODE -ne 0) { throw "Failed to download libVLC zip" }
-          Expand-Archive -Path "$env:TEMP\vlc-win64.zip" -DestinationPath "$env:TEMP\vlc-extract" -Force
+          $vlcUrl = "https://download.videolan.org/pub/videolan/vlc/3.0.21/win64/vlc-3.0.21-win64.7z"
+          $archive = "$env:TEMP\vlc-win64.7z"
+          curl.exe -fsSL -A "Mozilla/5.0" $vlcUrl -o $archive
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download libVLC 7z" }
+          $sevenZip = if (Test-Path "C:\Program Files\7-Zip\7z.exe") { "C:\Program Files\7-Zip\7z.exe" } else { "7z" }
+          & $sevenZip x $archive "-o$env:TEMP\vlc-extract" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7z extraction failed" }
           $root = Get-ChildItem "$env:TEMP\vlc-extract" -Directory | Select-Object -First 1
           $dest = "src-tauri\vlc-runtime"
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
