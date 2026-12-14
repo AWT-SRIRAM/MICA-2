@@ -36,6 +36,7 @@ export const NowPlayingModal: React.FC = () => {
     queue,
     favorites,
     isPlaying,
+    isBuffering,
     currentTime,
     duration,
     volume,
