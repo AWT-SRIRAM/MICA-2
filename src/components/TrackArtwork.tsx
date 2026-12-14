@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Disc3 } from 'lucide-react';
 import type { Track } from '../shared/types';
+import { resolveGatewayUrl } from '../platform/adapter';
 
 interface TrackArtworkProps {
   src?: string;
@@ -12,6 +13,9 @@ interface TrackArtworkProps {
 
 function resolveArtworkCandidate(src?: string, trackId?: string, stage = 0): string {
   if (stage === 0 && src) {
+    if (src.startsWith('/api/')) {
+      return resolveGatewayUrl(src);
+    }
     if (
       src.startsWith('/') ||
       src.startsWith('data:') ||
@@ -21,7 +25,7 @@ function resolveArtworkCandidate(src?: string, trackId?: string, stage = 0): str
       return src;
     }
     if (src.startsWith('https://') || src.startsWith('http://')) {
-      return `/api/music/artwork?url=${encodeURIComponent(src)}`;
+      return resolveGatewayUrl(`/api/music/artwork?url=${encodeURIComponent(src)}`);
     }
     return src;
   }

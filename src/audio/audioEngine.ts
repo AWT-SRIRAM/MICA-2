@@ -1,5 +1,6 @@
 import Hls from 'hls.js';
 import type { Track } from '../shared/types';
+import { resolveGatewayUrl } from '../platform/adapter';
 
 export interface AudioEngineCallbacks {
   onTimeUpdate: (currentTime: number, duration: number) => void;
@@ -256,7 +257,7 @@ export class MicaAudioEngine {
       this.hls = null;
     }
 
-    const src = track.streamUrl;
+    const src = resolveGatewayUrl(track.streamUrl);
     const isHlsStream = Boolean(track.isHls || src.includes('.m3u8'));
 
     if (isHlsStream && Hls.isSupported()) {
@@ -294,7 +295,7 @@ export class MicaAudioEngine {
           if (!data.fatal) return;
           if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !triedProxyFallback && hlsSrc.startsWith('https://')) {
             triedProxyFallback = true;
-            attachHls(`/api/music/stream?url=${encodeURIComponent(hlsSrc)}`);
+            attachHls(resolveGatewayUrl(`/api/music/stream?url=${encodeURIComponent(hlsSrc)}`));
             return;
           }
           if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {

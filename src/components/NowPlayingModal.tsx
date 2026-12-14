@@ -26,6 +26,7 @@ import {
 import { MicaSeekBar } from './MicaSeekBar';
 import { TrackArtwork } from './TrackArtwork';
 import { formatDuration } from './TrackRow';
+import { resolveGatewayUrl } from '../platform/adapter';
 
 export const NowPlayingModal: React.FC = () => {
   const {
@@ -94,9 +95,11 @@ export const NowPlayingModal: React.FC = () => {
   const effectiveDuration = isLive ? 0 : duration > 0 ? duration : currentTrack.durationSec || 0;
 
   const proxiedBackdropUrl = currentTrack.artworkUrl
-    ? currentTrack.artworkUrl.startsWith('https://')
-      ? `/api/music/artwork?url=${encodeURIComponent(currentTrack.artworkUrl)}`
-      : currentTrack.artworkUrl
+    ? currentTrack.artworkUrl.startsWith('/api/')
+      ? resolveGatewayUrl(currentTrack.artworkUrl)
+      : currentTrack.artworkUrl.startsWith('https://')
+        ? resolveGatewayUrl(`/api/music/artwork?url=${encodeURIComponent(currentTrack.artworkUrl)}`)
+        : currentTrack.artworkUrl
     : '';
 
   const handleTouchStart = (e: React.TouchEvent) => {

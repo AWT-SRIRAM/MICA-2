@@ -32,6 +32,16 @@ const isDesktop = detectDesktopRuntime();
  * On Web PWA builds, `isDesktop` is compile-time `false`, guaranteeing that all
  * local video cinema UI and native Rust/libmpv IPC modules remain excluded.
  */
+export const MICA_GATEWAY_ORIGIN = 'https://mica-gateway.tgbsri2006.workers.dev';
+
+export function resolveGatewayUrl(url: string): string {
+  if (!url) return url;
+  if (isDesktop && url.startsWith('/api/')) {
+    return `${MICA_GATEWAY_ORIGIN}${url}`;
+  }
+  return url;
+}
+
 export const platformAdapter: PlatformAdapter = {
   isDesktop,
   target: isDesktop ? 'desktop' : 'web',
