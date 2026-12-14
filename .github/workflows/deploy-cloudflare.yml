@@ -29,17 +29,11 @@ jobs:
           npm run lint
           npm run build
 
-      - name: Deploy Web PWA to Cloudflare Pages
+      - name: Deploy API Gateway, Web PWA Assets & Jam Sync Worker
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=mica-web
-
-      - name: Deploy API Gateway & Jam Sync Durable Objects Worker
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4'
           workingDirectory: workers
           command: deploy

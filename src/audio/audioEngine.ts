@@ -340,6 +340,9 @@ export class MicaAudioEngine {
 
   public async play(): Promise<void> {
     this.shouldBePlaying = true;
+    if (this.autoplayMuted) {
+      this.clearAutoplayMute();
+    }
     try {
       await this.audio.play();
     } catch (err) {
@@ -364,6 +367,10 @@ export class MicaAudioEngine {
 
   public getCurrentTime(): number {
     return this.audio.currentTime || 0;
+  }
+
+  public getReadyState(): number {
+    return this.audio.readyState || 0;
   }
 
   public setVolume(vol: number): void {

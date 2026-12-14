@@ -873,15 +873,30 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   playPrevInternalRef.current = playPrev;
 
   const togglePlay = useCallback(() => {
-    if (!currentTrackRef.current) return;
+    const active = currentTrackRef.current;
+    if (!active) return;
+    if (autoplayMuted) {
+      unmuteAutoplay();
+      if (!isPlaying) {
+        if (active.isLive && (engineRef.current?.getReadyState() ?? 0) < 2) {
+          playTrack(active, queueRef.current);
+        } else {
+          void engineRef.current?.play();
+          broadcastJamPlayback({ isPlaying: true });
+        }
+      }
+      return;
+    }
     if (isPlaying) {
       engineRef.current?.pause();
       broadcastJamPlayback({ isPlaying: false });
+    } else if (active.isLive && (engineRef.current?.getReadyState() ?? 0) < 2) {
+      playTrack(active, queueRef.current);
     } else {
       void engineRef.current?.play();
       broadcastJamPlayback({ isPlaying: true });
     }
-  }, [broadcastJamPlayback, isPlaying]);
+  }, [autoplayMuted, broadcastJamPlayback, isPlaying, playTrack, unmuteAutoplay]);
 
   const seekTo = useCallback(
     (sec: number) => {

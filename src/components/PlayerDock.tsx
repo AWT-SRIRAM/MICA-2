@@ -32,6 +32,7 @@ export const PlayerDock: React.FC = () => {
     currentTrack,
     isPlaying,
     isBuffering,
+    autoplayMuted,
     currentTime,
     duration,
     volume,
@@ -229,12 +230,12 @@ export const PlayerDock: React.FC = () => {
                   togglePlay();
                 }}
                 disabled={listenerLocked}
-                aria-label={isPlaying ? 'Pause' : 'Play'}
+                aria-label={autoplayMuted ? 'Tap to Unmute' : isPlaying ? 'Pause' : 'Play'}
                 className="w-11 h-11 flex items-center justify-center rounded-full text-[var(--mica-text)] active:scale-95 cursor-pointer disabled:opacity-40"
               >
                 {isBuffering ? (
                   <Loader2 className="w-5 h-5 animate-spin text-[var(--mica-accent)]" />
-                ) : isPlaying ? (
+                ) : isPlaying && !autoplayMuted ? (
                   <Pause className="w-5 h-5 fill-current" />
                 ) : (
                   <Play className="w-5 h-5 fill-current ml-0.5" />
@@ -379,12 +380,12 @@ export const PlayerDock: React.FC = () => {
             type="button"
             onClick={togglePlay}
             disabled={!currentTrack || listenerLocked}
-            aria-label={isPlaying ? 'Pause' : 'Play'}
+            aria-label={autoplayMuted ? 'Tap to Unmute' : isPlaying ? 'Pause' : 'Play'}
             className="w-10 h-10 flex items-center justify-center rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] hover:bg-[var(--mica-accent-hover)] disabled:opacity-40 transition-transform active:scale-95 cursor-pointer shadow-md"
           >
             {isBuffering ? (
               <Loader2 className="w-4 h-4 animate-spin" />
-            ) : isPlaying ? (
+            ) : isPlaying && !autoplayMuted ? (
               <Pause className="w-4 h-4 fill-current" />
             ) : (
               <Play className="w-4 h-4 fill-current ml-0.5" />

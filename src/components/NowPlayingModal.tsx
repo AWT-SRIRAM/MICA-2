@@ -47,6 +47,8 @@ export const NowPlayingModal: React.FC = () => {
     lyrics,
     autoplayBlocked,
     clearAutoplayBlocked,
+    autoplayMuted,
+    unmuteAutoplay,
     playTrack,
     togglePlay,
     playNext,
@@ -277,12 +279,16 @@ export const NowPlayingModal: React.FC = () => {
               alt={currentTrack.title}
               className="w-full h-full"
             />
-            {autoplayBlocked ? (
+            {(autoplayBlocked || autoplayMuted || (currentTrack.id === 'radio:kodai-fm-100-5' && !isPlaying && !isBuffering)) ? (
               <button
                 type="button"
                 onClick={() => {
+                  const wasPlayingMuted = autoplayMuted && isPlaying;
                   clearAutoplayBlocked();
-                  void playTrack(currentTrack);
+                  unmuteAutoplay();
+                  if (!wasPlayingMuted) {
+                    void playTrack(currentTrack);
+                  }
                 }}
                 className="absolute inset-0 bg-black/65 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-white cursor-pointer"
               >
@@ -290,7 +296,7 @@ export const NowPlayingModal: React.FC = () => {
                   <Play className="w-7 h-7 fill-current ml-0.5" />
                 </span>
                 <span className="text-xs font-bold uppercase tracking-wider">
-                  Tap to Play
+                  {autoplayMuted ? 'Tap to Unmute' : 'Tap to Play'}
                 </span>
               </button>
             ) : null}
