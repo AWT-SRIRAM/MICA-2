@@ -282,6 +282,113 @@ fn library_list_videos(state: State<'_, DesktopState>) -> Result<Vec<LocalVideoI
     Ok(rows.flatten().collect())
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LocalSubtitleItem {
+    pub path: String,
+    pub name: String,
+    pub format: String,
+}
+
+#[tauri::command]
+fn library_save_resume(
+    video_id: i64,
+    resume_sec: f64,
+    state: State<'_, DesktopState>,
+) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    conn.execute(
+        "UPDATE local_videos SET resume_sec = ?1 WHERE id = ?2",
+        params![resume_sec.max(0.0), video_id],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn library_find_subtitles(video_path: String) -> Result<Vec<LocalSubtitleItem>, String> {
+    let vpath = PathBuf::from(&video_path);
+    let Some(parent) = vpath.parent() else {
+        return Ok(Vec::new());
+    };
+    let stem = vpath
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let sub_exts = ["srt", "vtt", "ass", "ssa"];
+    let mut dirs = vec![parent.to_path_buf()];
+    let subs_sub = parent.join("Subs");
+    if subs_sub.is_dir() {
+        dirs.push(subs_sub);
+    }
+    let subtitles_sub = parent.join("Subtitles");
+    if subtitles_sub.is_dir() {
+        dirs.push(subtitles_sub);
+    }
+
+    let mut found = Vec::new();
+    for dir in dirs {
+        for entry in WalkDir::new(&dir).max_depth(2).into_iter().flatten() {
+            if !entry.file_type().is_file() {
+                continue;
+            }
+            let p = entry.path();
+            let ext = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.to_lowercase())
+                .unwrap_or_default();
+            if !sub_exts.contains(&ext.as_str()) {
+                continue;
+            }
+            let name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("Subtitle")
+                .to_string();
+            let name_lower = name.to_lowercase();
+            // Prioritize subtitles matching video stem or inside Subs/ folder
+            if !stem.is_empty() && !name_lower.contains(&stem) && dir == parent {
+                continue;
+            }
+            found.push(LocalSubtitleItem {
+                path: p.to_string_lossy().to_string(),
+                name,
+                format: ext,
+            });
+        }
+    }
+    Ok(found)
+}
+
+#[tauri::command]
+fn library_read_subtitle(subtitle_path: String) -> Result<String, String> {
+    let path = PathBuf::from(&subtitle_path);
+    if !path.exists() || !path.is_file() {
+        return Err("Subtitle file not found.".to_string());
+    }
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    if bytes.len() > 10 * 1024 * 1024 {
+        return Err("Subtitle file exceeds 10MB limit.".to_string());
+    }
+    // Handle UTF-16 LE / BE BOM if present, otherwise UTF-8 lossy
+    if bytes.starts_with(&[0xFF, 0xFE]) {
+        let u16s: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        return Ok(String::from_utf16_lossy(&u16s));
+    }
+    if bytes.starts_with(&[0xFE, 0xFF]) {
+        let u16s: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
+        return Ok(String::from_utf16_lossy(&u16s));
+    }
+    Ok(String::from_utf8_lossy(&bytes).to_string())
+}
+
 #[tauri::command]
 fn mpv_open_media(
     file_path: String,
@@ -399,6 +506,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library_scan_folder,
             library_list_videos,
+            library_save_resume,
+            library_find_subtitles,
+            library_read_subtitle,
             mpv_open_media,
             mpv_select_tracks,
             open_shield_pip_window

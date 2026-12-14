@@ -1,7 +1,40 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Film, FolderPlus, HardDrive, Loader2, Play, RefreshCw, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Captions,
+  Film,
+  FolderPlus,
+  Gauge,
+  HardDrive,
+  Info,
+  Loader2,
+  Lock,
+  Maximize2,
+  Minimize2,
+  Monitor,
+  Pause,
+  PictureInPicture2,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  RotateCw,
+  SlidersHorizontal,
+  Sun,
+  Unlock,
+  Upload,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import { platformAdapter } from '../platform/adapter';
+import {
+  DEFAULT_SUBTITLE_STYLE,
+  findActiveSubtitleText,
+  parseSubtitleText,
+  SUBTITLE_PRESETS,
+  type LocalSubtitleCue,
+  type SubtitleStyleConfig,
+} from '../utils/localSubtitles';
 
 interface LocalVideoItem {
   id: number;
@@ -12,11 +45,32 @@ interface LocalVideoItem {
   resume_sec: number;
 }
 
+interface LocalSubtitleItem {
+  path: string;
+  name: string;
+  format: string;
+}
+
+type AspectMode = 'fit' | 'fill' | '16:9' | '4:3';
+
+const SPEED_STOPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
+const SUBTITLE_STYLE_KEY = 'mica:desktop-subtitle-style';
+
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 MB';
   const mb = bytes / (1024 * 1024);
   if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`;
   return `${mb.toFixed(1)} MB`;
+}
+
+function formatTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return '0:00';
+  const total = Math.floor(sec);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${m}:${String(s).padStart(2, '0')}`;
 }
 
 export const DesktopCinemaView: React.FC = () => {
@@ -25,9 +79,79 @@ export const DesktopCinemaView: React.FC = () => {
   const [videos, setVideos] = useState<LocalVideoItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
+
   const [activeVideo, setActiveVideo] = useState<LocalVideoItem | null>(null);
   const [activeStreamUrl, setActiveStreamUrl] = useState<string | null>(null);
   const [hwdec, setHwdec] = useState<'d3d11va' | 'dxva2' | 'vulkan' | 'auto-safe'>('d3d11va');
+
+  // Cinema playback state
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const subInputRef = useRef<HTMLInputElement | null>(null);
+  const secondarySubInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [videoMeta, setVideoMeta] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [volume, setVolume] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const [brightness, setBrightness] = useState(100);
+  const [aspectMode, setAspectMode] = useState<AspectMode>('fit');
+  const [zoomPct, setZoomPct] = useState(100);
+  const [locked, setLocked] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
+
+  // Panels inside Cinema
+  const [openPanel, setOpenPanel] = useState<'none' | 'subtitles' | 'speed' | 'display' | 'info'>('none');
+  const [resumePromptSec, setResumePromptSec] = useState<number | null>(null);
+
+  // Subtitles state
+  const [sidecarSubs, setSidecarSubs] = useState<LocalSubtitleItem[]>([]);
+  const [activeSubName, setActiveSubName] = useState<string>('Off');
+  const [primaryCues, setPrimaryCues] = useState<LocalSubtitleCue[]>([]);
+  const [secondarySubName, setSecondarySubName] = useState<string>('Off');
+  const [secondaryCues, setSecondaryCues] = useState<LocalSubtitleCue[]>([]);
+  const [subtitlesEnabled, setSubtitlesEnabled] = useState(true);
+  const [subtitleOffsetSec, setSubtitleOffsetSec] = useState(0);
+  const [subtitleStyle, setSubtitleStyle] = useState<SubtitleStyleConfig>(() => {
+    try {
+      const saved = localStorage.getItem(SUBTITLE_STYLE_KEY);
+      if (saved) return { ...DEFAULT_SUBTITLE_STYLE, ...JSON.parse(saved) };
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_SUBTITLE_STYLE;
+  });
+
+  const hideTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const lastSavedResumeRef = useRef(0);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SUBTITLE_STYLE_KEY, JSON.stringify(subtitleStyle));
+    } catch {
+      // ignore
+    }
+  }, [subtitleStyle]);
+
+  const showFeedback = useCallback((msg: string) => {
+    setFeedbackToast(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setFeedbackToast(null), 1300);
+  }, []);
+
+  const bumpControlsVisibility = useCallback(() => {
+    setControlsVisible(true);
+    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = window.setTimeout(() => {
+      if (openPanel === 'none') setControlsVisible(false);
+    }, 3000);
+  }, [openPanel]);
 
   const refreshVideos = useCallback(async () => {
     if (!platformAdapter.isDesktop) return;
@@ -45,6 +169,70 @@ export const DesktopCinemaView: React.FC = () => {
   useEffect(() => {
     void refreshVideos();
   }, [refreshVideos]);
+
+  const saveResumePosition = useCallback(
+    async (videoId: number, sec: number) => {
+      if (!platformAdapter.isDesktop || !Number.isFinite(sec) || sec < 2) return;
+      try {
+        await platformAdapter.invokeDesktop('library_save_resume', {
+          videoId,
+          resumeSec: sec,
+        });
+        setVideos((prev) =>
+          prev.map((v) => (v.id === videoId ? { ...v, resume_sec: sec } : v))
+        );
+      } catch {
+        // ignore background resume save error
+      }
+    },
+    []
+  );
+
+  const loadSubtitleFromPath = useCallback(
+    async (sub: LocalSubtitleItem, secondary = false) => {
+      try {
+        const text = await platformAdapter.invokeDesktop<string>('library_read_subtitle', {
+          subtitlePath: sub.path,
+        });
+        const cues = parseSubtitleText(text);
+        if (secondary) {
+          setSecondaryCues(cues);
+          setSecondarySubName(sub.name);
+        } else {
+          setPrimaryCues(cues);
+          setActiveSubName(sub.name);
+          setSubtitlesEnabled(true);
+        }
+        showFeedback(`Subtitle: ${sub.name} (${cues.length} cues)`);
+      } catch {
+        notify(`Unable to read subtitle "${sub.name}".`, 'error');
+      }
+    },
+    [notify, showFeedback]
+  );
+
+  const handleSubtitleFileUpload = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    secondary = false
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const cues = parseSubtitleText(String(reader.result || ''));
+      if (secondary) {
+        setSecondaryCues(cues);
+        setSecondarySubName(file.name);
+      } else {
+        setPrimaryCues(cues);
+        setActiveSubName(file.name);
+        setSubtitlesEnabled(true);
+      }
+      showFeedback(`Loaded ${file.name} (${cues.length} cues)`);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
 
   const handleScanFolder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,15 +268,182 @@ export const DesktopCinemaView: React.FC = () => {
       });
       setActiveVideo(video);
       setActiveStreamUrl(res?.stream_url || null);
+      setCurrentTime(0);
+      setDuration(0);
+      setPlaybackRate(1);
+      setOpenPanel('none');
+      setLocked(false);
+      setPrimaryCues([]);
+      setActiveSubName('Off');
+      setSecondaryCues([]);
+      setSecondarySubName('Off');
+      setSubtitleOffsetSec(0);
+      setResumePromptSec(video.resume_sec > 5 ? video.resume_sec : null);
+      lastSavedResumeRef.current = 0;
+
+      // Auto-discover sidecar subtitles (.srt / .vtt / .ass)
+      try {
+        const subs = await platformAdapter.invokeDesktop<LocalSubtitleItem[]>('library_find_subtitles', {
+          videoPath: video.path,
+        });
+        const list = Array.isArray(subs) ? subs : [];
+        setSidecarSubs(list);
+        if (list.length > 0) {
+          void loadSubtitleFromPath(list[0], false);
+        }
+      } catch {
+        setSidecarSubs([]);
+      }
+
       notify(`Playing "${video.title}" in MICA Desktop Cinema (${hwdec}).`, 'accent');
     } catch {
       notify(`Unable to open "${video.title}".`, 'error');
     }
   };
 
+  const togglePlayPause = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused) {
+      void v.play();
+      showFeedback('Play');
+    } else {
+      v.pause();
+      showFeedback('Pause');
+    }
+  }, [showFeedback]);
+
+  const seekBy = useCallback(
+    (delta: number) => {
+      const v = videoRef.current;
+      if (!v) return;
+      const target = Math.max(0, Math.min(v.duration || Infinity, v.currentTime + delta));
+      v.currentTime = target;
+      setCurrentTime(target);
+      showFeedback(`${delta > 0 ? '+' : ''}${delta}s (${formatTime(target)})`);
+    },
+    [showFeedback]
+  );
+
+  const toggleFullscreen = useCallback(async () => {
+    const el = containerRef.current;
+    if (!el) return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await el.requestFullscreen();
+      }
+    } catch {
+      // ignore fullscreen errors
+    }
+  }, []);
+
+  const togglePiP = useCallback(async () => {
+    const v = videoRef.current;
+    if (!v) return;
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else if (document.pictureInPictureEnabled) {
+        await v.requestPictureInPicture();
+      }
+    } catch {
+      notify('Picture-in-Picture unavailable for this video.', 'error');
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
+  // Sync video element properties
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.playbackRate = playbackRate;
+    v.volume = volume;
+    v.muted = muted;
+  }, [playbackRate, volume, muted, activeStreamUrl]);
+
+  // Keyboard shortcuts when a video is active
+  useEffect(() => {
+    if (!activeVideo) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (locked && e.key.toLowerCase() !== 'l') return;
+
+      switch (e.key.toLowerCase()) {
+        case ' ':
+        case 'k':
+          e.preventDefault();
+          togglePlayPause();
+          break;
+        case 'j':
+        case 'arrowleft':
+          e.preventDefault();
+          seekBy(-10);
+          break;
+        case 'l':
+        case 'arrowright':
+          e.preventDefault();
+          seekBy(10);
+          break;
+        case 'f':
+          e.preventDefault();
+          void toggleFullscreen();
+          break;
+        case 'p':
+          e.preventDefault();
+          void togglePiP();
+          break;
+        case 'c':
+          e.preventDefault();
+          setSubtitlesEnabled((s) => {
+            showFeedback(!s ? 'Subtitles ON' : 'Subtitles OFF');
+            return !s;
+          });
+          break;
+        case 'm':
+          e.preventDefault();
+          setMuted((m) => {
+            showFeedback(!m ? 'Muted' : 'Unmuted');
+            return !m;
+          });
+          break;
+        case 'i':
+          e.preventDefault();
+          setOpenPanel((p) => (p === 'info' ? 'none' : 'info'));
+          break;
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeVideo, locked, seekBy, showFeedback, toggleFullscreen, togglePiP, togglePlayPause]);
+
+  const activeSubtitleText = useMemo(() => {
+    if (!subtitlesEnabled) return '';
+    return findActiveSubtitleText(primaryCues, currentTime, subtitleOffsetSec);
+  }, [currentTime, primaryCues, subtitleOffsetSec, subtitlesEnabled]);
+
+  const activeSecondaryText = useMemo(() => {
+    if (!subtitlesEnabled) return '';
+    return findActiveSubtitleText(secondaryCues, currentTime, subtitleOffsetSec);
+  }, [currentTime, secondaryCues, subtitleOffsetSec, subtitlesEnabled]);
+
   if (!platformAdapter.isDesktop) {
     return null;
   }
+
+  const videoFitStyle: React.CSSProperties = {
+    filter: `brightness(${brightness}%)`,
+    transform: `scale(${zoomPct / 100})`,
+    objectFit: aspectMode === 'fill' ? 'cover' : aspectMode === 'fit' ? 'contain' : 'fill',
+    aspectRatio: aspectMode === '16:9' ? '16 / 9' : aspectMode === '4:3' ? '4 / 3' : undefined,
+  };
 
   return (
     <div className="space-y-6 pb-10">
@@ -98,7 +453,8 @@ export const DesktopCinemaView: React.FC = () => {
             Local Cinema (PC)
           </h1>
           <p className="text-xs text-[var(--mica-text-secondary)] mt-0.5">
-            Hardware-accelerated 4K/HDR local video library · {videos.length} indexed
+            Hardware-accelerated 4K/HDR local video, SRT/VTT/ASS subtitles, speed ruler &amp; resume ·{' '}
+            {videos.length} indexed
           </p>
         </div>
 
@@ -154,49 +510,703 @@ export const DesktopCinemaView: React.FC = () => {
         </button>
       </form>
 
+      {/* Hidden subtitle file inputs */}
+      <input
+        ref={subInputRef}
+        type="file"
+        accept=".srt,.vtt,.ass,.ssa"
+        onChange={(e) => handleSubtitleFileUpload(e, false)}
+        className="hidden"
+      />
+      <input
+        ref={secondarySubInputRef}
+        type="file"
+        accept=".srt,.vtt,.ass,.ssa"
+        onChange={(e) => handleSubtitleFileUpload(e, true)}
+        className="hidden"
+      />
+
       {activeVideo ? (
-        <div className="rounded-2xl mica-surface p-4 border border-[var(--mica-accent)]/40 space-y-3">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] flex items-center justify-center shrink-0">
-                <Film className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-[var(--mica-text)] truncate">
-                  Playing: {activeVideo.title}
-                </div>
-                <div className="text-xs text-[var(--mica-text-secondary)] truncate">
-                  {activeVideo.path}
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="text-xs font-medium text-[var(--mica-accent)]">
-                {hwdec.toUpperCase()}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveVideo(null);
-                  setActiveStreamUrl(null);
+        <div
+          ref={containerRef}
+          onMouseMove={bumpControlsVisibility}
+          className={`relative rounded-2xl overflow-hidden bg-black border border-[var(--mica-accent)]/40 select-none ${
+            isFullscreen ? 'w-screen h-screen rounded-none' : ''
+          }`}
+        >
+          {/* Video surface */}
+          <div
+            className={`relative w-full flex items-center justify-center overflow-hidden bg-black ${
+              isFullscreen ? 'h-full' : 'h-[58vh] min-h-[340px]'
+            }`}
+            onDoubleClick={(e) => {
+              if (locked) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const relX = (e.clientX - rect.left) / rect.width;
+              if (relX < 0.32) seekBy(-10);
+              else if (relX > 0.68) seekBy(10);
+              else void toggleFullscreen();
+            }}
+            onClick={() => {
+              if (!locked) togglePlayPause();
+              bumpControlsVisibility();
+            }}
+          >
+            {activeStreamUrl ? (
+              <video
+                ref={videoRef}
+                key={activeStreamUrl}
+                src={activeStreamUrl}
+                autoPlay
+                playsInline
+                style={videoFitStyle}
+                className="w-full h-full transition-transform duration-150"
+                onPlay={() => setIsPlaying(true)}
+                onPause={() => {
+                  setIsPlaying(false);
+                  if (videoRef.current) {
+                    void saveResumePosition(activeVideo.id, videoRef.current.currentTime);
+                  }
                 }}
-                aria-label="Close video player"
-                className="w-8 h-8 rounded-lg border border-[var(--mica-border)] flex items-center justify-center text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+                onLoadedMetadata={(e) => {
+                  const v = e.currentTarget;
+                  setDuration(v.duration || 0);
+                  setVideoMeta({ width: v.videoWidth || 0, height: v.videoHeight || 0 });
+                }}
+                onTimeUpdate={(e) => {
+                  const t = e.currentTarget.currentTime || 0;
+                  setCurrentTime(t);
+                  if (Math.abs(t - lastSavedResumeRef.current) >= 5) {
+                    lastSavedResumeRef.current = t;
+                    void saveResumePosition(activeVideo.id, t);
+                  }
+                }}
+                onError={() => notify(`Unable to decode "${activeVideo.title}" in WebView2.`, 'error')}
+              />
+            ) : null}
+
+            {/* Secondary Top Subtitle (Dual Subs) */}
+            {activeSecondaryText ? (
+              <div
+                className="absolute left-6 right-6 text-center pointer-events-none z-20"
+                style={{ top: subtitleStyle.secondaryTop ? '8%' : '14%' }}
               >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+                <span
+                  className="inline-block whitespace-pre-line px-3 py-1 rounded-lg bg-black/65 text-sky-200 font-semibold"
+                  style={{ fontSize: `${Math.max(13, Math.round(subtitleStyle.fontSize * 0.85))}px` }}
+                >
+                  {activeSecondaryText}
+                </span>
+              </div>
+            ) : null}
+
+            {/* Primary MICA Subtitle Overlay */}
+            {activeSubtitleText ? (
+              <div
+                className="absolute left-6 right-6 text-center pointer-events-none z-20"
+                style={{ bottom: `${subtitleStyle.bottomMarginPct}%` }}
+              >
+                <span
+                  className={`inline-block whitespace-pre-line px-3.5 py-1.5 rounded-lg leading-snug ${
+                    subtitleStyle.bold ? 'font-bold' : 'font-normal'
+                  }`}
+                  style={{
+                    fontSize: `${subtitleStyle.fontSize}px`,
+                    color: subtitleStyle.color,
+                    backgroundColor: subtitleStyle.background ? 'rgba(0,0,0,0.75)' : 'transparent',
+                    textShadow: subtitleStyle.background
+                      ? 'none'
+                      : '0 2px 6px rgba(0,0,0,0.95), 0 0 3px rgba(0,0,0,0.95)',
+                  }}
+                >
+                  {activeSubtitleText}
+                </span>
+              </div>
+            ) : null}
+
+            {/* Feedback Toast Pill */}
+            {feedbackToast ? (
+              <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-black/75 border border-white/15 text-xs font-semibold text-white backdrop-blur-md pointer-events-none">
+                {feedbackToast}
+              </div>
+            ) : null}
+
+            {/* Resume Prompt Pill */}
+            {resumePromptSec ? (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute bottom-24 left-6 z-30 flex items-center gap-2 px-3.5 py-2 rounded-xl bg-black/85 border border-[var(--mica-accent)]/50 text-xs text-white backdrop-blur-md"
+              >
+                <span>Resume from {formatTime(resumePromptSec)}?</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (videoRef.current) videoRef.current.currentTime = resumePromptSec;
+                    setResumePromptSec(null);
+                    showFeedback(`Resumed at ${formatTime(resumePromptSec)}`);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] font-semibold cursor-pointer"
+                >
+                  Resume
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setResumePromptSec(null)}
+                  className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
+                >
+                  Start Over
+                </button>
+              </div>
+            ) : null}
           </div>
-          {activeStreamUrl ? (
-            <video
-              key={activeStreamUrl}
-              src={activeStreamUrl}
-              controls
-              autoPlay
-              playsInline
-              onError={() => notify(`Unable to decode "${activeVideo.title}" in WebView2.`, 'error')}
-              className="w-full max-h-[65vh] rounded-xl bg-black border border-white/10"
-            />
+
+          {/* Lock Button when locked */}
+          {locked ? (
+            <button
+              type="button"
+              onClick={() => {
+                setLocked(false);
+                showFeedback('Controls Unlocked');
+              }}
+              className="absolute bottom-6 left-6 z-40 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/80 border border-white/20 text-xs font-semibold text-white cursor-pointer"
+            >
+              <Unlock className="w-3.5 h-3.5 text-[var(--mica-accent)]" />
+              Unlock
+            </button>
+          ) : null}
+
+          {/* Top Bar */}
+          {!locked && controlsVisible ? (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute top-0 inset-x-0 z-30 p-3.5 bg-gradient-to-b from-black/85 via-black/45 to-transparent flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Film className="w-4 h-4 text-[var(--mica-accent)] shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-white truncate">{activeVideo.title}</div>
+                  <div className="text-[11px] text-white/65 truncate">
+                    {hwdec.toUpperCase()} · {playbackRate}x · Sub: {activeSubName}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setOpenPanel((p) => (p === 'info' ? 'none' : 'info'))}
+                  title="Media Info (I)"
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer ${
+                    openPanel === 'info' ? 'bg-[var(--mica-accent)] text-black' : ''
+                  }`}
+                >
+                  <Info className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (videoRef.current) {
+                      void saveResumePosition(activeVideo.id, videoRef.current.currentTime);
+                    }
+                    setActiveVideo(null);
+                    setActiveStreamUrl(null);
+                  }}
+                  title="Close Cinema Player"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {/* Bottom Cinema Controls */}
+          {!locked && controlsVisible ? (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute bottom-0 inset-x-0 z-30 p-3.5 bg-gradient-to-t from-black/90 via-black/60 to-transparent space-y-2.5"
+            >
+              {/* Seek Scrubber */}
+              <div className="flex items-center gap-2.5 text-[11px] text-white/80 font-mono">
+                <span className="w-12 text-right">{formatTime(currentTime)}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(1, duration)}
+                  step={0.1}
+                  value={Math.min(currentTime, duration || 1)}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    if (videoRef.current) videoRef.current.currentTime = next;
+                    setCurrentTime(next);
+                  }}
+                  className="flex-1 accent-[var(--mica-accent)] cursor-pointer"
+                />
+                <span className="w-12">{formatTime(duration)}</span>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => seekBy(-10)}
+                    title="Rewind 10s (J)"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white hover:bg-white/15 cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={togglePlayPause}
+                    title="Play / Pause (Space)"
+                    className="w-9 h-9 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] flex items-center justify-center cursor-pointer"
+                  >
+                    {isPlaying ? (
+                      <Pause className="w-4 h-4 fill-current" />
+                    ) : (
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => seekBy(10)}
+                    title="Forward 10s (L)"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white hover:bg-white/15 cursor-pointer"
+                  >
+                    <RotateCw className="w-4 h-4" />
+                  </button>
+
+                  {/* Volume */}
+                  <div className="hidden sm:flex items-center gap-1.5 ml-2">
+                    <button
+                      type="button"
+                      onClick={() => setMuted((m) => !m)}
+                      title="Mute (M)"
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
+                    >
+                      {muted || volume === 0 ? (
+                        <VolumeX className="w-4 h-4" />
+                      ) : (
+                        <Volume2 className="w-4 h-4" />
+                      )}
+                    </button>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={muted ? 0 : volume}
+                      onChange={(e) => {
+                        setMuted(false);
+                        setVolume(Number(e.target.value));
+                      }}
+                      className="w-20 accent-[var(--mica-accent)] cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                {/* Right-side MICA Cinema Tools */}
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setOpenPanel((p) => (p === 'subtitles' ? 'none' : 'subtitles'))}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                      openPanel === 'subtitles' || primaryCues.length > 0
+                        ? 'bg-[var(--mica-accent)]/25 text-[var(--mica-accent)]'
+                        : 'text-white/85 hover:bg-white/15'
+                    }`}
+                  >
+                    <Captions className="w-4 h-4" />
+                    <span className="hidden sm:inline">Subtitles</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setOpenPanel((p) => (p === 'speed' ? 'none' : 'speed'))}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                      openPanel === 'speed' || playbackRate !== 1
+                        ? 'bg-[var(--mica-accent)]/25 text-[var(--mica-accent)]'
+                        : 'text-white/85 hover:bg-white/15'
+                    }`}
+                  >
+                    <Gauge className="w-4 h-4" />
+                    <span>{playbackRate}x</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setOpenPanel((p) => (p === 'display' ? 'none' : 'display'))}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                      openPanel === 'display'
+                        ? 'bg-[var(--mica-accent)]/25 text-[var(--mica-accent)]'
+                        : 'text-white/85 hover:bg-white/15'
+                    }`}
+                    title="Aspect Ratio, Zoom & Brightness"
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocked(true);
+                      setOpenPanel('none');
+                      showFeedback('Controls Locked');
+                    }}
+                    title="Lock Controls"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
+                  >
+                    <Lock className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void togglePiP()}
+                    title="Picture-in-Picture (P)"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
+                  >
+                    <PictureInPicture2 className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void toggleFullscreen()}
+                    title="Fullscreen (F)"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
+                  >
+                    {isFullscreen ? (
+                      <Minimize2 className="w-4 h-4" />
+                    ) : (
+                      <Maximize2 className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {/* Floating Cinema Drawer Panels */}
+          {!locked && openPanel !== 'none' ? (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute right-4 top-14 bottom-20 w-80 max-w-[90%] z-40 rounded-2xl bg-[#10090D]/95 border border-white/15 p-4 text-xs text-white overflow-y-auto backdrop-blur-xl space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-display font-bold text-sm capitalize">{openPanel}</span>
+                <button
+                  type="button"
+                  onClick={() => setOpenPanel('none')}
+                  className="p-1 rounded-lg hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {openPanel === 'subtitles' ? (
+                <div className="space-y-3.5">
+                  <div className="flex items-center justify-between">
+                    <span>Subtitles Visible (C)</span>
+                    <button
+                      type="button"
+                      onClick={() => setSubtitlesEnabled((s) => !s)}
+                      className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                        subtitlesEnabled
+                          ? 'bg-[var(--mica-accent)] text-black'
+                          : 'bg-white/10 text-white/70'
+                      }`}
+                    >
+                      {subtitlesEnabled ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => subInputRef.current?.click()}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 font-medium cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      Load .SRT/.VTT/.ASS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => secondarySubInputRef.current?.click()}
+                      className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 font-medium cursor-pointer"
+                      title="Load Secondary Top Subtitle"
+                    >
+                      +2nd
+                    </button>
+                  </div>
+
+                  {sidecarSubs.length > 0 ? (
+                    <div className="space-y-1">
+                      <div className="text-[11px] text-white/60">Auto-detected in folder</div>
+                      {sidecarSubs.map((s) => (
+                        <button
+                          key={s.path}
+                          type="button"
+                          onClick={() => void loadSubtitleFromPath(s, false)}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-lg truncate cursor-pointer ${
+                            activeSubName === s.name
+                              ? 'bg-[var(--mica-accent)]/25 text-[var(--mica-accent)]'
+                              : 'bg-white/5 hover:bg-white/10'
+                          }`}
+                        >
+                          {s.name}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-white/70">
+                      <span>Sync Offset</span>
+                      <span>{subtitleOffsetSec >= 0 ? `+${subtitleOffsetSec}s` : `${subtitleOffsetSec}s`}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-5}
+                      max={5}
+                      step={0.25}
+                      value={subtitleOffsetSec}
+                      onChange={(e) => setSubtitleOffsetSec(Number(e.target.value))}
+                      className="w-full accent-[var(--mica-accent)]"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] text-white/60">Style Preset</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(Object.keys(SUBTITLE_PRESETS) as Array<SubtitleStyleConfig['preset']>).map(
+                        (preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() =>
+                              setSubtitleStyle((prev) => ({
+                                ...prev,
+                                preset,
+                                ...SUBTITLE_PRESETS[preset],
+                              }))
+                            }
+                            className={`px-2 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer ${
+                              subtitleStyle.preset === preset
+                                ? 'bg-[var(--mica-accent)] text-black'
+                                : 'bg-white/10 hover:bg-white/15'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-white/70">
+                      <span>Font Size</span>
+                      <span>{subtitleStyle.fontSize}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={14}
+                      max={44}
+                      step={1}
+                      value={subtitleStyle.fontSize}
+                      onChange={(e) =>
+                        setSubtitleStyle((prev) => ({ ...prev, fontSize: Number(e.target.value) }))
+                      }
+                      className="w-full accent-[var(--mica-accent)]"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-white/70">
+                      <span>Bottom Margin</span>
+                      <span>{subtitleStyle.bottomMarginPct}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={3}
+                      max={30}
+                      step={1}
+                      value={subtitleStyle.bottomMarginPct}
+                      onChange={(e) =>
+                        setSubtitleStyle((prev) => ({
+                          ...prev,
+                          bottomMarginPct: Number(e.target.value),
+                        }))
+                      }
+                      className="w-full accent-[var(--mica-accent)]"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSubtitleStyle((prev) => ({ ...prev, bold: !prev.bold }))
+                      }
+                      className={`flex-1 py-1.5 rounded-lg font-semibold cursor-pointer ${
+                        subtitleStyle.bold ? 'bg-[var(--mica-accent)] text-black' : 'bg-white/10'
+                      }`}
+                    >
+                      Bold
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSubtitleStyle((prev) => ({ ...prev, background: !prev.background }))
+                      }
+                      className={`flex-1 py-1.5 rounded-lg font-semibold cursor-pointer ${
+                        subtitleStyle.background
+                          ? 'bg-[var(--mica-accent)] text-black'
+                          : 'bg-white/10'
+                      }`}
+                    >
+                      Box BG
+                    </button>
+                  </div>
+
+                  {secondarySubName !== 'Off' ? (
+                    <div className="flex items-center justify-between text-[11px] text-sky-300">
+                      <span className="truncate">2nd: {secondarySubName}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSecondaryCues([]);
+                          setSecondarySubName('Off');
+                        }}
+                        className="underline cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {openPanel === 'speed' ? (
+                <div className="space-y-3">
+                  <div className="text-white/70">Playback Speed Ruler</div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {SPEED_STOPS.map((rate) => (
+                      <button
+                        key={rate}
+                        type="button"
+                        onClick={() => {
+                          setPlaybackRate(rate);
+                          showFeedback(`Speed ${rate}x`);
+                        }}
+                        className={`py-2 rounded-xl font-semibold cursor-pointer ${
+                          playbackRate === rate
+                            ? 'bg-[var(--mica-accent)] text-black'
+                            : 'bg-white/10 hover:bg-white/15'
+                        }`}
+                      >
+                        {rate}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {openPanel === 'display' ? (
+                <div className="space-y-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-white/70">
+                      <Monitor className="w-3.5 h-3.5" />
+                      <span>Aspect Ratio</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(['fit', 'fill', '16:9', '4:3'] as AspectMode[]).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => {
+                            setAspectMode(mode);
+                            showFeedback(`Aspect: ${mode.toUpperCase()}`);
+                          }}
+                          className={`py-1.5 rounded-lg uppercase font-semibold cursor-pointer ${
+                            aspectMode === mode
+                              ? 'bg-[var(--mica-accent)] text-black'
+                              : 'bg-white/10 hover:bg-white/15'
+                          }`}
+                        >
+                          {mode}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-white/70">
+                      <span>Zoom</span>
+                      <span>{zoomPct}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={100}
+                      max={150}
+                      step={5}
+                      value={zoomPct}
+                      onChange={(e) => setZoomPct(Number(e.target.value))}
+                      className="w-full accent-[var(--mica-accent)]"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-white/70">
+                      <span className="inline-flex items-center gap-1">
+                        <Sun className="w-3.5 h-3.5" /> Brightness
+                      </span>
+                      <span>{brightness}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={50}
+                      max={150}
+                      step={5}
+                      value={brightness}
+                      onChange={(e) => setBrightness(Number(e.target.value))}
+                      className="w-full accent-[var(--mica-accent)]"
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              {openPanel === 'info' ? (
+                <div className="space-y-2 text-[11px]">
+                  <div className="flex justify-between">
+                    <span className="text-white/60">Title</span>
+                    <span className="truncate max-w-[170px]">{activeVideo.title}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-white/60">Resolution</span>
+                    <span>
+                      {videoMeta.width} × {videoMeta.height}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-white/60">Duration</span>
+                    <span>{formatTime(duration)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-white/60">File Size</span>
+                    <span>{formatBytes(activeVideo.size_bytes)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-white/60">Decoder</span>
+                    <span>{hwdec.toUpperCase()}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-white/60">Subtitle</span>
+                    <span className="truncate max-w-[170px]">{activeSubName}</span>
+                  </div>
+                  <div className="pt-1 text-white/50 break-all">{activeVideo.path}</div>
+                </div>
+              ) : null}
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -213,6 +1223,7 @@ export const DesktopCinemaView: React.FC = () => {
               <div className="text-sm font-semibold text-[var(--mica-text)] truncate">{v.title}</div>
               <div className="text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
                 {v.folder} · {formatBytes(v.size_bytes)}
+                {v.resume_sec > 5 ? ` · Resume ${formatTime(v.resume_sec)}` : ''}
               </div>
             </div>
             <span className="w-9 h-9 rounded-xl bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] flex items-center justify-center shrink-0">
