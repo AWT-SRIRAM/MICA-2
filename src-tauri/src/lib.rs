@@ -579,6 +579,128 @@ fn take_launch_file(state: State<'_, DesktopState>) -> Option<String> {
     state.launch_file.lock().ok().and_then(|mut g| g.take())
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkAreaInfo {
+    pub width: f64,
+    pub height: f64,
+    pub scale_factor: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VlcEngineStatus {
+    pub active: bool,
+    pub bundled: bool,
+    pub version: String,
+    pub hwdec: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AudioEngineStatus {
+    pub engine: String,
+    pub eq_bands: usize,
+    pub radio: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DatabaseEngineStatus {
+    pub engine: String,
+    pub video_count: i64,
+    pub db_ready: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MicaEnginesStatus {
+    pub vlc: VlcEngineStatus,
+    pub shield: ShieldStats,
+    pub audio: AudioEngineStatus,
+    pub database: DatabaseEngineStatus,
+}
+
+fn clamp_window_to_work_area(win: &tauri::WebviewWindow) {
+    if let Ok(Some(monitor)) = win.current_monitor() {
+        let scale = monitor.scale_factor().max(1.0);
+        let wa = monitor.work_area();
+        let work_x = (wa.position.x as f64) / scale;
+        let work_y = (wa.position.y as f64) / scale;
+        let work_w = (wa.size.width as f64) / scale;
+        let work_h = (wa.size.height as f64) / scale;
+        let target_w = (1240.0_f64).min((work_w - 32.0).max(900.0));
+        let target_h = (740.0_f64).min((work_h - 32.0).max(580.0));
+        let target_x = work_x + ((work_w - target_w) / 2.0).max(0.0);
+        let target_y = work_y + ((work_h - target_h) / 2.0).max(0.0);
+        let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize::new(target_w, target_h)));
+        let _ = win.set_position(tauri::Position::Logical(tauri::LogicalPosition::new(target_x, target_y)));
+    }
+}
+
+#[tauri::command]
+fn window_set_video_fullscreen(app: AppHandle, fullscreen: bool) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("main") {
+        win.set_fullscreen(fullscreen).map_err(|e| e.to_string())?;
+        if !fullscreen {
+            clamp_window_to_work_area(&win);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn window_get_work_area(app: AppHandle) -> WorkAreaInfo {
+    if let Some(win) = app.get_webview_window("main") {
+        if let Ok(Some(monitor)) = win.current_monitor() {
+            let scale = monitor.scale_factor().max(1.0);
+            let wa = monitor.work_area();
+            return WorkAreaInfo {
+                width: (wa.size.width as f64) / scale,
+                height: (wa.size.height as f64) / scale,
+                scale_factor: scale,
+            };
+        }
+    }
+    WorkAreaInfo {
+        width: 1240.0,
+        height: 740.0,
+        scale_factor: 1.0,
+    }
+}
+
+#[tauri::command]
+fn get_mica_engines_status(state: State<'_, DesktopState>) -> MicaEnginesStatus {
+    let vlc_avail = state.vlc.is_available();
+    let vlc_ver = state.vlc.version();
+    let video_count: i64 = state
+        .db
+        .lock()
+        .ok()
+        .and_then(|conn| {
+            conn.query_row("SELECT COUNT(*) FROM local_videos", [], |r| r.get(0)).ok()
+        })
+        .unwrap_or(0);
+    MicaEnginesStatus {
+        vlc: VlcEngineStatus {
+            active: vlc_avail,
+            bundled: vlc_avail,
+            version: if vlc_ver.is_empty() {
+                "Not Loaded".to_string()
+            } else {
+                vlc_ver
+            },
+            hwdec: "D3D11VA".to_string(),
+        },
+        shield: state.shield.stats(),
+        audio: AudioEngineStatus {
+            engine: "MICA Audio Engine".to_string(),
+            eq_bands: 10,
+            radio: "Kodai 100.5 FM".to_string(),
+        },
+        database: DatabaseEngineStatus {
+            engine: "SQLite Local Index".to_string(),
+            video_count,
+            db_ready: true,
+        },
+    }
+}
+
 #[tauri::command]
 fn open_mini_hud(app: AppHandle) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window("mini-hud") {
@@ -678,12 +800,17 @@ pub fn run() {
             #[cfg(not(windows))]
             let smtc_controls: Option<MediaControls> = None;
 
+            if let Some(main_win) = app.get_webview_window("main") {
+                clamp_window_to_work_area(&main_win);
+            }
+            let resource_dir = app.path().resource_dir().ok();
+
             app.manage(DesktopState {
                 db: Mutex::new(conn),
                 mpv_config: Mutex::new(MpvPlaybackConfig::default()),
                 active_video_path,
                 stream_port,
-                vlc: VlcController::new(),
+                vlc: VlcController::new(resource_dir),
                 shield: Arc::new(ShieldEngine::new()),
                 smtc: Mutex::new(smtc_controls),
                 launch_file: Mutex::new(launch_file),
@@ -691,8 +818,11 @@ pub fn run() {
 
             // Windows System Tray integration
             let show_item = MenuItem::with_id(app, "show", "Show MICA", true, None::<&str>)?;
+            let toggle_item = MenuItem::with_id(app, "toggle", "Play / Pause", true, None::<&str>)?;
+            let stop_item = MenuItem::with_id(app, "stop", "Stop Playback", true, None::<&str>)?;
+            let kodai_item = MenuItem::with_id(app, "kodai", "Kodai 100.5 FM", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit MICA", true, None::<&str>)?;
-            let tray_menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+            let tray_menu = Menu::with_items(app, &[&show_item, &toggle_item, &stop_item, &kodai_item, &quit_item])?;
 
             let _tray = TrayIconBuilder::new()
                 .menu(&tray_menu)
@@ -702,6 +832,9 @@ pub fn run() {
                             let _ = win.show();
                             let _ = win.set_focus();
                         }
+                    }
+                    "toggle" | "stop" | "kodai" => {
+                        let _ = app.emit("tray:command", event.id.as_ref());
                     }
                     "quit" => {
                         app.exit(0);
@@ -729,6 +862,9 @@ pub fn run() {
             shield_open_browser,
             smtc_update_metadata,
             take_launch_file,
+            window_set_video_fullscreen,
+            window_get_work_area,
+            get_mica_engines_status,
             open_mini_hud,
             open_shield_pip_window
         ])

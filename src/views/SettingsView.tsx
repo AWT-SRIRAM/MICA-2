@@ -1,10 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Download, KeyRound, Lock, Monitor, Palette, Unlock, Upload } from 'lucide-react';
+import { ChevronDown, Cpu, Download, KeyRound, Lock, Monitor, Palette, Unlock, Upload } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
+import { platformAdapter } from '../platform/adapter';
 import type { MicaThemeId } from '../shared/types';
 import { CreatorCrest } from '../components/CreatorCrest';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { dismissMobileKeypad } from '../utils/keypad';
+
+interface MicaEnginesStatus {
+  vlc: { active: boolean; bundled: boolean; version: string; hwdec: string };
+  shield: { engine: string; rules_count: number; blocked_count: number };
+  audio: { engine: string; eq_bands: number; radio: string };
+  database: { engine: string; video_count: number; db_ready: boolean };
+}
 
 const MICA_THEMES: Array<{
   id: MicaThemeId;
@@ -53,6 +61,15 @@ const MICA_THEMES: Array<{
 export const SettingsView: React.FC = () => {
   const { theme, setTheme, exportLibraryBackup, importLibraryBackup, notify } = useMica();
   const backupInputRef = useRef<HTMLInputElement | null>(null);
+  const [engines, setEngines] = useState<MicaEnginesStatus | null>(null);
+
+  useEffect(() => {
+    if (!platformAdapter.isDesktop) return;
+    void platformAdapter
+      .invokeDesktop<MicaEnginesStatus>('get_mica_engines_status')
+      .then((res) => setEngines(res))
+      .catch(() => {});
+  }, []);
 
   const [aiUnlocked, setAiUnlocked] = useState(false);
   const [aiCode, setAiCode] = useState('');
@@ -229,6 +246,75 @@ export const SettingsView: React.FC = () => {
           </form>
         )}
       </section>
+
+      {/* Active MICA Engines (Desktop) */}
+      {platformAdapter.isDesktop && engines ? (
+        <section className="rounded-2xl mica-surface p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <Cpu className="w-4 h-4 text-[var(--mica-accent)]" />
+            <h2 className="font-display text-base font-semibold text-[var(--mica-text)]">
+              Active MICA Engines
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div className="rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] p-3 flex items-center justify-between gap-2">
+              <div>
+                <div className="font-semibold text-[var(--mica-text)]">VideoLAN libVLC</div>
+                <div className="text-[11px] text-[var(--mica-text-secondary)]">
+                  {engines.vlc.active
+                    ? `Bundled ${engines.vlc.version} · ${engines.vlc.hwdec}`
+                    : 'Not loaded'}
+                </div>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                  engines.vlc.active
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-rose-500/20 text-rose-300'
+                }`}
+              >
+                {engines.vlc.active ? 'Active' : 'Fallback'}
+              </span>
+            </div>
+
+            <div className="rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] p-3 flex items-center justify-between gap-2">
+              <div>
+                <div className="font-semibold text-[var(--mica-text)]">{engines.shield.engine}</div>
+                <div className="text-[11px] text-[var(--mica-text-secondary)]">
+                  {engines.shield.rules_count} rules · {engines.shield.blocked_count} blocked
+                </div>
+              </div>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300">
+                Active
+              </span>
+            </div>
+
+            <div className="rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] p-3 flex items-center justify-between gap-2">
+              <div>
+                <div className="font-semibold text-[var(--mica-text)]">{engines.audio.engine}</div>
+                <div className="text-[11px] text-[var(--mica-text-secondary)]">
+                  {engines.audio.eq_bands}-Band EQ · {engines.audio.radio}
+                </div>
+              </div>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300">
+                Active
+              </span>
+            </div>
+
+            <div className="rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] p-3 flex items-center justify-between gap-2">
+              <div>
+                <div className="font-semibold text-[var(--mica-text)]">{engines.database.engine}</div>
+                <div className="text-[11px] text-[var(--mica-text-secondary)]">
+                  {engines.database.video_count} indexed local videos
+                </div>
+              </div>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300">
+                Ready
+              </span>
+            </div>
+          </div>
+        </section>
+      ) : null}
 
       {/* 3. Library Backup */}
       <section className="rounded-2xl mica-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

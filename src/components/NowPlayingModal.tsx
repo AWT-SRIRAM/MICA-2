@@ -6,6 +6,7 @@ import {
   Pause,
   Play,
   Repeat1,
+  Square,
   Volume2,
   VolumeX,
   X,
@@ -51,6 +52,7 @@ export const NowPlayingModal: React.FC = () => {
     autoplayMuted,
     unmuteAutoplay,
     playTrack,
+    stopPlayback,
     togglePlay,
     playNext,
     playPrev,
@@ -178,7 +180,7 @@ export const NowPlayingModal: React.FC = () => {
         opacity: dragY > 0 ? Math.max(0.25, 1 - dragY / 420) : 1,
         transition: isDragging ? 'none' : 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease',
       }}
-      className="fixed inset-0 z-50 h-[100dvh] w-full flex flex-col overflow-hidden select-none touch-none lg:touch-auto"
+      className="fixed inset-0 z-50 h-full w-full flex flex-col overflow-hidden select-none touch-none lg:touch-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Now Playing"
@@ -274,7 +276,7 @@ export const NowPlayingModal: React.FC = () => {
       <div className="max-w-6xl w-full mx-auto flex-1 min-h-0 px-5 sm:px-8 lg:px-10 pb-[max(env(safe-area-inset-bottom),20px)] lg:pb-8 flex flex-col justify-between lg:grid lg:grid-cols-[minmax(0,1.08fr)_minmax(340px,0.92fr)] lg:gap-12 xl:gap-16 lg:items-center">
         {/* Left / Mobile Full Column: Hero Art + Controls */}
         <div className="flex-1 lg:flex-none flex flex-col items-center justify-evenly lg:justify-center gap-4 sm:gap-5 min-h-0 w-full">
-          <div className="touch-none relative w-[min(86vw,390px)] max-h-[43dvh] lg:w-[min(46vh,460px)] xl:w-[min(50vh,500px)] lg:max-h-none aspect-square rounded-2xl sm:rounded-3xl overflow-hidden border border-white/15 shadow-[0_24px_70px_rgba(0,0,0,0.6)] shrink-0">
+          <div className="touch-none relative w-[min(82vw,360px)] max-h-[38vh] lg:w-[min(36vh,380px)] xl:w-[min(42vh,440px)] aspect-square rounded-2xl sm:rounded-3xl overflow-hidden border border-white/15 shadow-[0_24px_70px_rgba(0,0,0,0.6)] shrink-0">
             <TrackArtwork
               src={currentTrack.artworkUrl}
               alt={currentTrack.title}
@@ -363,6 +365,15 @@ export const NowPlayingModal: React.FC = () => {
                 ) : (
                   <Play className="w-7 h-7 fill-current ml-0.5" />
                 )}
+              </button>
+              <button
+                type="button"
+                onClick={stopPlayback}
+                aria-label="Stop playback"
+                title="Stop (S)"
+                className="w-10 h-10 rounded-full flex items-center justify-center text-white/75 hover:text-rose-400 hover:bg-white/10 cursor-pointer"
+              >
+                <Square className="w-4 h-4 fill-current" />
               </button>
               <button
                 type="button"

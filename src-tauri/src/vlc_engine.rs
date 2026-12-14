@@ -15,7 +15,7 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleW, SetDllDirectoryW};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SetWindowPos, ShowWindow,
     HWND_TOP, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WNDCLASSW, WS_CHILD,
-    WS_CLIPSIBLINGS, WS_VISIBLE,
+    WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_VISIBLE,
 };
 
 #[repr(C)]
@@ -44,6 +44,8 @@ pub struct VlcStateSnapshot {
     pub muted: bool,
     pub audio_track: i32,
     pub spu_track: i32,
+    pub version: String,
+    pub hwdec: String,
     pub tracks: Vec<VlcTrack>,
 }
 
@@ -60,10 +62,14 @@ impl Default for VlcStateSnapshot {
             muted: false,
             audio_track: -1,
             spu_track: -1,
+            version: String::new(),
+            hwdec: "d3d11va".to_string(),
             tracks: Vec::new(),
         }
     }
 }
+
+type FnVlcGetVersion = unsafe extern "C" fn() -> *const c_char;
 
 type FnVlcNew = unsafe extern "C" fn(c_int, *const *const c_char) -> *mut c_void;
 type FnVlcRelease = unsafe extern "C" fn(*mut c_void);
@@ -102,6 +108,7 @@ type FnPlayerAddSlave =
 struct VlcApi {
     _core_lib: Option<Library>,
     _vlc_lib: Library,
+    libvlc_get_version: FnVlcGetVersion,
     libvlc_new: FnVlcNew,
     libvlc_release: FnVlcRelease,
     libvlc_media_new_path: FnMediaNewPath,
@@ -136,13 +143,18 @@ struct VlcApi {
     libvlc_media_player_add_slave: FnPlayerAddSlave,
 }
 
-fn find_vlc_runtime_dir() -> Option<PathBuf> {
-    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    let candidates = [
-        exe_dir.join("vlc-runtime"),
-        exe_dir.join("resources").join("vlc-runtime"),
-        exe_dir.clone(),
-    ];
+fn find_vlc_runtime_dir(resource_dir: Option<&Path>) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(res) = resource_dir {
+        candidates.push(res.join("vlc-runtime"));
+        candidates.push(res.to_path_buf());
+    }
+    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
+        candidates.push(exe_dir.join("vlc-runtime"));
+        candidates.push(exe_dir.join("resources").join("vlc-runtime"));
+        candidates.push(exe_dir);
+    }
+    candidates.push(PathBuf::from(r"C:\Program Files\VideoLAN\VLC"));
     for dir in candidates {
         if dir.join("libvlc.dll").is_file() {
             return Some(dir);
@@ -167,9 +179,13 @@ fn set_dll_search_dir(dir: &Path) {
 fn set_dll_search_dir(_dir: &Path) {}
 
 impl VlcApi {
-    unsafe fn load() -> Option<(Self, PathBuf)> {
-        let dir = find_vlc_runtime_dir()?;
+    unsafe fn load(resource_dir: Option<&Path>) -> Option<(Self, PathBuf, String)> {
+        let dir = find_vlc_runtime_dir(resource_dir)?;
         set_dll_search_dir(&dir);
+        let plugins_dir = dir.join("plugins");
+        if plugins_dir.is_dir() {
+            std::env::set_var("VLC_PLUGIN_PATH", &plugins_dir);
+        }
 
         let core_path = dir.join("libvlccore.dll");
         let core_lib = if core_path.is_file() {
@@ -186,7 +202,11 @@ impl VlcApi {
             }};
         }
 
+        let get_ver: FnVlcGetVersion = sym!(b"libvlc_get_version\0", FnVlcGetVersion);
+        let version = CStr::from_ptr(get_ver()).to_string_lossy().to_string();
+
         let api = Self {
+            libvlc_get_version: get_ver,
             libvlc_new: sym!(b"libvlc_new\0", FnVlcNew),
             libvlc_release: sym!(b"libvlc_release\0", FnVlcRelease),
             libvlc_media_new_path: sym!(b"libvlc_media_new_path\0", FnMediaNewPath),
@@ -249,13 +269,15 @@ impl VlcApi {
             _core_lib: core_lib,
             _vlc_lib: vlc_lib,
         };
-        Some((api, dir))
+        Some((api, dir, version))
     }
 }
 
 struct VlcInner {
     api: Option<VlcApi>,
     runtime_dir: Option<PathBuf>,
+    version: String,
+    hwdec: String,
     instance: *mut c_void,
     player: *mut c_void,
     child_hwnd: isize,
@@ -268,22 +290,28 @@ pub struct VlcController {
 }
 
 impl VlcController {
-    pub fn new() -> Self {
-        let (api, runtime_dir) = unsafe {
-            match VlcApi::load() {
-                Some((a, d)) => (Some(a), Some(d)),
-                None => (None, None),
+    pub fn new(resource_dir: Option<PathBuf>) -> Self {
+        let (api, runtime_dir, version) = unsafe {
+            match VlcApi::load(resource_dir.as_deref()) {
+                Some((a, d, v)) => (Some(a), Some(d), v),
+                None => (None, None, String::new()),
             }
         };
         Self {
             inner: Mutex::new(VlcInner {
                 api,
                 runtime_dir,
+                version,
+                hwdec: "d3d11va".to_string(),
                 instance: ptr::null_mut(),
                 player: ptr::null_mut(),
                 child_hwnd: 0,
             }),
         }
+    }
+
+    pub fn version(&self) -> String {
+        self.inner.lock().map(|g| g.version.clone()).unwrap_or_default()
     }
 
     pub fn is_available(&self) -> bool {
@@ -312,7 +340,7 @@ impl VlcController {
                 Default::default(),
                 class_name,
                 w!("MICA Cinema"),
-                WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
+                WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
                 0,
                 0,
                 0,
@@ -370,10 +398,13 @@ impl VlcController {
                     _ => "--avcodec-hw=any",
                 };
 
+                inner.hwdec = hwdec.to_string();
                 let mut args_c = vec![
                     CString::new("--no-video-title-show").unwrap(),
                     CString::new("--sub-autodetect-file").unwrap(),
-                    CString::new("--network-caching=1500").unwrap(),
+                    CString::new("--network-caching=1000").unwrap(),
+                    CString::new("--file-caching=300").unwrap(),
+                    CString::new("--vout=direct3d11").unwrap(),
                     CString::new(hw_flag).unwrap(),
                 ];
                 if let Some(pp) = plugin_path {
@@ -654,6 +685,8 @@ impl VlcController {
                 muted,
                 audio_track,
                 spu_track,
+                version: inner.version.clone(),
+                hwdec: inner.hwdec.clone(),
                 tracks,
             }
         }

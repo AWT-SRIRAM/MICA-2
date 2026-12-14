@@ -72,6 +72,8 @@ interface MicaContextValue {
   setLibraryTab: (tab: LibraryTabId) => void;
   nowPlayingOpen: boolean;
   setNowPlayingOpen: (open: boolean) => void;
+  isVideoFullscreen: boolean;
+  setIsVideoFullscreen: (fs: boolean) => void;
   rightPanelOpen: boolean;
   setRightPanelOpen: (open: boolean) => void;
   autoplayBlocked: boolean;
@@ -106,6 +108,7 @@ interface MicaContextValue {
   playKodaiFm: () => void;
   playRandomTamilSong: () => Promise<void>;
   pauseAudio: () => void;
+  stopPlayback: () => void;
   togglePlay: () => void;
   playNext: () => void;
   playPrev: () => void;
@@ -243,6 +246,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [libraryTab, setLibraryTab] = useState<LibraryTabId>('favorites');
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  const [isVideoFullscreen, setIsVideoFullscreen] = useState(false);
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const clearAutoplayBlocked = useCallback(() => setAutoplayBlocked(false), []);
@@ -740,6 +744,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setNowPlayingOpen(true);
       }
       recordArtistPlay(track);
+      if (platformAdapter.isDesktop) {
+        void platformAdapter.invokeDesktop('vlc_command', { cmd: 'stop' }).catch(() => {});
+      }
       void engineRef.current?.loadTrack(track, true, 0);
       void appendHistoryTrack(track)
         .then(() => loadHistory())
@@ -774,6 +781,27 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const pauseAudio = useCallback(() => {
     engineRef.current?.pause();
     broadcastJamPlayback({ isPlaying: false });
+  }, [broadcastJamPlayback]);
+
+  const stopPlayback = useCallback(() => {
+    engineRef.current?.pause();
+    engineRef.current?.seek(0);
+    setCurrentTime(0);
+    currentTimeRef.current = 0;
+    setCurrentTrack(null);
+    setNowPlayingOpen(false);
+    setRightPanelOpen(false);
+    if (platformAdapter.isDesktop) {
+      void platformAdapter
+        .invokeDesktop('smtc_update_metadata', {
+          title: 'MICA',
+          artist: 'Stopped',
+          album: 'MICA',
+          isPlaying: false,
+        })
+        .catch(() => {});
+    }
+    broadcastJamPlayback({ isPlaying: false, positionSec: 0 });
   }, [broadcastJamPlayback]);
 
   const fisherYatesShuffle = useCallback(<T,>(items: T[]): T[] => {
@@ -1661,6 +1689,8 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setLibraryTab,
     nowPlayingOpen,
     setNowPlayingOpen,
+    isVideoFullscreen,
+    setIsVideoFullscreen,
     rightPanelOpen,
     setRightPanelOpen,
     autoplayBlocked,
@@ -1691,6 +1721,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     playKodaiFm,
     playRandomTamilSong,
     pauseAudio,
+    stopPlayback,
     togglePlay,
     playNext,
     playPrev,

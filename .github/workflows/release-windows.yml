@@ -44,7 +44,10 @@ jobs:
           Copy-Item "$($root.FullName)\libvlccore.dll" "$dest\" -Force
           Copy-Item "$($root.FullName)\plugins" "$dest\plugins" -Recurse -Force
           if (-not (Test-Path "$dest\libvlc.dll")) { throw "libvlc.dll missing!" }
-          Write-Host "Bundled libVLC runtime into $dest"
+          if (-not (Test-Path "$dest\libvlccore.dll")) { throw "libvlccore.dll missing!" }
+          if (-not (Test-Path "$dest\plugins\codec\libavcodec_plugin.dll")) { throw "libavcodec_plugin.dll missing!" }
+          if (-not (Test-Path "$dest\plugins\video_output\libdirect3d11_plugin.dll")) { throw "libdirect3d11_plugin.dll missing!" }
+          Write-Host "Bundled libVLC runtime & plugins verified in $dest"
 
       - name: Build Signed Windows 10/11 Installers (Tauri v2 + libVLC)
         uses: tauri-apps/tauri-action@v0
@@ -56,7 +59,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "MICA Desktop ${{ github.ref_name }}"
-          releaseBody: "Windows 10/11 Desktop release with native libmpv 4K/HDR cinema, SQLite media library, Windows SMTC, Shield WebView2 PiP, and auto-updater."
+          releaseBody: "Windows 10/11 Desktop release with bundled VideoLAN libVLC 4K/HDR Cinema, Brave adblock-rust Shield Browser, SQLite media library, Windows SMTC, and authentic 4-tab MICA UI."
           releaseDraft: false
           prerelease: false
           args: --target x86_64-pc-windows-msvc

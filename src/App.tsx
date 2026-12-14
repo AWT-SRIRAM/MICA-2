@@ -1,31 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  HardDrive,
-  ListMusic,
   PanelRight,
-  Plus,
-  Radio,
+  Shield,
 } from 'lucide-react';
 import { MicaProvider, useMica, type ActiveView } from './context/MicaContext';
 import { platformAdapter } from './platform/adapter';
 import {
-  MicaHomeIcon,
   MicaLibraryDockIcon,
-  MicaLibraryIcon,
   MicaMusicDockIcon,
-  MicaPlaylistsIcon,
   MicaRadioIcon,
   MicaSearchDockIcon,
   MicaSearchIcon,
   MicaSettingsIcon,
-  MicaShortsIcon,
   MicaVideoDockIcon,
-  MicaYouTubeIcon,
 } from './components/MicaIcons';
 import { CreatorCrest } from './components/CreatorCrest';
 import { NowPlayingModal } from './components/NowPlayingModal';
-import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/PWAInstallButton';
 import { PlayerDock } from './components/PlayerDock';
 import { PlayerDrawers } from './components/PlayerDrawers';
 import { RightNowPlayingPanel } from './components/RightNowPlayingPanel';
@@ -38,32 +30,44 @@ import { LibraryView } from './views/LibraryView';
 import { SettingsView } from './views/SettingsView';
 import { dismissMobileKeypad, useTouchScrollDismissKeypad } from './utils/keypad';
 
-type NavActionId = ActiveView | 'playlists' | 'shorts';
+type DockTabId = 'video' | 'music' | 'search' | 'library';
 
-const SIDEBAR_NAV_ITEMS: Array<{
-  id: NavActionId;
+const DOCK_TABS: Array<{
+  id: DockTabId;
   label: string;
+  target: ActiveView;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'home', label: 'Music', icon: MicaMusicDockIcon },
-  { id: 'search', label: 'Search', icon: MicaSearchDockIcon },
-  { id: 'playlists', label: 'Playlists', icon: MicaPlaylistsIcon },
-  { id: 'radio', label: 'Radio', icon: MicaRadioIcon },
-  { id: 'shield', label: 'Video', icon: MicaVideoDockIcon },
-  { id: 'shorts', label: 'Shorts', icon: MicaShortsIcon },
-  ...(platformAdapter.isDesktop
-    ? [{ id: 'local-cinema' as NavActionId, label: 'Local PC', icon: HardDrive }]
-    : []),
-  { id: 'library', label: 'Library', icon: MicaLibraryDockIcon },
-  { id: 'settings', label: 'Settings', icon: MicaSettingsIcon },
+  {
+    id: 'video',
+    label: 'Video',
+    target: platformAdapter.isDesktop ? 'local-cinema' : 'shield',
+    icon: MicaVideoDockIcon,
+  },
+  { id: 'music', label: 'Music', target: 'home', icon: MicaMusicDockIcon },
+  { id: 'search', label: 'Search', target: 'search', icon: MicaSearchDockIcon },
+  { id: 'library', label: 'Library', target: 'library', icon: MicaLibraryDockIcon },
 ];
 
-const MOBILE_NAV_ITEMS = [
-  { id: 'home' as NavActionId, label: 'Music', icon: MicaMusicDockIcon },
-  { id: 'search' as NavActionId, label: 'Search', icon: MicaSearchDockIcon },
-  { id: 'shield' as NavActionId, label: 'Video', icon: MicaVideoDockIcon },
-  { id: 'library' as NavActionId, label: 'Library', icon: MicaLibraryDockIcon },
-];
+function getActiveViewTitle(view: ActiveView): string {
+  switch (view) {
+    case 'local-cinema':
+      return 'Video Cinema';
+    case 'home':
+      return 'Music';
+    case 'search':
+      return 'Search';
+    case 'library':
+    case 'jam':
+      return 'Library';
+    case 'radio':
+      return 'Radio';
+    case 'shield':
+      return 'Shield Browser';
+    case 'settings':
+      return 'Settings';
+  }
+}
 
 const MicaShell: React.FC = () => {
   const {
@@ -71,23 +75,19 @@ const MicaShell: React.FC = () => {
     setActiveView,
     canGoBack,
     goBack,
-    playlists,
     selectedPlaylistId,
-    setSelectedPlaylistId,
     libraryTab,
     setLibraryTab,
-    openInShield,
-    createPlaylist,
-    playKodaiFm,
     rightPanelOpen,
     setRightPanelOpen,
     currentTrack,
-    jamRoom,
     currentTime,
     seekTo,
     togglePlay,
+    stopPlayback,
     nowPlayingOpen,
     setNowPlayingOpen,
+    isVideoFullscreen,
     autoplayMuted,
     unmuteAutoplay,
     toast,
@@ -96,45 +96,29 @@ const MicaShell: React.FC = () => {
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
   const topSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
-  const [sidebarPlOpen, setSidebarPlOpen] = useState(false);
 
   useTouchScrollDismissKeypad(mainScrollRef);
 
-  const handleNavSelect = (navId: NavActionId) => {
+  const handleDockSelect = (tab: (typeof DOCK_TABS)[number]) => {
     dismissMobileKeypad();
-    if (navId === 'playlists') {
-      setLibraryTab('playlists');
-      setActiveView('library');
-      return;
-    }
-    if (navId === 'jam') {
-      setLibraryTab('jam');
-      setActiveView('library');
-      return;
-    }
-    if (navId === 'shorts') {
-      openInShield('Tamil music trending #shorts');
-      return;
-    }
-    if (navId === 'library' && libraryTab === 'playlists' && !selectedPlaylistId) {
+    if (tab.id === 'library' && libraryTab === 'playlists' && !selectedPlaylistId) {
       setLibraryTab('favorites');
     }
-    setActiveView(navId);
+    setActiveView(tab.target);
   };
 
-  const isNavActive = (navId: NavActionId): boolean => {
-    if (navId === 'playlists') {
-      return activeView === 'library' && libraryTab === 'playlists';
+  const isDockActive = (tab: (typeof DOCK_TABS)[number]): boolean => {
+    if (tab.id === 'video') {
+      return activeView === 'local-cinema' || (!platformAdapter.isDesktop && activeView === 'shield');
     }
-    if (navId === 'shorts') {
-      return false;
+    if (tab.id === 'music') {
+      return activeView === 'home' || activeView === 'radio';
     }
-    if (navId === 'library') {
-      return activeView === 'library' && libraryTab !== 'playlists';
+    if (tab.id === 'search') {
+      return activeView === 'search';
     }
-    return activeView === navId;
+    return activeView === 'library' || activeView === 'jam';
   };
-  const [sidebarPlName, setSidebarPlName] = useState('');
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -146,13 +130,30 @@ const MicaShell: React.FC = () => {
       } else if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing) {
         e.preventDefault();
         topSearchInputRef.current?.focus();
-      } else if (e.key === ' ' && !typing && currentTrack) {
+      } else if (e.key === ' ' && !typing && currentTrack && activeView !== 'local-cinema') {
         e.preventDefault();
         togglePlay();
-      } else if (e.key === 'ArrowLeft' && !typing && !e.altKey && currentTrack && !currentTrack.isLive) {
+      } else if (e.key.toLowerCase() === 's' && !typing && currentTrack && activeView !== 'local-cinema') {
+        e.preventDefault();
+        stopPlayback();
+      } else if (
+        e.key === 'ArrowLeft' &&
+        !typing &&
+        !e.altKey &&
+        currentTrack &&
+        !currentTrack.isLive &&
+        activeView !== 'local-cinema'
+      ) {
         e.preventDefault();
         seekTo(Math.max(0, currentTime - 5));
-      } else if (e.key === 'ArrowRight' && !typing && !e.altKey && currentTrack && !currentTrack.isLive) {
+      } else if (
+        e.key === 'ArrowRight' &&
+        !typing &&
+        !e.altKey &&
+        currentTrack &&
+        !currentTrack.isLive &&
+        activeView !== 'local-cinema'
+      ) {
         e.preventDefault();
         seekTo(currentTime + 5);
       } else if (e.key === 'Escape' && !typing) {
@@ -165,299 +166,223 @@ const MicaShell: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [canGoBack, currentTime, currentTrack, goBack, nowPlayingOpen, seekTo, setNowPlayingOpen, togglePlay]);
+  }, [
+    activeView,
+    canGoBack,
+    currentTime,
+    currentTrack,
+    goBack,
+    nowPlayingOpen,
+    seekTo,
+    setNowPlayingOpen,
+    stopPlayback,
+    togglePlay,
+  ]);
 
   const handleQuickSearch = (query: string) => {
     setQuickSearchQuery(query);
     setActiveView('search');
   };
 
-  const handleSidebarPlaylistCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!sidebarPlName.trim()) return;
-    const pl = await createPlaylist(sidebarPlName.trim());
-    setSidebarPlName('');
-    setSidebarPlOpen(false);
-    setSelectedPlaylistId(pl.id);
-    setActiveView('library');
-  };
+  const isCinemaView = activeView === 'local-cinema' && platformAdapter.isDesktop;
 
   return (
     <div className="h-[100dvh] w-screen overflow-hidden mica-canvas-bg flex flex-col">
-      {/* Main Row: 248px Left Sidebar + Workspace + Right Now Playing Panel */}
-      <div className="flex-1 min-h-0 flex">
-        {/* 248px Desktop/Laptop Sidebar */}
-        <aside className="mica-sidebar hidden md:flex w-[248px] shrink-0 flex-col justify-between p-4 gap-3 overflow-hidden">
-          <div className="space-y-4 flex-1 min-h-0 flex flex-col overflow-y-auto pr-0.5">
-            {/* Brand mark (MICA App Logo) */}
+      {/* Single-Row MICA Header (Hidden in True Borderless Video Fullscreen) */}
+      {!isVideoFullscreen ? (
+        <header className="h-14 shrink-0 px-4 sm:px-6 border-b border-[var(--mica-border)] flex items-center justify-between gap-3 z-20">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {canGoBack ? (
+              <button
+                type="button"
+                onClick={goBack}
+                aria-label="Go back"
+                title="Go back (Alt + Left)"
+                className="w-8 h-8 rounded-full flex items-center justify-center mica-surface text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => setActiveView('home')}
-              className="flex items-center gap-3 px-2 py-1 text-left cursor-pointer group shrink-0"
+              className="flex items-center gap-2.5 text-left cursor-pointer shrink-0 group"
             >
-              <div className="w-10 h-10 rounded-xl overflow-hidden bg-black border border-[var(--mica-border-strong)] shrink-0 group-hover:border-[var(--mica-accent)] transition-colors">
+              <div className="w-8 h-8 rounded-xl overflow-hidden bg-black border border-[var(--mica-border-strong)] group-hover:border-[var(--mica-accent)] transition-colors">
                 <img src="/mica-logo.png" alt="MICA" className="w-full h-full object-cover" />
               </div>
-              <span className="font-display text-xl font-bold tracking-tight text-[var(--mica-text)] whitespace-nowrap">
+              <span className="font-display text-base sm:text-lg font-bold tracking-tight text-[var(--mica-text)]">
                 MICA
               </span>
             </button>
-
-            {/* Primary Navigation */}
-            <nav aria-label="Sidebar navigation" className="space-y-1 shrink-0">
-              {SIDEBAR_NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-                const active = isNavActive(id);
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => handleNavSelect(id)}
-                    className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'mica-selected-glass text-[var(--mica-accent)]'
-                        : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] border border-transparent'
-                    }`}
-                  >
-                    <span className="flex items-center gap-3">
-                      <Icon className="w-4 h-4 shrink-0" />
-                      {label}
-                    </span>
-                    {id === 'jam' && jamRoom ? (
-                      <span className="font-tabular text-[11px] text-[var(--mica-accent)]">
-                        {jamRoom.roomCode}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </nav>
-
-            {/* Custom Playlists */}
-            <div className="pt-4 border-t border-[var(--mica-border)] flex-1 min-h-0 flex flex-col">
-              <div className="flex items-center justify-between px-3 mb-2">
-                <span className="text-xs font-medium text-[var(--mica-text-muted)]">Playlists</span>
-                <button
-                  type="button"
-                  onClick={() => setSidebarPlOpen((v) => !v)}
-                  aria-label="Create playlist"
-                  className="w-7 h-7 flex items-center justify-center rounded-lg text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {sidebarPlOpen ? (
-                <form onSubmit={handleSidebarPlaylistCreate} className="px-2 mb-2 flex gap-1.5">
-                  <input
-                    type="text"
-                    value={sidebarPlName}
-                    onChange={(e) => setSidebarPlName(e.target.value)}
-                    placeholder="Playlist name…"
-                    autoFocus
-                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-xs text-[var(--mica-text)] focus:outline-none focus:border-[var(--mica-accent)]"
-                  />
-                  <button
-                    type="submit"
-                    className="px-2.5 py-1.5 rounded-lg bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold cursor-pointer"
-                  >
-                    Add
-                  </button>
-                </form>
-              ) : null}
-
-              <div className="flex-1 overflow-y-auto space-y-0.5 pr-1">
-                {playlists.length === 0 ? (
-                  <p className="px-3 py-2 text-xs text-[var(--mica-text-muted)]">
-                    No playlists yet
-                  </p>
-                ) : (
-                  playlists.map((pl) => (
-                    <button
-                      key={pl.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedPlaylistId(pl.id);
-                        setActiveView('library');
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors truncate cursor-pointer ${
-                        activeView === 'library' && selectedPlaylistId === pl.id
-                          ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] font-medium'
-                          : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
-                      }`}
-                    >
-                      <ListMusic className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">{pl.name}</span>
-                    </button>
-                  ))
-                )}
-              </div>
-            </div>
+            <span className="text-[var(--mica-text-muted)] text-xs hidden sm:inline">·</span>
+            <span className="font-display text-sm font-semibold text-[var(--mica-text-secondary)] truncate hidden sm:inline">
+              {getActiveViewTitle(activeView)}
+            </span>
           </div>
 
-          <div className="pt-2 flex flex-col gap-2 px-1 shrink-0">
-            <PWAInstallButton compact />
-            <CreatorCrest variant="sidebar" />
-          </div>
-        </aside>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              dismissMobileKeypad();
+              if (quickSearchQuery.trim()) setActiveView('search');
+            }}
+            className="relative flex-1 max-w-md hidden md:block"
+          >
+            <MicaSearchIcon className="w-4 h-4 text-[var(--mica-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              ref={topSearchInputRef}
+              type="text"
+              enterKeyHint="search"
+              value={quickSearchQuery}
+              onChange={(e) => {
+                const val = e.target.value;
+                setQuickSearchQuery(val);
+                if (val.trim()) setActiveView('search');
+              }}
+              placeholder="Search songs, videos or paste URL… (/)"
+              className="w-full pl-10 pr-4 py-1.5 rounded-full mica-surface text-xs text-[var(--mica-text)] placeholder:text-[var(--mica-text-muted)] focus:outline-none focus:border-[var(--mica-accent)]"
+            />
+          </form>
 
-        {/* Right Workspace Column (Spotify Web-style full-height canvas, no top bar) */}
-        <div className="flex-1 min-w-0 flex flex-col">
-          {/* Main Scrollable Viewport */}
-          <main ref={mainScrollRef} className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 pt-5">
-            {autoplayMuted ? (
-              <button
-                type="button"
-                onClick={unmuteAutoplay}
-                className="max-w-[1220px] mx-auto mb-3 w-full px-4 py-2 rounded-full bg-rose-500/20 border border-rose-500/40 text-xs font-semibold text-rose-200 flex items-center justify-center gap-2 cursor-pointer hover:bg-rose-500/30 transition-colors"
-              >
-                <span className="w-2 h-2 rounded-full bg-rose-500" />
-                Kodai 100.5 FM is live — tap anywhere to unmute
-              </button>
-            ) : null}
-            <div className="max-w-[1220px] mx-auto space-y-5">
-              {/* Compact Inline Spotify-Style Action Strip (Back, Quick Search, Jam Pill) */}
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                  {canGoBack ? (
-                    <button
-                      type="button"
-                      onClick={goBack}
-                      aria-label="Go back"
-                      title="Go back (Alt + Left)"
-                      className="w-9 h-9 rounded-full flex items-center justify-center mica-surface text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer shrink-0"
-                    >
-                      <ArrowLeft className="w-4 h-4" />
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={() => setActiveView('home')}
-                    className="flex items-center gap-2 md:hidden shrink-0 cursor-pointer"
-                  >
-                    <div className="w-8 h-8 rounded-lg overflow-hidden bg-black border border-[var(--mica-border-strong)]">
-                      <img src="/mica-logo.png" alt="MICA" className="w-full h-full object-cover" />
-                    </div>
-                    <span className="font-display text-base font-bold text-[var(--mica-text)]">MICA</span>
-                  </button>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      dismissMobileKeypad();
-                      if (quickSearchQuery.trim()) setActiveView('search');
-                    }}
-                    className="relative flex-1 max-w-md hidden sm:block"
-                  >
-                    <MicaSearchIcon className="w-4 h-4 text-[var(--mica-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      ref={topSearchInputRef}
-                      type="text"
-                      enterKeyHint="search"
-                      value={quickSearchQuery}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setQuickSearchQuery(val);
-                        if (val.trim()) setActiveView('search');
-                      }}
-                      onFocus={() => {
-                        if (quickSearchQuery.trim()) setActiveView('search');
-                      }}
-                      placeholder="What do you want to play? (/)"
-                      className="w-full pl-10 pr-4 py-2 rounded-full mica-surface text-xs sm:text-sm text-[var(--mica-text)] placeholder:text-[var(--mica-text-muted)] focus:outline-none focus:border-[var(--mica-accent)]"
-                    />
-                  </form>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setActiveView('radio')}
-                    aria-label="Open Live Radio"
-                    title="Live Radio (Kodai FM 100.5)"
-                    className={`md:hidden w-9 h-9 flex items-center justify-center rounded-full mica-surface cursor-pointer ${
-                      activeView === 'radio'
-                        ? 'text-[var(--mica-accent)] border-[var(--mica-accent)]'
-                        : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
-                    }`}
-                  >
-                    <MicaRadioIcon className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveView('settings')}
-                    aria-label="Open settings"
-                    className="md:hidden w-9 h-9 flex items-center justify-center rounded-full mica-surface text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
-                  >
-                    <MicaSettingsIcon className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRightPanelOpen(!rightPanelOpen)}
-                    aria-label="Toggle Now Playing side panel"
-                    title="Toggle Now Playing Panel"
-                    className={`hidden lg:flex w-9 h-9 items-center justify-center rounded-full mica-surface cursor-pointer transition-colors ${
-                      rightPanelOpen
-                        ? 'text-[var(--mica-accent)] border-[var(--mica-accent)]'
-                        : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
-                    }`}
-                  >
-                    <PanelRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              {activeView === 'home' && <HomeView onQuickSearch={handleQuickSearch} />}
-              {activeView === 'search' && <SearchView initialQuery={quickSearchQuery} />}
-              {activeView === 'radio' && <RadioView />}
-              {activeView === 'shield' && <ShieldStreamView />}
-              {activeView === 'local-cinema' && platformAdapter.isDesktop && <DesktopCinemaView />}
-              {(activeView === 'library' || activeView === 'jam') && <LibraryView />}
-              {activeView === 'settings' && <SettingsView />}
-              {activeView !== 'library' && activeView !== 'settings' ? (
-                <div className="pt-2 pb-6">
-                  <CreatorCrest variant="footer" />
-                </div>
-              ) : null}
-            </div>
-          </main>
-        </div>
-
-        {/* Right Now Playing Panel (Desktop lg+) */}
-        <RightNowPlayingPanel />
-      </div>
-
-      {/* Spotify-Style Now Playing Modal */}
-      <NowPlayingModal />
-
-      {/* Slide-over Drawers (Synced Lyrics, Queue) */}
-      <PlayerDrawers />
-
-      {/* Persistent 80px Bottom Player Dock */}
-      <PlayerDock />
-
-      {/* Mobile Bottom Navigation Bar (< md) */}
-      <nav
-        aria-label="Mobile navigation"
-        className="md:hidden mica-dock border-t border-[var(--mica-border)] grid grid-cols-4 min-h-14 pb-[env(safe-area-inset-bottom)] shrink-0 z-30"
-      >
-        {MOBILE_NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-          const active = isNavActive(id);
-          return (
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
-              key={id}
               type="button"
-              onClick={() => handleNavSelect(id)}
-              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
-                active ? 'text-[var(--mica-accent)]' : 'text-[var(--mica-text-muted)]'
+              onClick={() => setActiveView('radio')}
+              aria-label="Open Live Radio"
+              title="Kodai 100.5 FM & Live Radio"
+              className={`w-9 h-9 flex items-center justify-center rounded-full mica-surface cursor-pointer transition-colors ${
+                activeView === 'radio'
+                  ? 'text-[var(--mica-accent)] border-[var(--mica-accent)]'
+                  : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
               }`}
             >
-              <Icon className="w-4 h-4" />
-              <span className="truncate">{label}</span>
+              <MicaRadioIcon className="w-4 h-4" />
             </button>
-          );
-        })}
-      </nav>
+            <button
+              type="button"
+              onClick={() => setActiveView('shield')}
+              aria-label="Open MICA Shield Browser"
+              title="MICA Shield Browser (Brave Adblock)"
+              className={`w-9 h-9 flex items-center justify-center rounded-full mica-surface cursor-pointer transition-colors ${
+                activeView === 'shield'
+                  ? 'text-[var(--mica-accent)] border-[var(--mica-accent)]'
+                  : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+              }`}
+            >
+              <Shield className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView('settings')}
+              aria-label="Open Settings"
+              title="Settings & Active Engines"
+              className={`w-9 h-9 flex items-center justify-center rounded-full mica-surface cursor-pointer transition-colors ${
+                activeView === 'settings'
+                  ? 'text-[var(--mica-accent)] border-[var(--mica-accent)]'
+                  : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+              }`}
+            >
+              <MicaSettingsIcon className="w-4 h-4" />
+            </button>
+            {currentTrack ? (
+              <button
+                type="button"
+                onClick={() => setRightPanelOpen(!rightPanelOpen)}
+                aria-label="Toggle Now Playing side panel"
+                title="Toggle Now Playing Panel"
+                className={`hidden lg:flex w-9 h-9 items-center justify-center rounded-full mica-surface cursor-pointer transition-colors ${
+                  rightPanelOpen
+                    ? 'text-[var(--mica-accent)] border-[var(--mica-accent)]'
+                    : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                }`}
+              >
+                <PanelRight className="w-4 h-4" />
+              </button>
+            ) : null}
+          </div>
+        </header>
+      ) : null}
 
-      {/* Offline & Toast Notifications */}
+      {/* Main Content Stage */}
+      <div className="flex-1 min-h-0 flex">
+        <main
+          ref={mainScrollRef}
+          className={`flex-1 min-w-0 ${
+            isCinemaView
+              ? isVideoFullscreen
+                ? 'overflow-hidden p-0'
+                : 'overflow-hidden px-4 sm:px-6 pt-3 pb-2'
+              : 'overflow-y-auto px-4 sm:px-6 lg:px-8 pt-4'
+          }`}
+        >
+          {autoplayMuted && !isVideoFullscreen ? (
+            <button
+              type="button"
+              onClick={unmuteAutoplay}
+              className="max-w-[1220px] mx-auto mb-3 w-full px-4 py-2 rounded-full bg-rose-500/20 border border-rose-500/40 text-xs font-semibold text-rose-200 flex items-center justify-center gap-2 cursor-pointer hover:bg-rose-500/30 transition-colors"
+            >
+              <span className="w-2 h-2 rounded-full bg-rose-500" />
+              Kodai 100.5 FM is live — tap anywhere to unmute
+            </button>
+          ) : null}
+
+          <div className={isCinemaView ? 'h-full w-full' : 'max-w-[1220px] mx-auto space-y-5'}>
+            {activeView === 'home' && <HomeView onQuickSearch={handleQuickSearch} />}
+            {activeView === 'search' && <SearchView initialQuery={quickSearchQuery} />}
+            {activeView === 'radio' && <RadioView />}
+            {activeView === 'shield' && <ShieldStreamView />}
+            {isCinemaView && <DesktopCinemaView />}
+            {(activeView === 'library' || activeView === 'jam') && <LibraryView />}
+            {activeView === 'settings' && <SettingsView />}
+            {!isCinemaView && activeView !== 'library' && activeView !== 'settings' ? (
+              <div className="pt-2 pb-4">
+                <CreatorCrest variant="footer" />
+              </div>
+            ) : null}
+          </div>
+        </main>
+
+        {!isVideoFullscreen ? <RightNowPlayingPanel /> : null}
+      </div>
+
+      {/* Full-Screen Music Modal & Drawers */}
+      <NowPlayingModal />
+      <PlayerDrawers />
+
+      {/* Persistent Music Mini-Player + Seek + Stop (Hidden in True Video Fullscreen) */}
+      {!isVideoFullscreen ? <PlayerDock /> : null}
+
+      {/* Authentic 4-Tab Floating Liquid Glass Pill Dock (Video · Music · Search · Library) */}
+      {!isVideoFullscreen ? (
+        <div className="shrink-0 px-3 pb-2.5 pt-1.5 z-30 flex justify-center">
+          <nav
+            aria-label="Primary MICA navigation"
+            className="w-full max-w-lg h-14 rounded-full mica-dock border border-[var(--mica-border-strong)] shadow-xl grid grid-cols-4 items-center px-1.5"
+          >
+            {DOCK_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const active = isDockActive(tab);
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleDockSelect(tab)}
+                  className={`h-11 rounded-full flex items-center justify-center gap-2 text-xs font-semibold transition-all cursor-pointer ${
+                    active
+                      ? 'mica-selected-glass text-[var(--mica-accent)] shadow-sm'
+                      : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      ) : null}
+
       <OfflineIndicator />
       {toast ? (
         <div

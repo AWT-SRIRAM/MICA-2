@@ -18,6 +18,7 @@ import {
   RotateCcw,
   RotateCw,
   SlidersHorizontal,
+  Square,
   Sun,
   Unlock,
   Upload,
@@ -26,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
+import { MicaSeekBar } from '../components/MicaSeekBar';
 import { platformAdapter } from '../platform/adapter';
 import {
   DEFAULT_SUBTITLE_STYLE,
@@ -68,6 +70,8 @@ interface VlcStateSnapshot {
   muted: boolean;
   audio_track: number;
   spu_track: number;
+  version?: string;
+  hwdec?: string;
   tracks: VlcTrack[];
 }
 
@@ -102,7 +106,7 @@ function formatTime(sec: number): string {
 }
 
 export const DesktopCinemaView: React.FC = () => {
-  const { notify } = useMica();
+  const { notify, pauseAudio, isVideoFullscreen, setIsVideoFullscreen } = useMica();
   const [folderInput, setFolderInput] = useState('');
   const [videos, setVideos] = useState<LocalVideoItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -112,6 +116,7 @@ export const DesktopCinemaView: React.FC = () => {
   const [activeStreamUrl, setActiveStreamUrl] = useState<string | null>(null);
   const [hwdec, setHwdec] = useState<'d3d11va' | 'dxva2' | 'vulkan' | 'auto-safe'>('d3d11va');
   const [useNativeVlc, setUseNativeVlc] = useState(false);
+  const [vlcVersion, setVlcVersion] = useState<string>('');
   const [vlcTracks, setVlcTracks] = useState<VlcTrack[]>([]);
   const [vlcAudioTrack, setVlcAudioTrack] = useState(-1);
   const [vlcSpuTrack, setVlcSpuTrack] = useState(-1);
@@ -291,6 +296,7 @@ export const DesktopCinemaView: React.FC = () => {
 
   const handleOpenVideo = async (video: LocalVideoItem) => {
     try {
+      pauseAudio();
       // Try bundled native libVLC first
       let nativeOpened = false;
       try {
@@ -302,6 +308,7 @@ export const DesktopCinemaView: React.FC = () => {
         if (vlcRes?.available) {
           nativeOpened = true;
           setUseNativeVlc(true);
+          setVlcVersion(vlcRes.version || '3.0.21');
           setVlcTracks(Array.isArray(vlcRes.tracks) ? vlcRes.tracks : []);
           setVlcAudioTrack(vlcRes.audio_track ?? -1);
           setVlcSpuTrack(vlcRes.spu_track ?? -1);
@@ -373,7 +380,7 @@ export const DesktopCinemaView: React.FC = () => {
 
     const syncBounds = () => {
       const el = vlcBoxRef.current;
-      if (!el || openPanel !== 'none') {
+      if (!el) {
         void platformAdapter.invokeDesktop('vlc_set_viewport', { x: 0, y: 0, w: 0, h: 0 }).catch(() => {});
         return;
       }
@@ -463,18 +470,40 @@ export const DesktopCinemaView: React.FC = () => {
   );
 
   const toggleFullscreen = useCallback(async () => {
-    const el = containerRef.current;
-    if (!el) return;
+    const next = !isVideoFullscreen;
     try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-      } else {
-        await el.requestFullscreen();
-      }
+      await platformAdapter.invokeDesktop('window_set_video_fullscreen', { fullscreen: next });
+      setIsVideoFullscreen(next);
+      setIsFullscreen(next);
     } catch {
-      // ignore fullscreen errors
+      const el = containerRef.current;
+      if (!el) return;
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await el.requestFullscreen();
+      } catch {
+        // ignore
+      }
     }
-  }, []);
+  }, [isVideoFullscreen, setIsVideoFullscreen]);
+
+  const stopCinemaVideo = useCallback(() => {
+    if (!activeVideo) return;
+    if (useNativeVlc) {
+      void saveResumePosition(activeVideo.id, currentTime);
+      void platformAdapter.invokeDesktop('vlc_command', { cmd: 'stop' }).catch(() => {});
+    } else if (videoRef.current) {
+      void saveResumePosition(activeVideo.id, videoRef.current.currentTime);
+    }
+    if (isVideoFullscreen) {
+      void platformAdapter.invokeDesktop('window_set_video_fullscreen', { fullscreen: false }).catch(() => {});
+      setIsVideoFullscreen(false);
+      setIsFullscreen(false);
+    }
+    setUseNativeVlc(false);
+    setActiveVideo(null);
+    setActiveStreamUrl(null);
+  }, [activeVideo, currentTime, isVideoFullscreen, saveResumePosition, setIsVideoFullscreen, useNativeVlc]);
 
   const togglePiP = useCallback(async () => {
     const v = videoRef.current;
@@ -555,11 +584,17 @@ export const DesktopCinemaView: React.FC = () => {
           e.preventDefault();
           setOpenPanel((p) => (p === 'info' ? 'none' : 'info'));
           break;
+        case 'escape':
+          if (isVideoFullscreen) {
+            e.preventDefault();
+            void toggleFullscreen();
+          }
+          break;
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeVideo, locked, seekBy, showFeedback, toggleFullscreen, togglePiP, togglePlayPause]);
+  }, [activeVideo, isVideoFullscreen, locked, seekBy, showFeedback, toggleFullscreen, togglePiP, togglePlayPause]);
 
   const activeSubtitleText = useMemo(() => {
     if (!subtitlesEnabled) return '';
@@ -583,69 +618,72 @@ export const DesktopCinemaView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 pb-10">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">
-            Local Cinema (PC)
-          </h1>
-          <p className="text-xs text-[var(--mica-text-secondary)] mt-0.5">
-            Hardware-accelerated 4K/HDR local video, SRT/VTT/ASS subtitles, speed ruler &amp; resume ·{' '}
-            {videos.length} indexed
-          </p>
-        </div>
+    <div className={activeVideo ? 'h-full flex flex-col' : 'space-y-6 pb-10'}>
+      {!activeVideo ? (
+        <>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">
+                Local Cinema (PC)
+              </h1>
+              <p className="text-xs text-[var(--mica-text-secondary)] mt-0.5">
+                Bundled VideoLAN libVLC · D3D11VA · SRT/VTT/ASS Subtitles · {videos.length} indexed
+              </p>
+            </div>
 
-        <div className="flex items-center gap-2">
-          <select
-            value={hwdec}
-            onChange={(e) =>
-              setHwdec(e.target.value as 'd3d11va' | 'dxva2' | 'vulkan' | 'auto-safe')
-            }
-            className="px-3 py-2 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-xs text-[var(--mica-text)]"
-          >
-            <option value="d3d11va">D3D11VA (Recommended)</option>
-            <option value="vulkan">Vulkan</option>
-            <option value="dxva2">DXVA2</option>
-            <option value="auto-safe">Auto Safe</option>
-          </select>
-          <button
-            type="button"
-            onClick={() => void refreshVideos()}
-            className="w-9 h-9 rounded-xl border border-[var(--mica-border)] flex items-center justify-center text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
-            title="Refresh Library"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-      </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={hwdec}
+                onChange={(e) =>
+                  setHwdec(e.target.value as 'd3d11va' | 'dxva2' | 'vulkan' | 'auto-safe')
+                }
+                className="px-3 py-2 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-xs text-[var(--mica-text)]"
+              >
+                <option value="d3d11va">D3D11VA (Recommended)</option>
+                <option value="vulkan">Vulkan</option>
+                <option value="dxva2">DXVA2</option>
+                <option value="auto-safe">Auto Safe</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => void refreshVideos()}
+                className="w-9 h-9 rounded-xl border border-[var(--mica-border)] flex items-center justify-center text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+                title="Refresh Library"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
+          </div>
 
-      <form
-        onSubmit={handleScanFolder}
-        className="rounded-2xl mica-surface p-4 flex flex-col sm:flex-row gap-3"
-      >
-        <div className="relative flex-1">
-          <HardDrive className="w-4 h-4 text-[var(--mica-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={folderInput}
-            onChange={(e) => setFolderInput(e.target.value)}
-            placeholder="Paste local folder path (e.g. D:\Movies or C:\Users\You\Videos)"
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-xs text-[var(--mica-text)] focus:outline-none focus:border-[var(--mica-accent)]"
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={scanning || !folderInput.trim()}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold disabled:opacity-50 cursor-pointer"
-        >
-          {scanning ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <FolderPlus className="w-3.5 h-3.5" />
-          )}
-          {scanning ? 'Scanning…' : 'Scan Folder'}
-        </button>
-      </form>
+          <form
+            onSubmit={handleScanFolder}
+            className="rounded-2xl mica-surface p-4 flex flex-col sm:flex-row gap-3"
+          >
+            <div className="relative flex-1">
+              <HardDrive className="w-4 h-4 text-[var(--mica-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={folderInput}
+                onChange={(e) => setFolderInput(e.target.value)}
+                placeholder="Paste local folder path (e.g. D:\Movies or C:\Users\You\Videos)"
+                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-xs text-[var(--mica-text)] focus:outline-none focus:border-[var(--mica-accent)]"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={scanning || !folderInput.trim()}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold disabled:opacity-50 cursor-pointer"
+            >
+              {scanning ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FolderPlus className="w-3.5 h-3.5" />
+              )}
+              {scanning ? 'Scanning…' : 'Scan Folder'}
+            </button>
+          </form>
+        </>
+      ) : null}
 
       {/* Hidden subtitle file inputs */}
       <input
@@ -667,165 +705,20 @@ export const DesktopCinemaView: React.FC = () => {
         <div
           ref={containerRef}
           onMouseMove={bumpControlsVisibility}
-          className={`relative rounded-2xl overflow-hidden bg-black border border-[var(--mica-accent)]/40 select-none ${
-            isFullscreen ? 'w-screen h-screen rounded-none' : ''
+          className={`flex-1 min-h-0 flex flex-col overflow-hidden bg-black border border-[var(--mica-accent)]/40 select-none ${
+            isFullscreen ? 'w-screen h-screen rounded-none border-0' : 'rounded-2xl'
           }`}
         >
-          {/* Video surface */}
-          <div
-            ref={vlcBoxRef}
-            className={`relative w-full flex items-center justify-center overflow-hidden bg-black ${
-              isFullscreen ? 'h-full' : 'h-[58vh] min-h-[340px]'
-            }`}
-            onDoubleClick={(e) => {
-              if (locked) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              const relX = (e.clientX - rect.left) / rect.width;
-              if (relX < 0.32) seekBy(-10);
-              else if (relX > 0.68) seekBy(10);
-              else void toggleFullscreen();
-            }}
-            onClick={() => {
-              if (!locked) togglePlayPause();
-              bumpControlsVisibility();
-            }}
-          >
-            {activeStreamUrl ? (
-              <video
-                ref={videoRef}
-                key={activeStreamUrl}
-                src={activeStreamUrl}
-                autoPlay
-                playsInline
-                style={videoFitStyle}
-                className="w-full h-full transition-transform duration-150"
-                onPlay={() => setIsPlaying(true)}
-                onPause={() => {
-                  setIsPlaying(false);
-                  if (videoRef.current) {
-                    void saveResumePosition(activeVideo.id, videoRef.current.currentTime);
-                  }
-                }}
-                onLoadedMetadata={(e) => {
-                  const v = e.currentTarget;
-                  setDuration(v.duration || 0);
-                  setVideoMeta({ width: v.videoWidth || 0, height: v.videoHeight || 0 });
-                }}
-                onTimeUpdate={(e) => {
-                  const t = e.currentTarget.currentTime || 0;
-                  setCurrentTime(t);
-                  if (Math.abs(t - lastSavedResumeRef.current) >= 5) {
-                    lastSavedResumeRef.current = t;
-                    void saveResumePosition(activeVideo.id, t);
-                  }
-                }}
-                onError={() => notify(`Unable to decode "${activeVideo.title}" in WebView2.`, 'error')}
-              />
-            ) : null}
-
-            {/* Secondary Top Subtitle (Dual Subs) */}
-            {activeSecondaryText ? (
-              <div
-                className="absolute left-6 right-6 text-center pointer-events-none z-20"
-                style={{ top: subtitleStyle.secondaryTop ? '8%' : '14%' }}
-              >
-                <span
-                  className="inline-block whitespace-pre-line px-3 py-1 rounded-lg bg-black/65 text-sky-200 font-semibold"
-                  style={{ fontSize: `${Math.max(13, Math.round(subtitleStyle.fontSize * 0.85))}px` }}
-                >
-                  {activeSecondaryText}
-                </span>
-              </div>
-            ) : null}
-
-            {/* Primary MICA Subtitle Overlay */}
-            {activeSubtitleText ? (
-              <div
-                className="absolute left-6 right-6 text-center pointer-events-none z-20"
-                style={{ bottom: `${subtitleStyle.bottomMarginPct}%` }}
-              >
-                <span
-                  className={`inline-block whitespace-pre-line px-3.5 py-1.5 rounded-lg leading-snug ${
-                    subtitleStyle.bold ? 'font-bold' : 'font-normal'
-                  }`}
-                  style={{
-                    fontSize: `${subtitleStyle.fontSize}px`,
-                    color: subtitleStyle.color,
-                    backgroundColor: subtitleStyle.background ? 'rgba(0,0,0,0.75)' : 'transparent',
-                    textShadow: subtitleStyle.background
-                      ? 'none'
-                      : '0 2px 6px rgba(0,0,0,0.95), 0 0 3px rgba(0,0,0,0.95)',
-                  }}
-                >
-                  {activeSubtitleText}
-                </span>
-              </div>
-            ) : null}
-
-            {/* Feedback Toast Pill */}
-            {feedbackToast ? (
-              <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-black/75 border border-white/15 text-xs font-semibold text-white backdrop-blur-md pointer-events-none">
-                {feedbackToast}
-              </div>
-            ) : null}
-
-            {/* Resume Prompt Pill */}
-            {resumePromptSec ? (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="absolute bottom-24 left-6 z-30 flex items-center gap-2 px-3.5 py-2 rounded-xl bg-black/85 border border-[var(--mica-accent)]/50 text-xs text-white backdrop-blur-md"
-              >
-                <span>Resume from {formatTime(resumePromptSec)}?</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (videoRef.current) videoRef.current.currentTime = resumePromptSec;
-                    setResumePromptSec(null);
-                    showFeedback(`Resumed at ${formatTime(resumePromptSec)}`);
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] font-semibold cursor-pointer"
-                >
-                  Resume
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setResumePromptSec(null)}
-                  className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
-                >
-                  Start Over
-                </button>
-              </div>
-            ) : null}
-          </div>
-
-          {/* Lock Button when locked */}
-          {locked ? (
-            <button
-              type="button"
-              onClick={() => {
-                setLocked(false);
-                showFeedback('Controls Unlocked');
-              }}
-              className="absolute bottom-6 left-6 z-40 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/80 border border-white/20 text-xs font-semibold text-white cursor-pointer"
-            >
-              <Unlock className="w-3.5 h-3.5 text-[var(--mica-accent)]" />
-              Unlock
-            </button>
-          ) : null}
-
-          {/* Top Bar */}
-          {!locked && controlsVisible ? (
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="absolute top-0 inset-x-0 z-30 p-3.5 bg-gradient-to-b from-black/85 via-black/45 to-transparent flex items-center justify-between gap-3"
-            >
+          {/* Band 1: Non-Overlapping Cinema Top Bar */}
+          {!locked ? (
+            <div className="h-12 shrink-0 px-3.5 bg-[#10090D] border-b border-white/10 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <Film className="w-4 h-4 text-[var(--mica-accent)] shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-white truncate">{activeVideo.title}</div>
-                  <div className="text-[11px] text-white/65 truncate">
-                    {hwdec.toUpperCase()} · {playbackRate}x · Sub: {activeSubName}
-                  </div>
+                <div className="min-w-0 flex items-center gap-2">
+                  <span className="text-sm font-semibold text-white truncate">{activeVideo.title}</span>
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--mica-accent)]/15 border border-[var(--mica-accent)]/35 text-[10px] font-semibold text-[var(--mica-accent)] shrink-0">
+                    {useNativeVlc ? `libVLC ${vlcVersion || '3.0.21'} · ${hwdec.toUpperCase()}` : `Inline · ${hwdec.toUpperCase()}`}
+                  </span>
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -841,17 +734,15 @@ export const DesktopCinemaView: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (useNativeVlc) {
-                      void saveResumePosition(activeVideo.id, currentTime);
-                      void platformAdapter.invokeDesktop('vlc_command', { cmd: 'stop' }).catch(() => {});
-                    } else if (videoRef.current) {
-                      void saveResumePosition(activeVideo.id, videoRef.current.currentTime);
-                    }
-                    setUseNativeVlc(false);
-                    setActiveVideo(null);
-                    setActiveStreamUrl(null);
-                  }}
+                  onClick={() => void toggleFullscreen()}
+                  title="Fullscreen (F)"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
+                >
+                  {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={stopCinemaVideo}
                   title="Close Cinema Player"
                   className="w-8 h-8 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
                 >
@@ -861,194 +752,159 @@ export const DesktopCinemaView: React.FC = () => {
             </div>
           ) : null}
 
-          {/* Bottom Cinema Controls */}
-          {!locked && controlsVisible ? (
+          {/* Band 2: Middle Video Canvas + Side Drawer (Never Overlaps Top/Bottom Bars) */}
+          <div className="flex-1 min-h-0 flex relative bg-black">
             <div
-              onClick={(e) => e.stopPropagation()}
-              className="absolute bottom-0 inset-x-0 z-30 p-3.5 bg-gradient-to-t from-black/90 via-black/60 to-transparent space-y-2.5"
+              ref={vlcBoxRef}
+              className="flex-1 min-w-0 h-full relative flex items-center justify-center overflow-hidden bg-black"
+              onDoubleClick={(e) => {
+                if (locked) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const relX = (e.clientX - rect.left) / rect.width;
+                if (relX < 0.32) seekBy(-10);
+                else if (relX > 0.68) seekBy(10);
+                else void toggleFullscreen();
+              }}
+              onClick={() => {
+                if (!locked) togglePlayPause();
+                bumpControlsVisibility();
+              }}
             >
-              {/* Seek Scrubber */}
-              <div className="flex items-center gap-2.5 text-[11px] text-white/80 font-mono">
-                <span className="w-12 text-right">{formatTime(currentTime)}</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={Math.max(1, duration)}
-                  step={0.1}
-                  value={Math.min(currentTime, duration || 1)}
-                  onChange={(e) => {
-                    const next = Number(e.target.value);
-                    if (useNativeVlc) {
-                      void platformAdapter
-                        .invokeDesktop('vlc_command', { cmd: 'seek_ms', argNum: next * 1000 })
-                        .catch(() => {});
-                    } else if (videoRef.current) {
-                      videoRef.current.currentTime = next;
+              {activeStreamUrl ? (
+                <video
+                  ref={videoRef}
+                  key={activeStreamUrl}
+                  src={activeStreamUrl}
+                  autoPlay
+                  playsInline
+                  style={videoFitStyle}
+                  className="w-full h-full transition-transform duration-150"
+                  onPlay={() => setIsPlaying(true)}
+                  onPause={() => {
+                    setIsPlaying(false);
+                    if (videoRef.current) {
+                      void saveResumePosition(activeVideo.id, videoRef.current.currentTime);
                     }
-                    setCurrentTime(next);
                   }}
-                  className="flex-1 accent-[var(--mica-accent)] cursor-pointer"
+                  onLoadedMetadata={(e) => {
+                    const v = e.currentTarget;
+                    setDuration(v.duration || 0);
+                    setVideoMeta({ width: v.videoWidth || 0, height: v.videoHeight || 0 });
+                  }}
+                  onTimeUpdate={(e) => {
+                    const t = e.currentTarget.currentTime || 0;
+                    setCurrentTime(t);
+                    if (Math.abs(t - lastSavedResumeRef.current) >= 5) {
+                      lastSavedResumeRef.current = t;
+                      void saveResumePosition(activeVideo.id, t);
+                    }
+                  }}
+                  onError={() => notify(`Unable to decode "${activeVideo.title}" in WebView2.`, 'error')}
                 />
-                <span className="w-12">{formatTime(duration)}</span>
-              </div>
+              ) : null}
 
-              {/* Action Buttons */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => seekBy(-10)}
-                    title="Rewind 10s (J)"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white hover:bg-white/15 cursor-pointer"
+              {activeSecondaryText ? (
+                <div
+                  className="absolute left-6 right-6 text-center pointer-events-none z-20"
+                  style={{ top: subtitleStyle.secondaryTop ? '8%' : '14%' }}
+                >
+                  <span
+                    className="inline-block whitespace-pre-line px-3 py-1 rounded-lg bg-black/65 text-sky-200 font-semibold"
+                    style={{ fontSize: `${Math.max(13, Math.round(subtitleStyle.fontSize * 0.85))}px` }}
                   >
-                    <RotateCcw className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={togglePlayPause}
-                    title="Play / Pause (Space)"
-                    className="w-9 h-9 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] flex items-center justify-center cursor-pointer"
-                  >
-                    {isPlaying ? (
-                      <Pause className="w-4 h-4 fill-current" />
-                    ) : (
-                      <Play className="w-4 h-4 fill-current ml-0.5" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => seekBy(10)}
-                    title="Forward 10s (L)"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white hover:bg-white/15 cursor-pointer"
-                  >
-                    <RotateCw className="w-4 h-4" />
-                  </button>
-
-                  {/* Volume */}
-                  <div className="hidden sm:flex items-center gap-1.5 ml-2">
-                    <button
-                      type="button"
-                      onClick={() => setMuted((m) => !m)}
-                      title="Mute (M)"
-                      className="w-7 h-7 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
-                    >
-                      {muted || volume === 0 ? (
-                        <VolumeX className="w-4 h-4" />
-                      ) : (
-                        <Volume2 className="w-4 h-4" />
-                      )}
-                    </button>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={muted ? 0 : volume}
-                      onChange={(e) => {
-                        setMuted(false);
-                        setVolume(Number(e.target.value));
-                      }}
-                      className="w-20 accent-[var(--mica-accent)] cursor-pointer"
-                    />
-                  </div>
+                    {activeSecondaryText}
+                  </span>
                 </div>
+              ) : null}
 
-                {/* Right-side MICA Cinema Tools */}
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setOpenPanel((p) => (p === 'subtitles' ? 'none' : 'subtitles'))}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
-                      openPanel === 'subtitles' || primaryCues.length > 0
-                        ? 'bg-[var(--mica-accent)]/25 text-[var(--mica-accent)]'
-                        : 'text-white/85 hover:bg-white/15'
+              {activeSubtitleText ? (
+                <div
+                  className="absolute left-6 right-6 text-center pointer-events-none z-20"
+                  style={{ bottom: `${subtitleStyle.bottomMarginPct}%` }}
+                >
+                  <span
+                    className={`inline-block whitespace-pre-line px-3.5 py-1.5 rounded-lg leading-snug ${
+                      subtitleStyle.bold ? 'font-bold' : 'font-normal'
                     }`}
+                    style={{
+                      fontSize: `${subtitleStyle.fontSize}px`,
+                      color: subtitleStyle.color,
+                      backgroundColor: subtitleStyle.background ? 'rgba(0,0,0,0.75)' : 'transparent',
+                      textShadow: subtitleStyle.background
+                        ? 'none'
+                        : '0 2px 6px rgba(0,0,0,0.95), 0 0 3px rgba(0,0,0,0.95)',
+                    }}
                   >
-                    <Captions className="w-4 h-4" />
-                    <span className="hidden sm:inline">Subtitles</span>
-                  </button>
+                    {activeSubtitleText}
+                  </span>
+                </div>
+              ) : null}
 
-                  <button
-                    type="button"
-                    onClick={() => setOpenPanel((p) => (p === 'speed' ? 'none' : 'speed'))}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
-                      openPanel === 'speed' || playbackRate !== 1
-                        ? 'bg-[var(--mica-accent)]/25 text-[var(--mica-accent)]'
-                        : 'text-white/85 hover:bg-white/15'
-                    }`}
-                  >
-                    <Gauge className="w-4 h-4" />
-                    <span>{playbackRate}x</span>
-                  </button>
+              {feedbackToast ? (
+                <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-black/75 border border-white/15 text-xs font-semibold text-white backdrop-blur-md pointer-events-none">
+                  {feedbackToast}
+                </div>
+              ) : null}
 
-                  <button
-                    type="button"
-                    onClick={() => setOpenPanel((p) => (p === 'display' ? 'none' : 'display'))}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
-                      openPanel === 'display'
-                        ? 'bg-[var(--mica-accent)]/25 text-[var(--mica-accent)]'
-                        : 'text-white/85 hover:bg-white/15'
-                    }`}
-                    title="Aspect Ratio, Zoom & Brightness"
-                  >
-                    <SlidersHorizontal className="w-4 h-4" />
-                  </button>
-
+              {resumePromptSec ? (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute bottom-4 left-4 z-30 flex items-center gap-2 px-3.5 py-2 rounded-xl bg-black/85 border border-[var(--mica-accent)]/50 text-xs text-white backdrop-blur-md"
+                >
+                  <span>Resume from {formatTime(resumePromptSec)}?</span>
                   <button
                     type="button"
                     onClick={() => {
-                      setLocked(true);
-                      setOpenPanel('none');
-                      showFeedback('Controls Locked');
+                      if (videoRef.current) videoRef.current.currentTime = resumePromptSec;
+                      setResumePromptSec(null);
+                      showFeedback(`Resumed at ${formatTime(resumePromptSec)}`);
                     }}
-                    title="Lock Controls"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] font-semibold cursor-pointer"
                   >
-                    <Lock className="w-4 h-4" />
+                    Resume
                   </button>
-
                   <button
                     type="button"
-                    onClick={() => void togglePiP()}
-                    title="Picture-in-Picture (P)"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
+                    onClick={() => setResumePromptSec(null)}
+                    className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
                   >
-                    <PictureInPicture2 className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => void toggleFullscreen()}
-                    title="Fullscreen (F)"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
-                  >
-                    {isFullscreen ? (
-                      <Minimize2 className="w-4 h-4" />
-                    ) : (
-                      <Maximize2 className="w-4 h-4" />
-                    )}
+                    Start Over
                   </button>
                 </div>
-              </div>
-            </div>
-          ) : null}
+              ) : null}
 
-          {/* Floating Cinema Drawer Panels */}
-          {!locked && openPanel !== 'none' ? (
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="absolute right-4 top-14 bottom-20 w-80 max-w-[90%] z-40 rounded-2xl bg-[#10090D]/95 border border-white/15 p-4 text-xs text-white overflow-y-auto backdrop-blur-xl space-y-4"
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-display font-bold text-sm capitalize">{openPanel}</span>
+              {locked ? (
                 <button
                   type="button"
-                  onClick={() => setOpenPanel('none')}
-                  className="p-1 rounded-lg hover:bg-white/10 cursor-pointer"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setLocked(false);
+                    showFeedback('Controls Unlocked');
+                  }}
+                  className="absolute bottom-4 left-4 z-40 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/80 border border-white/20 text-xs font-semibold text-white cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  <Unlock className="w-3.5 h-3.5 text-[var(--mica-accent)]" />
+                  Unlock
                 </button>
-              </div>
+              ) : null}
+            </div>
+
+            {/* Side Drawer beside Video Canvas */}
+            {!locked && openPanel !== 'none' ? (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-80 max-w-[42vw] shrink-0 bg-[#10090D] border-l border-white/15 p-4 text-xs text-white overflow-y-auto space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-display font-bold text-sm capitalize">{openPanel}</span>
+                  <button
+                    type="button"
+                    onClick={() => setOpenPanel('none')}
+                    className="p-1 rounded-lg hover:bg-white/10 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
 
               {openPanel === 'subtitles' ? (
                 <div className="space-y-3.5">
@@ -1500,32 +1356,209 @@ export const DesktopCinemaView: React.FC = () => {
                   <div className="pt-1 text-white/50 break-all">{activeVideo.path}</div>
                 </div>
               ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          {/* Band 3: Non-Overlapping Bottom Cinema Control Deck */}
+          {!locked ? (
+            <div className="shrink-0 p-3 bg-[#10090D] border-t border-white/10 space-y-2">
+              <MicaSeekBar
+                currentTime={currentTime}
+                duration={duration}
+                isLive={false}
+                onSeek={(next) => {
+                  if (useNativeVlc) {
+                    void platformAdapter
+                      .invokeDesktop('vlc_command', { cmd: 'seek_ms', argNum: next * 1000 })
+                      .catch(() => {});
+                  } else if (videoRef.current) {
+                    videoRef.current.currentTime = next;
+                  }
+                  setCurrentTime(next);
+                }}
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => seekBy(-10)}
+                    title="Rewind 10s (J)"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white hover:bg-white/15 cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={togglePlayPause}
+                    title="Play / Pause (Space)"
+                    className="w-9 h-9 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] flex items-center justify-center cursor-pointer"
+                  >
+                    {isPlaying ? (
+                      <Pause className="w-4 h-4 fill-current" />
+                    ) : (
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={stopCinemaVideo}
+                    title="Stop Video"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white/80 hover:text-rose-400 hover:bg-white/15 cursor-pointer"
+                  >
+                    <Square className="w-4 h-4 fill-current" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => seekBy(10)}
+                    title="Forward 10s (L)"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white hover:bg-white/15 cursor-pointer"
+                  >
+                    <RotateCw className="w-4 h-4" />
+                  </button>
+
+                  {/* Volume (0–200% boost in libVLC) */}
+                  <div className="hidden sm:flex items-center gap-1.5 ml-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextMute = !muted;
+                        setMuted(nextMute);
+                        if (useNativeVlc) {
+                          void platformAdapter.invokeDesktop('vlc_command', {
+                            cmd: 'set_mute',
+                            argNum: nextMute ? 1 : 0,
+                          });
+                        }
+                      }}
+                      title="Mute (M)"
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
+                    >
+                      {muted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                    </button>
+                    <input
+                      type="range"
+                      min={0}
+                      max={useNativeVlc ? 2 : 1}
+                      step={0.05}
+                      value={muted ? 0 : volume}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        setMuted(false);
+                        setVolume(v);
+                        if (useNativeVlc) {
+                          void platformAdapter.invokeDesktop('vlc_command', {
+                            cmd: 'set_volume',
+                            argNum: Math.round(v * 100),
+                          });
+                        }
+                      }}
+                      className="w-24 accent-[var(--mica-accent)] cursor-pointer"
+                    />
+                    <span className="text-[10px] font-mono text-white/65 w-9">
+                      {Math.round((muted ? 0 : volume) * 100)}%
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setOpenPanel((p) => (p === 'subtitles' ? 'none' : 'subtitles'))}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                      openPanel === 'subtitles' || primaryCues.length > 0
+                        ? 'bg-[var(--mica-accent)]/25 text-[var(--mica-accent)]'
+                        : 'text-white/85 hover:bg-white/15'
+                    }`}
+                  >
+                    <Captions className="w-4 h-4" />
+                    <span className="hidden sm:inline">Subtitles</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpenPanel((p) => (p === 'speed' ? 'none' : 'speed'))}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                      openPanel === 'speed' || playbackRate !== 1
+                        ? 'bg-[var(--mica-accent)]/25 text-[var(--mica-accent)]'
+                        : 'text-white/85 hover:bg-white/15'
+                    }`}
+                  >
+                    <Gauge className="w-4 h-4" />
+                    <span>{playbackRate}x</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpenPanel((p) => (p === 'display' ? 'none' : 'display'))}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                      openPanel === 'display'
+                        ? 'bg-[var(--mica-accent)]/25 text-[var(--mica-accent)]'
+                        : 'text-white/85 hover:bg-white/15'
+                    }`}
+                    title="Aspect Ratio, Zoom & Brightness"
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocked(true);
+                      setOpenPanel('none');
+                      showFeedback('Controls Locked');
+                    }}
+                    title="Lock Controls"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
+                  >
+                    <Lock className="w-4 h-4" />
+                  </button>
+                  {!useNativeVlc ? (
+                    <button
+                      type="button"
+                      onClick={() => void togglePiP()}
+                      title="Picture-in-Picture (P)"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
+                    >
+                      <PictureInPicture2 className="w-4 h-4" />
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => void toggleFullscreen()}
+                    title="Fullscreen (F)"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
+                  >
+                    {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
             </div>
           ) : null}
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {videos.map((v) => (
-          <button
-            key={v.id}
-            type="button"
-            onClick={() => void handleOpenVideo(v)}
-            className="rounded-2xl mica-surface p-4 text-left hover:border-[var(--mica-border-strong)] transition-all flex items-center justify-between gap-3 cursor-pointer"
-          >
-            <div className="min-w-0">
-              <div className="text-sm font-semibold text-[var(--mica-text)] truncate">{v.title}</div>
-              <div className="text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
-                {v.folder} · {formatBytes(v.size_bytes)}
-                {v.resume_sec > 5 ? ` · Resume ${formatTime(v.resume_sec)}` : ''}
+      {!activeVideo ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {videos.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              onClick={() => void handleOpenVideo(v)}
+              className="rounded-2xl mica-surface p-4 text-left hover:border-[var(--mica-border-strong)] transition-all flex items-center justify-between gap-3 cursor-pointer"
+            >
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-[var(--mica-text)] truncate">{v.title}</div>
+                <div className="text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
+                  {v.folder} · {formatBytes(v.size_bytes)}
+                  {v.resume_sec > 5 ? ` · Resume ${formatTime(v.resume_sec)}` : ''}
+                </div>
               </div>
-            </div>
-            <span className="w-9 h-9 rounded-xl bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] flex items-center justify-center shrink-0">
-              <Play className="w-4 h-4 fill-current ml-0.5" />
-            </span>
-          </button>
-        ))}
-      </div>
+              <span className="w-9 h-9 rounded-xl bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] flex items-center justify-center shrink-0">
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 };

@@ -50,7 +50,7 @@ pub const SHIELD_COSMETIC_SCRIPT: &str = r#"
   style.textContent = `
     #masthead-ad, ytd-ad-slot-renderer, ytd-banner-promo-renderer,
     ytd-statement-banner-renderer, .ytp-ad-module, .ytp-ad-overlay-container,
-    .ytp-ad-player-overlay, #player-ads, .video-ads, .ad-showing .html5-video-player {
+    .ytp-ad-player-overlay, #player-ads, .video-ads {
       display: none !important;
     }
   `;
