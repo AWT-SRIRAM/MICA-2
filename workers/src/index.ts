@@ -157,6 +157,9 @@ function applyShieldHeaders(response: Response, strippedCount = 0, isHtmlDocumen
   if (strippedCount > 0) {
     headers.set('X-MICA-Shield-Stripped', String(strippedCount));
   }
+  headers.set('Access-Control-Allow-Origin', '*');
+  headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  headers.set('Access-Control-Allow-Headers', 'Content-Type, X-Requested-With, Range');
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -508,6 +511,18 @@ async function raceYouTubeSearch(query: string, limit: number) {
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    if (request.method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type, X-Requested-With, Range',
+          'Access-Control-Max-Age': '86400',
+        },
+      });
+    }
+
     const url = new URL(request.url);
 
     // 1. Health Check
