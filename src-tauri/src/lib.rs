@@ -1,7 +1,10 @@
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
@@ -54,7 +57,134 @@ impl Default for MpvPlaybackConfig {
 pub struct DesktopState {
     pub db: Mutex<Connection>,
     pub mpv_config: Mutex<MpvPlaybackConfig>,
-    pub active_video_path: Mutex<Option<String>>,
+    pub active_video_path: Arc<Mutex<Option<String>>>,
+    pub stream_port: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MpvOpenResponse {
+    pub config: MpvPlaybackConfig,
+    pub stream_url: String,
+}
+
+fn guess_video_mime(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("mp4") | Some("m4v") => "video/mp4",
+        Some("webm") => "video/webm",
+        Some("mov") => "video/quicktime",
+        Some("mkv") => "video/x-matroska",
+        Some("avi") => "video/x-msvideo",
+        Some("ts") => "video/mp2t",
+        _ => "application/octet-stream",
+    }
+}
+
+fn start_local_video_server(active_video: Arc<Mutex<Option<String>>>) -> u16 {
+    let listener = match TcpListener::bind("127.0.0.1:0") {
+        Ok(l) => l,
+        Err(_) => return 0,
+    };
+    let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let active = Arc::clone(&active_video);
+            std::thread::spawn(move || {
+                let mut stream = stream;
+                let mut reader = BufReader::new(match stream.try_clone() {
+                    Ok(s) => s,
+                    Err(_) => return,
+                });
+                let mut request_line = String::new();
+                if reader.read_line(&mut request_line).is_err() {
+                    return;
+                }
+                let is_head = request_line.starts_with("HEAD ");
+                let mut range_header: Option<String> = None;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).is_err() || line.trim().is_empty() {
+                        break;
+                    }
+                    let lower = line.to_ascii_lowercase();
+                    if let Some(rest) = lower.strip_prefix("range:") {
+                        range_header = Some(rest.trim().to_string());
+                    }
+                }
+                let video_path = active.lock().ok().and_then(|g| g.clone());
+                let Some(path_str) = video_path else {
+                    let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+                    return;
+                };
+                let path = PathBuf::from(&path_str);
+                let mut file = match File::open(&path) {
+                    Ok(f) => f,
+                    Err(_) => {
+                        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+                        return;
+                    }
+                };
+                let total = match file.metadata() {
+                    Ok(m) => m.len(),
+                    Err(_) => return,
+                };
+                let mime = guess_video_mime(&path);
+                let mut start: u64 = 0;
+                let mut end: u64 = total.saturating_sub(1);
+                let mut partial = false;
+                if let Some(r) = range_header {
+                    if let Some(spec) = r.strip_prefix("bytes=") {
+                        let parts: Vec<&str> = spec.split('-').collect();
+                        if let Some(s) = parts.first().and_then(|v| v.parse::<u64>().ok()) {
+                            start = s.min(total.saturating_sub(1));
+                            if let Some(e) = parts.get(1).and_then(|v| v.parse::<u64>().ok()) {
+                                end = e.min(total.saturating_sub(1));
+                            }
+                            if end >= start {
+                                partial = true;
+                            }
+                        }
+                    }
+                }
+                let len = if total == 0 { 0 } else { end - start + 1 };
+                let headers = if partial {
+                    format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Type: {mime}\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{total}\r\nContent-Length: {len}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+                    )
+                } else {
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nAccept-Ranges: bytes\r\nContent-Length: {total}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+                    )
+                };
+                if stream.write_all(headers.as_bytes()).is_err() || is_head {
+                    return;
+                }
+                if file.seek(SeekFrom::Start(start)).is_err() {
+                    return;
+                }
+                let mut remaining = len;
+                let mut buf = [0u8; 65536];
+                while remaining > 0 {
+                    let to_read = remaining.min(buf.len() as u64) as usize;
+                    match file.read(&mut buf[..to_read]) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            if stream.write_all(&buf[..n]).is_err() {
+                                break;
+                            }
+                            remaining -= n as u64;
+                        }
+                        Err(_) => break,
+                    }
+                }
+            });
+        }
+    });
+    port
 }
 
 fn init_sqlite_library(app_data_dir: &Path) -> Result<Connection, String> {
@@ -157,7 +287,7 @@ fn mpv_open_media(
     file_path: String,
     config: Option<MpvPlaybackConfig>,
     state: State<'_, DesktopState>,
-) -> Result<MpvPlaybackConfig, String> {
+) -> Result<MpvOpenResponse, String> {
     let media_path = PathBuf::from(&file_path);
     if !media_path.exists() || !media_path.is_file() {
         return Err("Local media file not found.".to_string());
@@ -171,9 +301,15 @@ fn mpv_open_media(
         let mut path_guard = state.active_video_path.lock().map_err(|_| "MPV lock error")?;
         *path_guard = Some(file_path);
     }
-    // Native libmpv (FFmpeg + D3D11/DXVA2/Vulkan + libass) handle attaches here
-    // when compiled with `--features native-libmpv` and bundled `libmpv-2.dll`.
-    Ok(next_cfg)
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let stream_url = format!("http://127.0.0.1:{}/stream?t={ts}", state.stream_port);
+    Ok(MpvOpenResponse {
+        config: next_cfg,
+        stream_url,
+    })
 }
 
 #[tauri::command]
@@ -228,10 +364,13 @@ pub fn run() {
                 .app_data_dir()
                 .unwrap_or_else(|_| PathBuf::from("."));
             let conn = init_sqlite_library(&data_dir)?;
+            let active_video_path = Arc::new(Mutex::new(None));
+            let stream_port = start_local_video_server(Arc::clone(&active_video_path));
             app.manage(DesktopState {
                 db: Mutex::new(conn),
                 mpv_config: Mutex::new(MpvPlaybackConfig::default()),
-                active_video_path: Mutex::new(None),
+                active_video_path,
+                stream_port,
             });
 
             // Windows System Tray integration

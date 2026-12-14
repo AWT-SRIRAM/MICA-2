@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Film, FolderPlus, HardDrive, Loader2, Play, RefreshCw } from 'lucide-react';
+import { Film, FolderPlus, HardDrive, Loader2, Play, RefreshCw, X } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import { platformAdapter } from '../platform/adapter';
 
@@ -26,6 +26,7 @@ export const DesktopCinemaView: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [activeVideo, setActiveVideo] = useState<LocalVideoItem | null>(null);
+  const [activeStreamUrl, setActiveStreamUrl] = useState<string | null>(null);
   const [hwdec, setHwdec] = useState<'d3d11va' | 'dxva2' | 'vulkan' | 'auto-safe'>('d3d11va');
 
   const refreshVideos = useCallback(async () => {
@@ -66,7 +67,7 @@ export const DesktopCinemaView: React.FC = () => {
 
   const handleOpenVideo = async (video: LocalVideoItem) => {
     try {
-      await platformAdapter.invokeDesktop('mpv_open_media', {
+      const res = await platformAdapter.invokeDesktop<{ stream_url?: string }>('mpv_open_media', {
         filePath: video.path,
         config: {
           hwdec,
@@ -78,7 +79,8 @@ export const DesktopCinemaView: React.FC = () => {
         },
       });
       setActiveVideo(video);
-      notify(`Opened "${video.title}" in MICA Desktop Cinema (${hwdec}).`, 'accent');
+      setActiveStreamUrl(res?.stream_url || null);
+      notify(`Playing "${video.title}" in MICA Desktop Cinema (${hwdec}).`, 'accent');
     } catch {
       notify(`Unable to open "${video.title}".`, 'error');
     }
@@ -153,23 +155,49 @@ export const DesktopCinemaView: React.FC = () => {
       </form>
 
       {activeVideo ? (
-        <div className="rounded-2xl mica-surface p-4 border border-[var(--mica-accent)]/40 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] flex items-center justify-center shrink-0">
-              <Film className="w-5 h-5" />
+        <div className="rounded-2xl mica-surface p-4 border border-[var(--mica-accent)]/40 space-y-3">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] flex items-center justify-center shrink-0">
+                <Film className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-[var(--mica-text)] truncate">
+                  Playing: {activeVideo.title}
+                </div>
+                <div className="text-xs text-[var(--mica-text-secondary)] truncate">
+                  {activeVideo.path}
+                </div>
+              </div>
             </div>
-            <div className="min-w-0">
-              <div className="text-sm font-semibold text-[var(--mica-text)] truncate">
-                Active: {activeVideo.title}
-              </div>
-              <div className="text-xs text-[var(--mica-text-secondary)] truncate">
-                {activeVideo.path}
-              </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-xs font-medium text-[var(--mica-accent)]">
+                {hwdec.toUpperCase()}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveVideo(null);
+                  setActiveStreamUrl(null);
+                }}
+                aria-label="Close video player"
+                className="w-8 h-8 rounded-lg border border-[var(--mica-border)] flex items-center justify-center text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
           </div>
-          <span className="text-xs font-medium text-[var(--mica-accent)] shrink-0">
-            {hwdec.toUpperCase()}
-          </span>
+          {activeStreamUrl ? (
+            <video
+              key={activeStreamUrl}
+              src={activeStreamUrl}
+              controls
+              autoPlay
+              playsInline
+              onError={() => notify(`Unable to decode "${activeVideo.title}" in WebView2.`, 'error')}
+              className="w-full max-h-[65vh] rounded-xl bg-black border border-white/10"
+            />
+          ) : null}
         </div>
       ) : null}
 
