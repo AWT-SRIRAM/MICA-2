@@ -1,17 +1,20 @@
 <div align="center">
   <img src="public/mica-logo.png" width="112" height="112" alt="MICA" style="border-radius: 24px;" />
-  <h1>MICA Web &amp; PC</h1>
+  <h1>MICA — Web &amp; Windows PC</h1>
   <h3>ONE APP. EVERY EXPERIENCE.</h3>
-  <p><strong>The Universe of Entertainment — Music • Live Radio • Ad-Free Video • Jam Sync</strong></p>
+  <p><strong>The Universe of Entertainment — Music • 4K libVLC Cinema • Kodai 100.5 FM • Brave Shield • Jam Sync</strong></p>
+  <p><sub>CREATED BY SRIRAM S</sub></p>
 
   <p>
+    <a href="https://github.com/AWT-SRIRAM/MICA-2/releases/tag/v1.1.1">
+      <img src="https://img.shields.io/badge/Windows%20PC-v1.1.1%20(.exe)-F43F5E?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows PC v1.1.1" />
+    </a>
     <a href="https://mica-gateway.tgbsri2006.workers.dev">
-      <img src="https://img.shields.io/badge/Launch-Web%20Player-1DB954?style=for-the-badge" alt="Launch Web Player" />
+      <img src="https://img.shields.io/badge/Launch-Web%20Player-38BDF8?style=for-the-badge" alt="Launch Web Player" />
     </a>
     <a href="https://mica-gateway.tgbsri2006.workers.dev/kodai">
       <img src="https://img.shields.io/badge/Listen-Kodai%20100.5%20FM-00A8FF?style=for-the-badge" alt="Kodai 100.5 FM" />
     </a>
-    <img src="https://img.shields.io/badge/PWA-Android%20%26%20Desktop-7C4DFF?style=for-the-badge" alt="PWA" />
   </p>
 </div>
 
@@ -21,18 +24,23 @@
 
 | Experience | Highlights |
 | :--- | :--- |
-| 🎵 **Music Hub** | Quick Picks, Popular Artists, Featured Playlists, Top 50, **Random Tamil Dice (`🎲`)**, & one-tap **Like Playlist** |
-| 📻 **Kodai 100.5 FM & Radio** | Direct 1-tap **[Kodai 100.5 FM](https://mica-gateway.tgbsri2006.workers.dev/kodai)** link + 40,000+ live global stations |
-| 🛡️ **Shield Video** | Ad-free YouTube & Shorts playback, Picture-in-Picture, Audio-Only mode, Speed & Subtitles |
-| 👥 **MICA JAM** | Listen in real-time sync across Web, PC, and Android |
-| 💎 **4 Themes & Offline Library** | **Spotify Dark**, **Dark Liquid Glass**, **Light**, **White Liquid Glass**, plus JSON Library Backup & MICA Share Links |
+| 🎬 **Video Cinema (PC)** | Bundled **VideoLAN `libVLC` (`3.0.21` · `D3D11VA`)** for `.mkv`, `.mp4`, `.avi`, `.mov`, `.webm`, `.ts`, `.hevc`, multi-audio & subtitle tracks, `.srt`/`.vtt`/`.ass` + online subtitle search/translation, **200% audio boost**, speed ruler (`0.25x–4x`), true borderless fullscreen, & SQLite resume |
+| 🎵 **Music Hub** | 4-tab MICA shell (**Video · Music · Search · Library**), Tamil Quick Picks, **Random Tamil Dice**, **10-Band Audio EQ**, Stop & Seek dock controls, & Windows SMTC media keys |
+| 📻 **Kodai 100.5 FM & Radio** | Instant 1-tap **[Kodai 100.5 FM](https://mica-gateway.tgbsri2006.workers.dev/kodai)** + 40,000+ live global stations |
+| 🛡️ **MICA Shield Browser** | Powered by **Brave `adblock-rust`** (`0.13`) + YouTube cosmetic ad-skipping, 60fps floating PiP, & audio-only background mode |
+| 👥 **Library & MICA JAM** | Liked Songs, Playlists with 2×2 artwork mosaics, real-time **Jam Sync** rooms, History, & JSON Library Backup |
+| 💎 **5 MICA Themes & AI Access** | **MICA Rose (Default)**, **Dark Liquid Glass**, **White Liquid Glass**, **Dark**, & **Light**, plus 6-digit AI Access gate |
 
 ---
 
-## 🚀 Live Links
+## 📥 Download & Live Links
 
-- **Web Player (Desktop & Android Browsers):** https://mica-gateway.tgbsri2006.workers.dev
-- **Kodai 100.5 FM Direct Link:** https://mica-gateway.tgbsri2006.workers.dev/kodai
+| Platform | Version | Details | Link |
+| :--- | :--- | :--- | :--- |
+| **Windows 10/11 PC** | `v1.1.1` | Zero-setup `.exe` / `.msi` (Bundled `libVLC` + Brave `adblock-rust`) | [**Download `MICA_1.1.1_x64-setup.exe`**](https://github.com/AWT-SRIRAM/MICA-2/releases/tag/v1.1.1) |
+| **Web Player (PWA)** | Live | Desktop & Mobile Browsers | [**Launch Web Player**](https://mica-gateway.tgbsri2006.workers.dev) |
+| **Kodai 100.5 FM** | Live | Direct 1-tap Radio Stream | [**Listen Live**](https://mica-gateway.tgbsri2006.workers.dev/kodai) |
+| **Android App** | `v1.1.0.18` | Native Kotlin + LibVLC + Liquid Glass | [**AWT-SRIRAM/MICA**](https://github.com/AWT-SRIRAM/MICA) |
 
 ---
 
@@ -40,7 +48,19 @@
 
 ```bash
 npm install
-npm run dev      # Starts Web Player + API server on http://localhost:3000
-npm run lint     # TypeScript check
+npm run dev      # Starts Web Player + Vite dev server on http://localhost:3000
+npm run lint     # TypeScript check (tsc --noEmit)
 npm run build    # Production Web PWA build (dist/)
 ```
+
+For Windows Desktop builds (Rust + Tauri v2):
+
+```bash
+npx tauri build --target x86_64-pc-windows-msvc
+```
+
+---
+
+## ⚖️ License
+
+**MICA** — Copyright © 2026 **SRIRAM S** ([MIT License](LICENSE))
