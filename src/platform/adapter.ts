@@ -16,10 +16,10 @@ export interface PlatformAdapter {
 }
 
 function detectDesktopRuntime(): boolean {
-  if (typeof __MICA_TARGET__ !== 'undefined' && __MICA_TARGET__ === 'web') {
-    return false;
-  }
   if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    return true;
+  }
+  if (typeof __MICA_TARGET__ !== 'undefined' && __MICA_TARGET__ === 'desktop') {
     return true;
   }
   return false;
@@ -36,7 +36,9 @@ export const MICA_GATEWAY_ORIGIN = 'https://mica-gateway.tgbsri2006.workers.dev'
 
 export function resolveGatewayUrl(url: string): string {
   if (!url) return url;
-  if (isDesktop && url.startsWith('/api/')) {
+  const runtimeDesktop =
+    isDesktop || (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window);
+  if (runtimeDesktop && url.startsWith('/api/')) {
     return `${MICA_GATEWAY_ORIGIN}${url}`;
   }
   return url;

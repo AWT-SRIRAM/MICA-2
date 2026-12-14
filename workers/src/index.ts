@@ -160,6 +160,7 @@ function applyShieldHeaders(response: Response, strippedCount = 0, isHtmlDocumen
   headers.set('Access-Control-Allow-Origin', '*');
   headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   headers.set('Access-Control-Allow-Headers', 'Content-Type, X-Requested-With, Range');
+  headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,

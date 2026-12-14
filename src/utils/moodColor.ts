@@ -1,4 +1,5 @@
 import type { SubtitleCue } from '../shared/types';
+import { resolveGatewayUrl } from '../platform/adapter';
 
 function rgbToHsv(r: number, g: number, b: number): [number, number, number] {
   const rn = r / 255;
@@ -63,7 +64,7 @@ export async function applyAdaptiveMoodFromArtwork(artworkUrl?: string | null): 
     await new Promise<void>((resolve, reject) => {
       img.onload = () => resolve();
       img.onerror = () => reject(new Error('Artwork decode failed'));
-      img.src = artworkUrl;
+      img.src = resolveGatewayUrl(artworkUrl);
     });
 
     const canvas = document.createElement('canvas');

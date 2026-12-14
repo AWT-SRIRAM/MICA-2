@@ -147,7 +147,7 @@ export class MicaAudioEngine {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     try {
       const absoluteArt = track.artworkUrl
-        ? new URL(track.artworkUrl, window.location.origin).toString()
+        ? new URL(resolveGatewayUrl(track.artworkUrl), window.location.origin).toString()
         : undefined;
       navigator.mediaSession.metadata = new MediaMetadata({
         title: track.title,

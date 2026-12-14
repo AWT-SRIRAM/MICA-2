@@ -17,24 +17,42 @@ if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
   };
 }
 
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator && !('__TAURI_INTERNALS__' in window)) {
-  let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (reloading) return;
-    reloading = true;
-    window.location.reload();
-  });
-  navigator.serviceWorker
-    .getRegistrations()
-    .then((regs) => {
-      regs.forEach((reg) => {
-        if (reg.waiting) {
-          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  if ('__TAURI_INTERNALS__' in window) {
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker
+      .getRegistrations()
+      .then(async (regs) => {
+        await Promise.all(regs.map((reg) => reg.unregister()));
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
         }
-        void reg.update();
-      });
-    })
-    .catch(() => {});
+        if (hadController && !sessionStorage.getItem('mica_sw_purged')) {
+          sessionStorage.setItem('mica_sw_purged', '1');
+          window.location.reload();
+        }
+      })
+      .catch(() => {});
+  } else {
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloading) return;
+      reloading = true;
+      window.location.reload();
+    });
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => {
+        regs.forEach((reg) => {
+          if (reg.waiting) {
+            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          }
+          void reg.update();
+        });
+      })
+      .catch(() => {});
+  }
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
