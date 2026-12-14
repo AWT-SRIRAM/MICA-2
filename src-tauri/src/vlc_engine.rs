@@ -8,7 +8,7 @@ use std::sync::Mutex;
 #[cfg(windows)]
 use windows::core::w;
 #[cfg(windows)]
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 #[cfg(windows)]
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, SetDllDirectoryW};
 #[cfg(windows)]
@@ -317,9 +317,9 @@ impl VlcController {
                 0,
                 0,
                 0,
-                HWND(parent_hwnd as *mut c_void),
+                Some(HWND(parent_hwnd as *mut c_void)),
                 None,
-                hinst,
+                Some(HINSTANCE::from(hinst)),
                 None,
             )
             .unwrap_or_default();
@@ -445,7 +445,7 @@ impl VlcController {
                     } else {
                         let _ = SetWindowPos(
                             hwnd,
-                            HWND_TOP,
+                            Some(HWND_TOP),
                             x,
                             y,
                             w,
