@@ -609,11 +609,32 @@ pub struct DatabaseEngineStatus {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MpvEngineStatus {
+    pub active: bool,
+    pub hwdec: String,
+    pub lib_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MicaEnginesStatus {
+    pub mpv: MpvEngineStatus,
     pub vlc: VlcEngineStatus,
     pub shield: ShieldStats,
     pub audio: AudioEngineStatus,
     pub database: DatabaseEngineStatus,
+}
+
+fn find_libmpv_path(resource_dir: Option<&Path>) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(res) = resource_dir {
+        candidates.push(res.join("lib").join("libmpv-2.dll"));
+        candidates.push(res.join("libmpv-2.dll"));
+    }
+    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
+        candidates.push(exe_dir.join("lib").join("libmpv-2.dll"));
+        candidates.push(exe_dir.join("libmpv-2.dll"));
+    }
+    candidates.into_iter().find(|p| p.is_file())
 }
 
 fn clamp_window_to_work_area(win: &tauri::WebviewWindow) {
@@ -665,9 +686,27 @@ fn window_get_work_area(app: AppHandle) -> WorkAreaInfo {
 }
 
 #[tauri::command]
-fn get_mica_engines_status(state: State<'_, DesktopState>) -> MicaEnginesStatus {
+fn window_set_pip(app: AppHandle, enabled: bool) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("main") {
+        if enabled {
+            let _ = win.set_fullscreen(false);
+            let _ = win.set_decorations(false);
+            let _ = win.set_always_on_top(true);
+            let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize::new(384.0, 216.0)));
+        } else {
+            let _ = win.set_always_on_top(false);
+            let _ = win.set_decorations(true);
+            clamp_window_to_work_area(&win);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_mica_engines_status(app: AppHandle, state: State<'_, DesktopState>) -> MicaEnginesStatus {
     let vlc_avail = state.vlc.is_available();
     let vlc_ver = state.vlc.version();
+    let mpv_path = find_libmpv_path(app.path().resource_dir().ok().as_deref());
     let video_count: i64 = state
         .db
         .lock()
@@ -677,6 +716,11 @@ fn get_mica_engines_status(state: State<'_, DesktopState>) -> MicaEnginesStatus 
         })
         .unwrap_or(0);
     MicaEnginesStatus {
+        mpv: MpvEngineStatus {
+            active: mpv_path.is_some(),
+            hwdec: "D3D11VA".to_string(),
+            lib_path: mpv_path.map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
+        },
         vlc: VlcEngineStatus {
             active: vlc_avail,
             bundled: vlc_avail,
@@ -752,6 +796,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_libmpv::init())
         .setup(|app| {
             let data_dir = app
                 .path()
@@ -802,6 +848,12 @@ pub fn run() {
 
             if let Some(main_win) = app.get_webview_window("main") {
                 clamp_window_to_work_area(&main_win);
+                #[cfg(windows)]
+                {
+                    if window_vibrancy::apply_mica(&main_win, Some(true)).is_err() {
+                        let _ = window_vibrancy::apply_acrylic(&main_win, Some((12, 6, 9, 220)));
+                    }
+                }
             }
             let resource_dir = app.path().resource_dir().ok();
 
@@ -863,6 +915,7 @@ pub fn run() {
             smtc_update_metadata,
             take_launch_file,
             window_set_video_fullscreen,
+            window_set_pip,
             window_get_work_area,
             get_mica_engines_status,
             open_mini_hud,

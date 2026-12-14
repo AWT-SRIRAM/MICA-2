@@ -27,6 +27,14 @@ jobs:
       - name: Install Web Dependencies
         run: npm install
 
+      - name: Setup libmpv Windows x64 Runtime & Montserrat Font
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "src-tauri\lib" | Out-Null
+          npx tauri-plugin-libmpv-api setup-lib -y
+          curl.exe -fsSL "https://github.com/google/fonts/raw/main/ofl/montserrat/Montserrat-Italic%5Bwght%5D.ttf" -o "src-tauri\lib\Montserrat-Italic.ttf"
+          Get-ChildItem "src-tauri\lib" -ErrorAction SilentlyContinue | Select-Object Name, Length
+
       - name: Bundle Official VideoLAN libVLC x64 Runtime
         shell: pwsh
         run: |

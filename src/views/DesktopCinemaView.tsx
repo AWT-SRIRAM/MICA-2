@@ -29,6 +29,7 @@ import {
 import { useMica } from '../context/MicaContext';
 import { MicaSeekBar } from '../components/MicaSeekBar';
 import { platformAdapter } from '../platform/adapter';
+import { mpvClient } from '../platform/mpvClient';
 import {
   DEFAULT_SUBTITLE_STYLE,
   findActiveSubtitleText,
@@ -115,6 +116,8 @@ export const DesktopCinemaView: React.FC = () => {
   const [activeVideo, setActiveVideo] = useState<LocalVideoItem | null>(null);
   const [activeStreamUrl, setActiveStreamUrl] = useState<string | null>(null);
   const [hwdec, setHwdec] = useState<'d3d11va' | 'dxva2' | 'vulkan' | 'auto-safe'>('d3d11va');
+  const [useNativeMpv, setUseNativeMpv] = useState(false);
+  const [isPipWindow, setIsPipWindow] = useState(false);
   const [useNativeVlc, setUseNativeVlc] = useState(false);
   const [vlcVersion, setVlcVersion] = useState<string>('');
   const [vlcTracks, setVlcTracks] = useState<VlcTrack[]>([]);
@@ -297,24 +300,51 @@ export const DesktopCinemaView: React.FC = () => {
   const handleOpenVideo = async (video: LocalVideoItem) => {
     try {
       pauseAudio();
-      // Try bundled native libVLC first
-      let nativeOpened = false;
+      // 1. Try transparent libmpv first (renders behind WebView2 — zero Z-order overlap!)
+      let mpvOpened = false;
       try {
-        const vlcRes = await platformAdapter.invokeDesktop<VlcStateSnapshot>('vlc_open', {
-          pathOrUrl: video.path,
-          hwdec,
-          resumeSec: video.resume_sec > 5 ? video.resume_sec : 0,
-        });
-        if (vlcRes?.available) {
-          nativeOpened = true;
-          setUseNativeVlc(true);
-          setVlcVersion(vlcRes.version || '3.0.21');
-          setVlcTracks(Array.isArray(vlcRes.tracks) ? vlcRes.tracks : []);
-          setVlcAudioTrack(vlcRes.audio_track ?? -1);
-          setVlcSpuTrack(vlcRes.spu_track ?? -1);
+        const ok = await mpvClient.ensureInit('video');
+        if (ok) {
+          await mpvClient.loadFile(video.path, video.resume_sec > 5 ? video.resume_sec : 0);
+          mpvOpened = true;
+          setUseNativeMpv(true);
+          setUseNativeVlc(false);
+          const tracks = await mpvClient.getTrackList();
+          setVlcTracks(
+            tracks
+              .filter((t) => t.type === 'audio' || t.type === 'sub')
+              .map((t) => ({
+                id: t.id,
+                name: t.title || t.lang || `${t.type.toUpperCase()} #${t.id}`,
+                kind: t.type === 'audio' ? 'audio' : 'subtitle',
+              }))
+          );
         }
       } catch {
-        nativeOpened = false;
+        mpvOpened = false;
+      }
+
+      // 2. Fallback to bundled native libVLC if libmpv-2.dll is unavailable
+      let nativeOpened = false;
+      if (!mpvOpened) {
+        setUseNativeMpv(false);
+        try {
+          const vlcRes = await platformAdapter.invokeDesktop<VlcStateSnapshot>('vlc_open', {
+            pathOrUrl: video.path,
+            hwdec,
+            resumeSec: video.resume_sec > 5 ? video.resume_sec : 0,
+          });
+          if (vlcRes?.available) {
+            nativeOpened = true;
+            setUseNativeVlc(true);
+            setVlcVersion(vlcRes.version || '3.0.21');
+            setVlcTracks(Array.isArray(vlcRes.tracks) ? vlcRes.tracks : []);
+            setVlcAudioTrack(vlcRes.audio_track ?? -1);
+            setVlcSpuTrack(vlcRes.spu_track ?? -1);
+          }
+        } catch {
+          nativeOpened = false;
+        }
       }
 
       const res = await platformAdapter.invokeDesktop<{ stream_url?: string }>('mpv_open_media', {
@@ -329,8 +359,8 @@ export const DesktopCinemaView: React.FC = () => {
         },
       });
       setActiveVideo(video);
-      setActiveStreamUrl(nativeOpened ? null : res?.stream_url || null);
-      if (!nativeOpened) setUseNativeVlc(false);
+      setActiveStreamUrl(mpvOpened || nativeOpened ? null : res?.stream_url || null);
+      if (!mpvOpened && !nativeOpened) setUseNativeVlc(false);
       setCurrentTime(0);
       setDuration(0);
       setPlaybackRate(1);
@@ -343,7 +373,7 @@ export const DesktopCinemaView: React.FC = () => {
       setSubtitleOffsetSec(0);
       setOnlineSubs([]);
       setTranslatedSubLine('');
-      setResumePromptSec(!nativeOpened && video.resume_sec > 5 ? video.resume_sec : null);
+      setResumePromptSec(!mpvOpened && !nativeOpened && video.resume_sec > 5 ? video.resume_sec : null);
       lastSavedResumeRef.current = 0;
 
       // Auto-discover sidecar subtitles (.srt / .vtt / .ass)
@@ -353,7 +383,7 @@ export const DesktopCinemaView: React.FC = () => {
         });
         const list = Array.isArray(subs) ? subs : [];
         setSidecarSubs(list);
-        if (list.length > 0 && !nativeOpened) {
+        if (list.length > 0 && !mpvOpened && !nativeOpened) {
           void loadSubtitleFromPath(list[0], false);
         }
       } catch {
@@ -361,13 +391,70 @@ export const DesktopCinemaView: React.FC = () => {
       }
 
       notify(
-        `Playing "${video.title}" in ${nativeOpened ? 'Native libVLC Cinema' : 'MICA Desktop Cinema'} (${hwdec}).`,
+        `Playing "${video.title}" in ${
+          mpvOpened ? 'Native libmpv Cinema' : nativeOpened ? 'Native libVLC Cinema' : 'MICA Desktop Cinema'
+        } (${hwdec}).`,
         'accent'
       );
     } catch {
       notify(`Unable to open "${video.title}".`, 'error');
     }
   };
+
+  // Toggle transparent html.cinema-active & observe libmpv properties + video margins
+  useEffect(() => {
+    if (!useNativeMpv || !activeVideo) {
+      document.documentElement.classList.remove('cinema-active');
+      return;
+    }
+    document.documentElement.classList.add('cinema-active');
+    let unlisten: (() => void) | null = null;
+
+    const syncMpvMargins = () => {
+      if (isVideoFullscreen || isPipWindow) {
+        void mpvClient.setVideoMargins({ top: 0, bottom: 0, left: 0, right: 0 });
+        return;
+      }
+      const el = vlcBoxRef.current;
+      if (!el || window.innerWidth <= 0 || window.innerHeight <= 0) return;
+      const r = el.getBoundingClientRect();
+      void mpvClient.setVideoMargins({
+        top: Math.max(0, r.top / window.innerHeight),
+        bottom: Math.max(0, (window.innerHeight - r.bottom) / window.innerHeight),
+        left: Math.max(0, r.left / window.innerWidth),
+        right: Math.max(0, (window.innerWidth - r.right) / window.innerWidth),
+      });
+    };
+
+    syncMpvMargins();
+    const ro = new ResizeObserver(syncMpvMargins);
+    if (vlcBoxRef.current) ro.observe(vlcBoxRef.current);
+    window.addEventListener('resize', syncMpvMargins);
+
+    void mpvClient
+      .observe((name, data) => {
+        if (name === 'pause') setIsPlaying(!data);
+        else if (name === 'time-pos' && typeof data === 'number') {
+          setCurrentTime(data);
+          if (Math.abs(data - lastSavedResumeRef.current) >= 5) {
+            lastSavedResumeRef.current = data;
+            void saveResumePosition(activeVideo.id, data);
+          }
+        } else if (name === 'duration' && typeof data === 'number') {
+          setDuration(data);
+        }
+      })
+      .then((fn) => {
+        unlisten = fn;
+      });
+
+    return () => {
+      document.documentElement.classList.remove('cinema-active');
+      ro.disconnect();
+      window.removeEventListener('resize', syncMpvMargins);
+      if (unlisten) unlisten();
+    };
+  }, [activeVideo, isPipWindow, isVideoFullscreen, saveResumePosition, useNativeMpv]);
 
   // Sync native libVLC Win32 child HWND bounds + poll libVLC state
   useEffect(() => {
@@ -432,6 +519,13 @@ export const DesktopCinemaView: React.FC = () => {
   }, [useNativeVlc, activeVideo, openPanel, saveResumePosition]);
 
   const togglePlayPause = useCallback(() => {
+    if (useNativeMpv) {
+      const nextPaused = isPlaying;
+      void mpvClient.setPaused(nextPaused);
+      setIsPlaying(!nextPaused);
+      showFeedback(nextPaused ? 'Pause' : 'Play');
+      return;
+    }
     if (useNativeVlc) {
       void platformAdapter.invokeDesktop('vlc_command', { cmd: 'toggle' }).catch(() => {});
       showFeedback(isPlaying ? 'Pause' : 'Play');
@@ -446,10 +540,17 @@ export const DesktopCinemaView: React.FC = () => {
       v.pause();
       showFeedback('Pause');
     }
-  }, [isPlaying, showFeedback, useNativeVlc]);
+  }, [isPlaying, showFeedback, useNativeMpv, useNativeVlc]);
 
   const seekBy = useCallback(
     (delta: number) => {
+      if (useNativeMpv) {
+        const target = Math.max(0, Math.min(duration || Infinity, currentTime + delta));
+        void mpvClient.seekAbsolute(target);
+        setCurrentTime(target);
+        showFeedback(`${delta > 0 ? '+' : ''}${delta}s (${formatTime(target)})`);
+        return;
+      }
       if (useNativeVlc) {
         const target = Math.max(0, Math.min(duration || Infinity, currentTime + delta));
         void platformAdapter
@@ -466,7 +567,7 @@ export const DesktopCinemaView: React.FC = () => {
       setCurrentTime(target);
       showFeedback(`${delta > 0 ? '+' : ''}${delta}s (${formatTime(target)})`);
     },
-    [currentTime, duration, showFeedback, useNativeVlc]
+    [currentTime, duration, showFeedback, useNativeMpv, useNativeVlc]
   );
 
   const toggleFullscreen = useCallback(async () => {
@@ -489,23 +590,43 @@ export const DesktopCinemaView: React.FC = () => {
 
   const stopCinemaVideo = useCallback(() => {
     if (!activeVideo) return;
-    if (useNativeVlc) {
+    if (useNativeMpv) {
+      void saveResumePosition(activeVideo.id, currentTime);
+      void mpvClient.stop();
+    } else if (useNativeVlc) {
       void saveResumePosition(activeVideo.id, currentTime);
       void platformAdapter.invokeDesktop('vlc_command', { cmd: 'stop' }).catch(() => {});
     } else if (videoRef.current) {
       void saveResumePosition(activeVideo.id, videoRef.current.currentTime);
+    }
+    if (isPipWindow) {
+      void platformAdapter.invokeDesktop('window_set_pip', { enabled: false }).catch(() => {});
+      setIsPipWindow(false);
     }
     if (isVideoFullscreen) {
       void platformAdapter.invokeDesktop('window_set_video_fullscreen', { fullscreen: false }).catch(() => {});
       setIsVideoFullscreen(false);
       setIsFullscreen(false);
     }
+    document.documentElement.classList.remove('cinema-active');
+    setUseNativeMpv(false);
     setUseNativeVlc(false);
     setActiveVideo(null);
     setActiveStreamUrl(null);
-  }, [activeVideo, currentTime, isVideoFullscreen, saveResumePosition, setIsVideoFullscreen, useNativeVlc]);
+  }, [activeVideo, currentTime, isPipWindow, isVideoFullscreen, saveResumePosition, setIsVideoFullscreen, useNativeMpv, useNativeVlc]);
 
   const togglePiP = useCallback(async () => {
+    if (useNativeMpv) {
+      const nextPip = !isPipWindow;
+      try {
+        await platformAdapter.invokeDesktop('window_set_pip', { enabled: nextPip });
+        setIsPipWindow(nextPip);
+        showFeedback(nextPip ? 'Floating PiP Mode' : 'Restored Cinema');
+      } catch {
+        notify('Unable to toggle PiP window.', 'error');
+      }
+      return;
+    }
     const v = videoRef.current;
     if (!v) return;
     try {
@@ -517,7 +638,7 @@ export const DesktopCinemaView: React.FC = () => {
     } catch {
       notify('Picture-in-Picture unavailable for this video.', 'error');
     }
-  }, [notify]);
+  }, [isPipWindow, notify, showFeedback, useNativeMpv]);
 
   useEffect(() => {
     const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -705,19 +826,25 @@ export const DesktopCinemaView: React.FC = () => {
         <div
           ref={containerRef}
           onMouseMove={bumpControlsVisibility}
-          className={`flex-1 min-h-0 flex flex-col overflow-hidden bg-black border border-[var(--mica-accent)]/40 select-none ${
+          className={`flex-1 min-h-0 flex flex-col overflow-hidden ${
+            useNativeMpv ? 'bg-transparent' : 'bg-black'
+          } border border-[var(--mica-accent)]/40 select-none ${
             isFullscreen ? 'w-screen h-screen rounded-none border-0' : 'rounded-2xl'
           }`}
         >
           {/* Band 1: Non-Overlapping Cinema Top Bar */}
           {!locked ? (
-            <div className="h-12 shrink-0 px-3.5 bg-[#10090D] border-b border-white/10 flex items-center justify-between gap-3">
+            <div className="h-12 shrink-0 px-3.5 bg-[#10090D]/85 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <Film className="w-4 h-4 text-[var(--mica-accent)] shrink-0" />
                 <div className="min-w-0 flex items-center gap-2">
                   <span className="text-sm font-semibold text-white truncate">{activeVideo.title}</span>
                   <span className="px-2 py-0.5 rounded-full bg-[var(--mica-accent)]/15 border border-[var(--mica-accent)]/35 text-[10px] font-semibold text-[var(--mica-accent)] shrink-0">
-                    {useNativeVlc ? `libVLC ${vlcVersion || '3.0.21'} · ${hwdec.toUpperCase()}` : `Inline · ${hwdec.toUpperCase()}`}
+                    {useNativeMpv
+                      ? `libmpv · ${hwdec.toUpperCase()}`
+                      : useNativeVlc
+                        ? `libVLC ${vlcVersion || '3.0.21'} · ${hwdec.toUpperCase()}`
+                        : `Inline · ${hwdec.toUpperCase()}`}
                   </span>
                 </div>
               </div>
@@ -753,10 +880,12 @@ export const DesktopCinemaView: React.FC = () => {
           ) : null}
 
           {/* Band 2: Middle Video Canvas + Side Drawer (Never Overlaps Top/Bottom Bars) */}
-          <div className="flex-1 min-h-0 flex relative bg-black">
+          <div className={`flex-1 min-h-0 flex relative ${useNativeMpv ? 'bg-transparent' : 'bg-black'}`}>
             <div
               ref={vlcBoxRef}
-              className="flex-1 min-w-0 h-full relative flex items-center justify-center overflow-hidden bg-black"
+              className={`flex-1 min-w-0 h-full relative flex items-center justify-center overflow-hidden ${
+                useNativeMpv ? 'bg-transparent' : 'bg-black'
+              }`}
               onDoubleClick={(e) => {
                 if (locked) return;
                 const rect = e.currentTarget.getBoundingClientRect();
@@ -1362,13 +1491,15 @@ export const DesktopCinemaView: React.FC = () => {
 
           {/* Band 3: Non-Overlapping Bottom Cinema Control Deck */}
           {!locked ? (
-            <div className="shrink-0 p-3 bg-[#10090D] border-t border-white/10 space-y-2">
+            <div className="shrink-0 p-3 bg-[#10090D]/85 backdrop-blur-md border-t border-white/10 space-y-2">
               <MicaSeekBar
                 currentTime={currentTime}
                 duration={duration}
                 isLive={false}
                 onSeek={(next) => {
-                  if (useNativeVlc) {
+                  if (useNativeMpv) {
+                    void mpvClient.seekAbsolute(next);
+                  } else if (useNativeVlc) {
                     void platformAdapter
                       .invokeDesktop('vlc_command', { cmd: 'seek_ms', argNum: next * 1000 })
                       .catch(() => {});
@@ -1425,7 +1556,9 @@ export const DesktopCinemaView: React.FC = () => {
                       onClick={() => {
                         const nextMute = !muted;
                         setMuted(nextMute);
-                        if (useNativeVlc) {
+                        if (useNativeMpv) {
+                          void mpvClient.setMute(nextMute);
+                        } else if (useNativeVlc) {
                           void platformAdapter.invokeDesktop('vlc_command', {
                             cmd: 'set_mute',
                             argNum: nextMute ? 1 : 0,
@@ -1440,14 +1573,16 @@ export const DesktopCinemaView: React.FC = () => {
                     <input
                       type="range"
                       min={0}
-                      max={useNativeVlc ? 2 : 1}
+                      max={useNativeMpv || useNativeVlc ? 2 : 1}
                       step={0.05}
                       value={muted ? 0 : volume}
                       onChange={(e) => {
                         const v = Number(e.target.value);
                         setMuted(false);
                         setVolume(v);
-                        if (useNativeVlc) {
+                        if (useNativeMpv) {
+                          void mpvClient.setVolume(Math.round(v * 100));
+                        } else if (useNativeVlc) {
                           void platformAdapter.invokeDesktop('vlc_command', {
                             cmd: 'set_volume',
                             argNum: Math.round(v * 100),
@@ -1474,6 +1609,26 @@ export const DesktopCinemaView: React.FC = () => {
                   >
                     <Captions className="w-4 h-4" />
                     <span className="hidden sm:inline">Subtitles</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = playbackRate === 1.5 ? 1.0 : 1.5;
+                      setPlaybackRate(next);
+                      if (useNativeMpv) void mpvClient.setSpeed(next);
+                      else if (useNativeVlc) {
+                        void platformAdapter.invokeDesktop('vlc_command', { cmd: 'set_rate', argNum: next });
+                      }
+                      showFeedback(`Speed ${next}x`);
+                    }}
+                    title="Quick Toggle 1.0x / 1.5x Speed"
+                    className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                      playbackRate === 1.5
+                        ? 'bg-[var(--mica-accent)] text-black'
+                        : 'bg-white/10 text-white/85 hover:bg-white/15'
+                    }`}
+                  >
+                    1.5x
                   </button>
                   <button
                     type="button"
@@ -1511,7 +1666,7 @@ export const DesktopCinemaView: React.FC = () => {
                   >
                     <Lock className="w-4 h-4" />
                   </button>
-                  {!useNativeVlc ? (
+                  {useNativeMpv || !useNativeVlc ? (
                     <button
                       type="button"
                       onClick={() => void togglePiP()}

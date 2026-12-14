@@ -8,6 +8,7 @@ import { PWAInstallButton } from '../components/PWAInstallButton';
 import { dismissMobileKeypad } from '../utils/keypad';
 
 interface MicaEnginesStatus {
+  mpv: { active: boolean; hwdec: string; lib_path: string };
   vlc: { active: boolean; bundled: boolean; version: string; hwdec: string };
   shield: { engine: string; rules_count: number; blocked_count: number };
   audio: { engine: string; eq_bands: number; radio: string };
@@ -257,6 +258,26 @@ export const SettingsView: React.FC = () => {
             </h2>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div className="rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] p-3 flex items-center justify-between gap-2">
+              <div>
+                <div className="font-semibold text-[var(--mica-text)]">libmpv Transparent Cinema</div>
+                <div className="text-[11px] text-[var(--mica-text-secondary)]">
+                  {engines.mpv?.active
+                    ? `Bundled libmpv-2.dll · ${engines.mpv.hwdec}`
+                    : 'Not loaded'}
+                </div>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                  engines.mpv?.active
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-amber-500/20 text-amber-300'
+                }`}
+              >
+                {engines.mpv?.active ? 'Primary' : 'Fallback'}
+              </span>
+            </div>
+
             <div className="rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] p-3 flex items-center justify-between gap-2">
               <div>
                 <div className="font-semibold text-[var(--mica-text)]">VideoLAN libVLC</div>

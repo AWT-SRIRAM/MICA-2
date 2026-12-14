@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import { MicaAudioEngine } from '../audio/audioEngine';
 import { platformAdapter } from '../platform/adapter';
+import { mpvClient } from '../platform/mpvClient';
 import { isStrictlyTamilTrack, recordTamilSignal } from '../utils/tamilAffinityEngine';
 import type {
   HistoryEntry,
@@ -745,6 +746,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       recordArtistPlay(track);
       if (platformAdapter.isDesktop) {
+        void mpvClient.stop();
         void platformAdapter.invokeDesktop('vlc_command', { cmd: 'stop' }).catch(() => {});
       }
       void engineRef.current?.loadTrack(track, true, 0);
