@@ -1,0 +1,696 @@
+use libloading::Library;
+use serde::{Deserialize, Serialize};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::path::{Path, PathBuf};
+use std::ptr;
+use std::sync::Mutex;
+
+#[cfg(windows)]
+use windows::core::w;
+#[cfg(windows)]
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+#[cfg(windows)]
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, SetDllDirectoryW};
+#[cfg(windows)]
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SetWindowPos, ShowWindow,
+    HWND_TOP, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WNDCLASSW, WS_CHILD,
+    WS_CLIPSIBLINGS, WS_VISIBLE,
+};
+
+#[repr(C)]
+struct LibvlcTrackDescription {
+    i_id: c_int,
+    psz_name: *mut c_char,
+    p_next: *mut LibvlcTrackDescription,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VlcTrack {
+    pub id: i32,
+    pub name: String,
+    pub kind: String, // "audio" | "subtitle"
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VlcStateSnapshot {
+    pub available: bool,
+    pub active: bool,
+    pub playing: bool,
+    pub time_ms: i64,
+    pub duration_ms: i64,
+    pub rate: f32,
+    pub volume: i32,
+    pub muted: bool,
+    pub audio_track: i32,
+    pub spu_track: i32,
+    pub tracks: Vec<VlcTrack>,
+}
+
+impl Default for VlcStateSnapshot {
+    fn default() -> Self {
+        Self {
+            available: false,
+            active: false,
+            playing: false,
+            time_ms: 0,
+            duration_ms: 0,
+            rate: 1.0,
+            volume: 100,
+            muted: false,
+            audio_track: -1,
+            spu_track: -1,
+            tracks: Vec::new(),
+        }
+    }
+}
+
+type FnVlcNew = unsafe extern "C" fn(c_int, *const *const c_char) -> *mut c_void;
+type FnVlcRelease = unsafe extern "C" fn(*mut c_void);
+type FnMediaNewPath = unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void;
+type FnMediaNewLocation = unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void;
+type FnMediaRelease = unsafe extern "C" fn(*mut c_void);
+type FnPlayerNewFromMedia = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
+type FnPlayerRelease = unsafe extern "C" fn(*mut c_void);
+type FnPlayerSetHwnd = unsafe extern "C" fn(*mut c_void, *mut c_void);
+type FnPlayerPlay = unsafe extern "C" fn(*mut c_void) -> c_int;
+type FnPlayerSetPause = unsafe extern "C" fn(*mut c_void, c_int);
+type FnPlayerStop = unsafe extern "C" fn(*mut c_void);
+type FnPlayerIsPlaying = unsafe extern "C" fn(*mut c_void) -> c_int;
+type FnPlayerGetTime = unsafe extern "C" fn(*mut c_void) -> i64;
+type FnPlayerSetTime = unsafe extern "C" fn(*mut c_void, i64);
+type FnPlayerGetLength = unsafe extern "C" fn(*mut c_void) -> i64;
+type FnPlayerSetRate = unsafe extern "C" fn(*mut c_void, f32) -> c_int;
+type FnPlayerGetRate = unsafe extern "C" fn(*mut c_void) -> f32;
+type FnAudioSetVolume = unsafe extern "C" fn(*mut c_void, c_int) -> c_int;
+type FnAudioGetVolume = unsafe extern "C" fn(*mut c_void) -> c_int;
+type FnAudioSetMute = unsafe extern "C" fn(*mut c_void, c_int);
+type FnAudioGetMute = unsafe extern "C" fn(*mut c_void) -> c_int;
+type FnAudioGetTrack = unsafe extern "C" fn(*mut c_void) -> c_int;
+type FnAudioSetTrack = unsafe extern "C" fn(*mut c_void, c_int) -> c_int;
+type FnAudioGetTrackDesc = unsafe extern "C" fn(*mut c_void) -> *mut LibvlcTrackDescription;
+type FnVideoGetSpu = unsafe extern "C" fn(*mut c_void) -> c_int;
+type FnVideoSetSpu = unsafe extern "C" fn(*mut c_void, c_int) -> c_int;
+type FnVideoGetSpuDesc = unsafe extern "C" fn(*mut c_void) -> *mut LibvlcTrackDescription;
+type FnVideoSetSpuDelay = unsafe extern "C" fn(*mut c_void, i64) -> c_int;
+type FnVideoSetAspectRatio = unsafe extern "C" fn(*mut c_void, *const c_char);
+type FnVideoSetScale = unsafe extern "C" fn(*mut c_void, f32);
+type FnTrackDescListRelease = unsafe extern "C" fn(*mut LibvlcTrackDescription);
+type FnPlayerAddSlave =
+    unsafe extern "C" fn(*mut c_void, c_int, *const c_char, bool) -> c_int;
+
+struct VlcApi {
+    _core_lib: Option<Library>,
+    _vlc_lib: Library,
+    libvlc_new: FnVlcNew,
+    libvlc_release: FnVlcRelease,
+    libvlc_media_new_path: FnMediaNewPath,
+    libvlc_media_new_location: FnMediaNewLocation,
+    libvlc_media_release: FnMediaRelease,
+    libvlc_media_player_new_from_media: FnPlayerNewFromMedia,
+    libvlc_media_player_release: FnPlayerRelease,
+    libvlc_media_player_set_hwnd: FnPlayerSetHwnd,
+    libvlc_media_player_play: FnPlayerPlay,
+    libvlc_media_player_set_pause: FnPlayerSetPause,
+    libvlc_media_player_stop: FnPlayerStop,
+    libvlc_media_player_is_playing: FnPlayerIsPlaying,
+    libvlc_media_player_get_time: FnPlayerGetTime,
+    libvlc_media_player_set_time: FnPlayerSetTime,
+    libvlc_media_player_get_length: FnPlayerGetLength,
+    libvlc_media_player_set_rate: FnPlayerSetRate,
+    libvlc_media_player_get_rate: FnPlayerGetRate,
+    libvlc_audio_set_volume: FnAudioSetVolume,
+    libvlc_audio_get_volume: FnAudioGetVolume,
+    libvlc_audio_set_mute: FnAudioSetMute,
+    libvlc_audio_get_mute: FnAudioGetMute,
+    libvlc_audio_get_track: FnAudioGetTrack,
+    libvlc_audio_set_track: FnAudioSetTrack,
+    libvlc_audio_get_track_description: FnAudioGetTrackDesc,
+    libvlc_video_get_spu: FnVideoGetSpu,
+    libvlc_video_set_spu: FnVideoSetSpu,
+    libvlc_video_get_spu_description: FnVideoGetSpuDesc,
+    libvlc_video_set_spu_delay: FnVideoSetSpuDelay,
+    libvlc_video_set_aspect_ratio: FnVideoSetAspectRatio,
+    libvlc_video_set_scale: FnVideoSetScale,
+    libvlc_track_description_list_release: FnTrackDescListRelease,
+    libvlc_media_player_add_slave: FnPlayerAddSlave,
+}
+
+fn find_vlc_runtime_dir() -> Option<PathBuf> {
+    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let candidates = [
+        exe_dir.join("vlc-runtime"),
+        exe_dir.join("resources").join("vlc-runtime"),
+        exe_dir.clone(),
+    ];
+    for dir in candidates {
+        if dir.join("libvlc.dll").is_file() {
+            return Some(dir);
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
+fn set_dll_search_dir(dir: &Path) {
+    let wide: Vec<u16> = dir
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        let _ = SetDllDirectoryW(windows::core::PCWSTR(wide.as_ptr()));
+    }
+}
+
+#[cfg(not(windows))]
+fn set_dll_search_dir(_dir: &Path) {}
+
+impl VlcApi {
+    unsafe fn load() -> Option<(Self, PathBuf)> {
+        let dir = find_vlc_runtime_dir()?;
+        set_dll_search_dir(&dir);
+
+        let core_path = dir.join("libvlccore.dll");
+        let core_lib = if core_path.is_file() {
+            Library::new(&core_path).ok()
+        } else {
+            None
+        };
+        let vlc_lib = Library::new(dir.join("libvlc.dll")).ok()?;
+
+        macro_rules! sym {
+            ($name:literal, $ty:ty) => {{
+                let s: libloading::Symbol<$ty> = vlc_lib.get($name).ok()?;
+                *s
+            }};
+        }
+
+        let api = Self {
+            libvlc_new: sym!(b"libvlc_new\0", FnVlcNew),
+            libvlc_release: sym!(b"libvlc_release\0", FnVlcRelease),
+            libvlc_media_new_path: sym!(b"libvlc_media_new_path\0", FnMediaNewPath),
+            libvlc_media_new_location: sym!(b"libvlc_media_new_location\0", FnMediaNewLocation),
+            libvlc_media_release: sym!(b"libvlc_media_release\0", FnMediaRelease),
+            libvlc_media_player_new_from_media: sym!(
+                b"libvlc_media_player_new_from_media\0",
+                FnPlayerNewFromMedia
+            ),
+            libvlc_media_player_release: sym!(b"libvlc_media_player_release\0", FnPlayerRelease),
+            libvlc_media_player_set_hwnd: sym!(b"libvlc_media_player_set_hwnd\0", FnPlayerSetHwnd),
+            libvlc_media_player_play: sym!(b"libvlc_media_player_play\0", FnPlayerPlay),
+            libvlc_media_player_set_pause: sym!(
+                b"libvlc_media_player_set_pause\0",
+                FnPlayerSetPause
+            ),
+            libvlc_media_player_stop: sym!(b"libvlc_media_player_stop\0", FnPlayerStop),
+            libvlc_media_player_is_playing: sym!(
+                b"libvlc_media_player_is_playing\0",
+                FnPlayerIsPlaying
+            ),
+            libvlc_media_player_get_time: sym!(b"libvlc_media_player_get_time\0", FnPlayerGetTime),
+            libvlc_media_player_set_time: sym!(b"libvlc_media_player_set_time\0", FnPlayerSetTime),
+            libvlc_media_player_get_length: sym!(
+                b"libvlc_media_player_get_length\0",
+                FnPlayerGetLength
+            ),
+            libvlc_media_player_set_rate: sym!(b"libvlc_media_player_set_rate\0", FnPlayerSetRate),
+            libvlc_media_player_get_rate: sym!(b"libvlc_media_player_get_rate\0", FnPlayerGetRate),
+            libvlc_audio_set_volume: sym!(b"libvlc_audio_set_volume\0", FnAudioSetVolume),
+            libvlc_audio_get_volume: sym!(b"libvlc_audio_get_volume\0", FnAudioGetVolume),
+            libvlc_audio_set_mute: sym!(b"libvlc_audio_set_mute\0", FnAudioSetMute),
+            libvlc_audio_get_mute: sym!(b"libvlc_audio_get_mute\0", FnAudioGetMute),
+            libvlc_audio_get_track: sym!(b"libvlc_audio_get_track\0", FnAudioGetTrack),
+            libvlc_audio_set_track: sym!(b"libvlc_audio_set_track\0", FnAudioSetTrack),
+            libvlc_audio_get_track_description: sym!(
+                b"libvlc_audio_get_track_description\0",
+                FnAudioGetTrackDesc
+            ),
+            libvlc_video_get_spu: sym!(b"libvlc_video_get_spu\0", FnVideoGetSpu),
+            libvlc_video_set_spu: sym!(b"libvlc_video_set_spu\0", FnVideoSetSpu),
+            libvlc_video_get_spu_description: sym!(
+                b"libvlc_video_get_spu_description\0",
+                FnVideoGetSpuDesc
+            ),
+            libvlc_video_set_spu_delay: sym!(b"libvlc_video_set_spu_delay\0", FnVideoSetSpuDelay),
+            libvlc_video_set_aspect_ratio: sym!(
+                b"libvlc_video_set_aspect_ratio\0",
+                FnVideoSetAspectRatio
+            ),
+            libvlc_video_set_scale: sym!(b"libvlc_video_set_scale\0", FnVideoSetScale),
+            libvlc_track_description_list_release: sym!(
+                b"libvlc_track_description_list_release\0",
+                FnTrackDescListRelease
+            ),
+            libvlc_media_player_add_slave: sym!(
+                b"libvlc_media_player_add_slave\0",
+                FnPlayerAddSlave
+            ),
+            _core_lib: core_lib,
+            _vlc_lib: vlc_lib,
+        };
+        Some((api, dir))
+    }
+}
+
+struct VlcInner {
+    api: Option<VlcApi>,
+    runtime_dir: Option<PathBuf>,
+    instance: *mut c_void,
+    player: *mut c_void,
+    child_hwnd: isize,
+}
+
+unsafe impl Send for VlcInner {}
+
+pub struct VlcController {
+    inner: Mutex<VlcInner>,
+}
+
+impl VlcController {
+    pub fn new() -> Self {
+        let (api, runtime_dir) = unsafe {
+            match VlcApi::load() {
+                Some((a, d)) => (Some(a), Some(d)),
+                None => (None, None),
+            }
+        };
+        Self {
+            inner: Mutex::new(VlcInner {
+                api,
+                runtime_dir,
+                instance: ptr::null_mut(),
+                player: ptr::null_mut(),
+                child_hwnd: 0,
+            }),
+        }
+    }
+
+    pub fn is_available(&self) -> bool {
+        self.inner
+            .lock()
+            .map(|g| g.api.is_some())
+            .unwrap_or(false)
+    }
+
+    #[cfg(windows)]
+    fn ensure_child_hwnd(parent_hwnd: isize, inner: &mut VlcInner) -> isize {
+        if inner.child_hwnd != 0 {
+            return inner.child_hwnd;
+        }
+        unsafe {
+            let hinst = GetModuleHandleW(None).unwrap_or_default();
+            let class_name = w!("MicaVlcViewport");
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(vlc_wnd_proc),
+                hInstance: hinst.into(),
+                lpszClassName: class_name,
+                ..Default::default()
+            };
+            let _ = RegisterClassW(&wc);
+            let hwnd = CreateWindowExW(
+                Default::default(),
+                class_name,
+                w!("MICA Cinema"),
+                WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
+                0,
+                0,
+                0,
+                0,
+                HWND(parent_hwnd as *mut c_void),
+                None,
+                hinst,
+                None,
+            )
+            .unwrap_or_default();
+            inner.child_hwnd = hwnd.0 as isize;
+            inner.child_hwnd
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn ensure_child_hwnd(_parent_hwnd: isize, _inner: &mut VlcInner) -> isize {
+        0
+    }
+
+    pub fn open(
+        &self,
+        parent_hwnd: isize,
+        path_or_url: &str,
+        hwdec: &str,
+        resume_ms: i64,
+    ) -> Result<VlcStateSnapshot, String> {
+        let mut inner = self.inner.lock().map_err(|_| "VLC lock poisoned")?;
+        if inner.api.is_none() {
+            return Ok(VlcStateSnapshot::default());
+        }
+
+        unsafe {
+            // Clean up previous player
+            if !inner.player.is_null() {
+                if let Some(api) = &inner.api {
+                    (api.libvlc_media_player_stop)(inner.player);
+                    (api.libvlc_media_player_release)(inner.player);
+                }
+                inner.player = ptr::null_mut();
+            }
+
+            if inner.instance.is_null() {
+                let plugin_path = inner
+                    .runtime_dir
+                    .as_ref()
+                    .map(|d| d.join("plugins"))
+                    .filter(|p| p.is_dir())
+                    .map(|p| format!("--plugin-path={}", p.to_string_lossy()));
+
+                let hw_flag = match hwdec {
+                    "d3d11va" => "--avcodec-hw=d3d11va",
+                    "dxva2" => "--avcodec-hw=dxva2",
+                    "vulkan" => "--avcodec-hw=any",
+                    _ => "--avcodec-hw=any",
+                };
+
+                let mut args_c = vec![
+                    CString::new("--no-video-title-show").unwrap(),
+                    CString::new("--sub-autodetect-file").unwrap(),
+                    CString::new("--network-caching=1500").unwrap(),
+                    CString::new(hw_flag).unwrap(),
+                ];
+                if let Some(pp) = plugin_path {
+                    if let Ok(cs) = CString::new(pp) {
+                        args_c.push(cs);
+                    }
+                }
+                let ptrs: Vec<*const c_char> = args_c.iter().map(|s| s.as_ptr()).collect();
+                let api = inner.api.as_ref().unwrap();
+                inner.instance = (api.libvlc_new)(ptrs.len() as c_int, ptrs.as_ptr());
+                if inner.instance.is_null() {
+                    return Err("Failed to initialize libVLC instance.".to_string());
+                }
+            }
+
+            let c_target =
+                CString::new(path_or_url).map_err(|_| "Invalid media path".to_string())?;
+            let is_url = path_or_url.starts_with("http://") || path_or_url.starts_with("https://");
+
+            let child = if parent_hwnd != 0 {
+                Self::ensure_child_hwnd(parent_hwnd, &mut inner)
+            } else {
+                0
+            };
+
+            let api = inner.api.as_ref().unwrap();
+            let media = if is_url {
+                (api.libvlc_media_new_location)(inner.instance, c_target.as_ptr())
+            } else {
+                (api.libvlc_media_new_path)(inner.instance, c_target.as_ptr())
+            };
+            if media.is_null() {
+                return Err("libVLC could not open media.".to_string());
+            }
+
+            let player = (api.libvlc_media_player_new_from_media)(media);
+            (api.libvlc_media_release)(media);
+            if player.is_null() {
+                return Err("libVLC could not create media player.".to_string());
+            }
+
+            if child != 0 {
+                (api.libvlc_media_player_set_hwnd)(player, child as *mut c_void);
+            }
+
+            if (api.libvlc_media_player_play)(player) != 0 {
+                (api.libvlc_media_player_release)(player);
+                return Err("libVLC playback failed to start.".to_string());
+            }
+
+            if resume_ms > 2000 {
+                (api.libvlc_media_player_set_time)(player, resume_ms);
+            }
+
+            inner.player = player;
+        }
+
+        Ok(self.snapshot_locked(&inner))
+    }
+
+    pub fn set_viewport(&self, x: i32, y: i32, w: i32, h: i32) {
+        #[cfg(windows)]
+        if let Ok(inner) = self.inner.lock() {
+            if inner.child_hwnd != 0 {
+                let hwnd = HWND(inner.child_hwnd as *mut c_void);
+                unsafe {
+                    if w <= 0 || h <= 0 {
+                        let _ = ShowWindow(hwnd, SW_HIDE);
+                    } else {
+                        let _ = SetWindowPos(
+                            hwnd,
+                            HWND_TOP,
+                            x,
+                            y,
+                            w,
+                            h,
+                            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                        );
+                        let _ = ShowWindow(hwnd, SW_SHOW);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn stop(&self) {
+        if let Ok(mut inner) = self.inner.lock() {
+            unsafe {
+                if !inner.player.is_null() {
+                    if let Some(api) = &inner.api {
+                        (api.libvlc_media_player_stop)(inner.player);
+                        (api.libvlc_media_player_release)(inner.player);
+                    }
+                    inner.player = ptr::null_mut();
+                }
+            }
+            #[cfg(windows)]
+            if inner.child_hwnd != 0 {
+                unsafe {
+                    let _ = ShowWindow(HWND(inner.child_hwnd as *mut c_void), SW_HIDE);
+                }
+            }
+        }
+    }
+
+    pub fn get_state(&self) -> VlcStateSnapshot {
+        match self.inner.lock() {
+            Ok(inner) => self.snapshot_locked(&inner),
+            Err(_) => VlcStateSnapshot::default(),
+        }
+    }
+
+    pub fn command(&self, cmd: &str, arg_str: Option<&str>, arg_num: Option<f64>) -> Result<VlcStateSnapshot, String> {
+        let mut inner = self.inner.lock().map_err(|_| "VLC lock poisoned")?;
+        let Some(api) = &inner.api else {
+            return Err("libVLC runtime not available.".to_string());
+        };
+        if inner.player.is_null() {
+            return Ok(self.snapshot_locked(&inner));
+        }
+        let p = inner.player;
+        unsafe {
+            match cmd {
+                "play" => {
+                    (api.libvlc_media_player_set_pause)(p, 0);
+                }
+                "pause" => {
+                    (api.libvlc_media_player_set_pause)(p, 1);
+                }
+                "toggle" => {
+                    let playing = (api.libvlc_media_player_is_playing)(p) != 0;
+                    (api.libvlc_media_player_set_pause)(p, if playing { 1 } else { 0 });
+                }
+                "stop" => {
+                    (api.libvlc_media_player_stop)(p);
+                    (api.libvlc_media_player_release)(p);
+                    inner.player = ptr::null_mut();
+                    #[cfg(windows)]
+                    if inner.child_hwnd != 0 {
+                        let _ = ShowWindow(HWND(inner.child_hwnd as *mut c_void), SW_HIDE);
+                    }
+                    return Ok(self.snapshot_locked(&inner));
+                }
+                "seek_ms" => {
+                    if let Some(ms) = arg_num {
+                        (api.libvlc_media_player_set_time)(p, (ms as i64).max(0));
+                    }
+                }
+                "set_rate" => {
+                    if let Some(rate) = arg_num {
+                        let _ = (api.libvlc_media_player_set_rate)(p, (rate as f32).clamp(0.25, 4.0));
+                    }
+                }
+                "set_volume" => {
+                    if let Some(vol) = arg_num {
+                        let _ = (api.libvlc_audio_set_volume)(p, (vol as i32).clamp(0, 200));
+                    }
+                }
+                "set_mute" => {
+                    let m = arg_num.unwrap_or(0.0) > 0.5;
+                    (api.libvlc_audio_set_mute)(p, if m { 1 } else { 0 });
+                }
+                "set_audio_track" => {
+                    if let Some(id) = arg_num {
+                        let _ = (api.libvlc_audio_set_track)(p, id as i32);
+                    }
+                }
+                "set_spu_track" => {
+                    if let Some(id) = arg_num {
+                        let _ = (api.libvlc_video_set_spu)(p, id as i32);
+                    }
+                }
+                "set_spu_delay_ms" => {
+                    if let Some(ms) = arg_num {
+                        let _ = (api.libvlc_video_set_spu_delay)(p, (ms as i64) * 1000);
+                    }
+                }
+                "add_subtitle" => {
+                    if let Some(path) = arg_str {
+                        let uri = if path.starts_with("http") || path.starts_with("file://") {
+                            path.to_string()
+                        } else {
+                            format!("file:///{}", path.replace('\\', "/"))
+                        };
+                        if let Ok(cs) = CString::new(uri) {
+                            let _ = (api.libvlc_media_player_add_slave)(p, 0, cs.as_ptr(), true);
+                        }
+                    }
+                }
+                "set_aspect" => {
+                    if let Some(ratio) = arg_str {
+                        if ratio == "auto" || ratio == "fit" {
+                            (api.libvlc_video_set_aspect_ratio)(p, ptr::null());
+                        } else if let Ok(cs) = CString::new(ratio) {
+                            (api.libvlc_video_set_aspect_ratio)(p, cs.as_ptr());
+                        }
+                    }
+                }
+                "set_scale" => {
+                    if let Some(scale) = arg_num {
+                        (api.libvlc_video_set_scale)(p, scale as f32);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(self.snapshot_locked(&inner))
+    }
+
+    fn snapshot_locked(&self, inner: &VlcInner) -> VlcStateSnapshot {
+        let Some(api) = &inner.api else {
+            return VlcStateSnapshot::default();
+        };
+        if inner.player.is_null() {
+            return VlcStateSnapshot {
+                available: true,
+                ..Default::default()
+            };
+        }
+        let p = inner.player;
+        unsafe {
+            let playing = (api.libvlc_media_player_is_playing)(p) != 0;
+            let time_ms = (api.libvlc_media_player_get_time)(p).max(0);
+            let duration_ms = (api.libvlc_media_player_get_length)(p).max(0);
+            let rate = (api.libvlc_media_player_get_rate)(p);
+            let volume = (api.libvlc_audio_get_volume)(p);
+            let muted = (api.libvlc_audio_get_mute)(p) != 0;
+            let audio_track = (api.libvlc_audio_get_track)(p);
+            let spu_track = (api.libvlc_video_get_spu)(p);
+
+            let mut tracks = Vec::new();
+            let audio_desc = (api.libvlc_audio_get_track_description)(p);
+            if !audio_desc.is_null() {
+                let mut cur = audio_desc;
+                while !cur.is_null() {
+                    let name = if (*cur).psz_name.is_null() {
+                        format!("Audio {}", (*cur).i_id)
+                    } else {
+                        CStr::from_ptr((*cur).psz_name).to_string_lossy().to_string()
+                    };
+                    tracks.push(VlcTrack {
+                        id: (*cur).i_id,
+                        name,
+                        kind: "audio".to_string(),
+                    });
+                    cur = (*cur).p_next;
+                }
+                (api.libvlc_track_description_list_release)(audio_desc);
+            }
+
+            let spu_desc = (api.libvlc_video_get_spu_description)(p);
+            if !spu_desc.is_null() {
+                let mut cur = spu_desc;
+                while !cur.is_null() {
+                    let name = if (*cur).psz_name.is_null() {
+                        format!("Subtitle {}", (*cur).i_id)
+                    } else {
+                        CStr::from_ptr((*cur).psz_name).to_string_lossy().to_string()
+                    };
+                    tracks.push(VlcTrack {
+                        id: (*cur).i_id,
+                        name,
+                        kind: "subtitle".to_string(),
+                    });
+                    cur = (*cur).p_next;
+                }
+                (api.libvlc_track_description_list_release)(spu_desc);
+            }
+
+            VlcStateSnapshot {
+                available: true,
+                active: true,
+                playing,
+                time_ms,
+                duration_ms,
+                rate,
+                volume,
+                muted,
+                audio_track,
+                spu_track,
+                tracks,
+            }
+        }
+    }
+}
+
+impl Drop for VlcController {
+    fn drop(&mut self) {
+        if let Ok(mut inner) = self.inner.lock() {
+            unsafe {
+                if let Some(api) = &inner.api {
+                    if !inner.player.is_null() {
+                        (api.libvlc_media_player_stop)(inner.player);
+                        (api.libvlc_media_player_release)(inner.player);
+                        inner.player = ptr::null_mut();
+                    }
+                    if !inner.instance.is_null() {
+                        (api.libvlc_release)(inner.instance);
+                        inner.instance = ptr::null_mut();
+                    }
+                }
+                #[cfg(windows)]
+                if inner.child_hwnd != 0 {
+                    let _ = DestroyWindow(HWND(inner.child_hwnd as *mut c_void));
+                    inner.child_hwnd = 0;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn vlc_wnd_proc(
+    hwnd: HWND,
+    msg: c_uint,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}

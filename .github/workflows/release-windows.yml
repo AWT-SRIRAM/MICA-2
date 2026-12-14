@@ -27,7 +27,22 @@ jobs:
       - name: Install Web Dependencies
         run: npm install
 
-      - name: Build Signed Windows 10/11 Installers (Tauri v2 + libmpv)
+      - name: Bundle Official VideoLAN libVLC x64 Runtime
+        shell: pwsh
+        run: |
+          $vlcUrl = "https://get.videolan.org/vlc/3.0.21/win64/vlc-3.0.21-win64.7z"
+          Invoke-WebRequest -Uri $vlcUrl -OutFile "$env:TEMP\vlc-win64.7z" -UseBasicParsing
+          7z x "$env:TEMP\vlc-win64.7z" -o"$env:TEMP\vlc-extract" -y | Out-Null
+          $root = Get-ChildItem "$env:TEMP\vlc-extract" -Directory | Select-Object -First 1
+          $dest = "src-tauri\vlc-runtime"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Copy-Item "$($root.FullName)\libvlc.dll" "$dest\" -Force
+          Copy-Item "$($root.FullName)\libvlccore.dll" "$dest\" -Force
+          Copy-Item "$($root.FullName)\plugins" "$dest\plugins" -Recurse -Force
+          if (-not (Test-Path "$dest\libvlc.dll")) { throw "libvlc.dll missing!" }
+          Write-Host "Bundled libVLC runtime into $dest"
+
+      - name: Build Signed Windows 10/11 Installers (Tauri v2 + libVLC)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

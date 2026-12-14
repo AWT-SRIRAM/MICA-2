@@ -1115,6 +1115,68 @@ export default {
       );
     }
 
+    if (url.pathname === '/api/subtitles/search') {
+      const q = (url.searchParams.get('q') || '').trim();
+      const lang = (url.searchParams.get('lang') || 'eng').trim().toLowerCase();
+      if (!q) {
+        return applyShieldHeaders(Response.json({ results: [] }));
+      }
+      try {
+        const res = await fetch(
+          `https://rest.opensubtitles.org/search/query-${encodeURIComponent(q)}/sublanguageid-${encodeURIComponent(lang)}`,
+          {
+            headers: {
+              'User-Agent': 'TemporaryUserAgent',
+              Accept: 'application/json',
+            },
+            signal: AbortSignal.timeout(5000),
+          }
+        );
+        if (!res.ok) {
+          return applyShieldHeaders(Response.json({ results: [] }));
+        }
+        const raw = (await res.json()) as Array<Record<string, unknown>>;
+        const results = (Array.isArray(raw) ? raw : []).slice(0, 12).map((item) => ({
+          id: String(item.IDSubtitleFile || item.IDSubtitle || ''),
+          title: String(item.MovieReleaseName || item.MovieName || q),
+          language: String(item.LanguageName || lang),
+          format: String(item.SubFormat || 'srt'),
+          downloadUrl: String(item.SubDownloadLink || '').replace(/\.gz$/i, ''),
+        })).filter((r) => r.downloadUrl);
+        return applyShieldHeaders(Response.json({ results }));
+      } catch {
+        return applyShieldHeaders(Response.json({ results: [] }));
+      }
+    }
+
+    if (url.pathname === '/api/subtitles/translate' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as {
+        text?: string;
+        targetLang?: string;
+      };
+      const text = (body.text || '').trim();
+      const tl = (body.targetLang || 'ta').trim();
+      if (!text) {
+        return applyShieldHeaders(Response.json({ translatedText: '' }));
+      }
+      try {
+        const res = await fetch(
+          `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(text.slice(0, 1500))}`,
+          { signal: AbortSignal.timeout(4500) }
+        );
+        if (!res.ok) {
+          return applyShieldHeaders(Response.json({ translatedText: text }));
+        }
+        const json = (await res.json()) as Array<Array<[string]>>;
+        const translatedText = Array.isArray(json?.[0])
+          ? json[0].map((seg) => seg?.[0] || '').join('')
+          : text;
+        return applyShieldHeaders(Response.json({ translatedText }));
+      } catch {
+        return applyShieldHeaders(Response.json({ translatedText: text }));
+      }
+    }
+
     if (url.pathname === '/api/share/resolve' && request.method === 'POST') {
       const body = (await request.json().catch(() => ({}))) as { code?: string };
       const raw = (body.code || '').trim();

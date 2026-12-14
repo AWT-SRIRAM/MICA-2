@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import { MicaAudioEngine } from '../audio/audioEngine';
+import { platformAdapter } from '../platform/adapter';
 import { isStrictlyTamilTrack, recordTamilSignal } from '../utils/tamilAffinityEngine';
 import type {
   HistoryEntry,
@@ -581,6 +582,19 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       engineRef.current = null;
     };
   }, [broadcastJamPlayback, notify]);
+
+  // Windows SMTC hardware media keys & Explorer launch file handling
+  useEffect(() => {
+    if (!platformAdapter.isDesktop) return;
+    void platformAdapter
+      .invokeDesktop<string | null>('take_launch_file')
+      .then((filePath: string | null) => {
+        if (filePath) {
+          setActiveViewRaw('local-cinema');
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Load IndexedDB library & resume state on mount
   useEffect(() => {

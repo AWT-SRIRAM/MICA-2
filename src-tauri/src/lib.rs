@@ -1,5 +1,10 @@
+mod shield_engine;
+mod vlc_engine;
+
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+use shield_engine::{ShieldEngine, ShieldStats, SHIELD_COSMETIC_SCRIPT};
+use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::TcpListener;
@@ -7,7 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use vlc_engine::{VlcController, VlcStateSnapshot};
 use walkdir::WalkDir;
 
 const VIDEO_EXTENSIONS: &[&str] = &["mkv", "mp4", "webm", "mov", "avi", "m4v", "ts", "hevc"];
@@ -59,6 +65,10 @@ pub struct DesktopState {
     pub mpv_config: Mutex<MpvPlaybackConfig>,
     pub active_video_path: Arc<Mutex<Option<String>>>,
     pub stream_port: u16,
+    pub vlc: VlcController,
+    pub shield: Arc<ShieldEngine>,
+    pub smtc: Mutex<Option<MediaControls>>,
+    pub launch_file: Mutex<Option<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -432,6 +442,161 @@ fn mpv_select_tracks(
 }
 
 #[tauri::command]
+fn vlc_open(
+    app: AppHandle,
+    path_or_url: String,
+    hwdec: Option<String>,
+    resume_sec: Option<f64>,
+    state: State<'_, DesktopState>,
+) -> Result<VlcStateSnapshot, String> {
+    #[cfg(windows)]
+    let parent_hwnd = app
+        .get_webview_window("main")
+        .and_then(|w| w.hwnd().ok())
+        .map(|h| h.0 as isize)
+        .unwrap_or(0);
+    #[cfg(not(windows))]
+    let parent_hwnd = {
+        let _ = app;
+        0isize
+    };
+    let resume_ms = ((resume_sec.unwrap_or(0.0)) * 1000.0) as i64;
+    state
+        .vlc
+        .open(parent_hwnd, &path_or_url, hwdec.as_deref().unwrap_or("d3d11va"), resume_ms)
+}
+
+#[tauri::command]
+fn vlc_command(
+    cmd: String,
+    arg_str: Option<String>,
+    arg_num: Option<f64>,
+    state: State<'_, DesktopState>,
+) -> Result<VlcStateSnapshot, String> {
+    state
+        .vlc
+        .command(&cmd, arg_str.as_deref(), arg_num)
+}
+
+#[tauri::command]
+fn vlc_set_viewport(x: i32, y: i32, w: i32, h: i32, state: State<'_, DesktopState>) {
+    state.vlc.set_viewport(x, y, w, h);
+}
+
+#[tauri::command]
+fn vlc_get_state(state: State<'_, DesktopState>) -> VlcStateSnapshot {
+    state.vlc.get_state()
+}
+
+#[tauri::command]
+fn shield_check_url(
+    target_url: String,
+    source_url: Option<String>,
+    resource_type: Option<String>,
+    state: State<'_, DesktopState>,
+) -> bool {
+    state.shield.check_url(
+        &target_url,
+        source_url.as_deref().unwrap_or("https://www.youtube.com/"),
+        resource_type.as_deref().unwrap_or("other"),
+    )
+}
+
+#[tauri::command]
+fn shield_get_stats(state: State<'_, DesktopState>) -> ShieldStats {
+    state.shield.stats()
+}
+
+#[tauri::command]
+fn shield_open_browser(
+    app: AppHandle,
+    target_url: String,
+    state: State<'_, DesktopState>,
+) -> Result<(), String> {
+    let parsed = tauri::Url::parse(&target_url).map_err(|_| "Invalid URL")?;
+    if parsed.scheme() != "https" {
+        return Err("Shield browser only allows HTTPS URLs.".to_string());
+    }
+    if let Some(existing) = app.get_webview_window("shield-browser") {
+        let _ = existing.eval(&format!(
+            "window.location.href = {};",
+            serde_json::to_string(parsed.as_str()).unwrap_or_default()
+        ));
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+    let shield_ref = Arc::clone(&state.shield);
+    WebviewWindowBuilder::new(&app, "shield-browser", WebviewUrl::External(parsed))
+        .title("MICA Shield Browser (Brave Adblock)")
+        .inner_size(1120.0, 720.0)
+        .resizable(true)
+        .on_navigation(move |url| {
+            let url_str = url.as_str();
+            let host = url.host_str().unwrap_or_default().to_lowercase();
+            let legacy_blocked = AD_HOST_BLOCKLIST
+                .iter()
+                .any(|blocked| host == *blocked || host.ends_with(&format!(".{blocked}")));
+            if legacy_blocked {
+                return false;
+            }
+            !shield_ref.check_url(url_str, url_str, "document")
+        })
+        .on_page_load(|window, _| {
+            let _ = window.eval(SHIELD_COSMETIC_SCRIPT);
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn smtc_update_metadata(
+    title: String,
+    artist: String,
+    album: String,
+    is_playing: bool,
+    state: State<'_, DesktopState>,
+) {
+    if let Ok(mut guard) = state.smtc.lock() {
+        if let Some(controls) = guard.as_mut() {
+            let _ = controls.set_metadata(MediaMetadata {
+                title: Some(&title),
+                artist: Some(&artist),
+                album: Some(&album),
+                ..Default::default()
+            });
+            let _ = controls.set_playback(if is_playing {
+                MediaPlayback::Playing { progress: None }
+            } else {
+                MediaPlayback::Paused { progress: None }
+            });
+        }
+    }
+}
+
+#[tauri::command]
+fn take_launch_file(state: State<'_, DesktopState>) -> Option<String> {
+    state.launch_file.lock().ok().and_then(|mut g| g.take())
+}
+
+#[tauri::command]
+fn open_mini_hud(app: AppHandle) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("mini-hud") {
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+    WebviewWindowBuilder::new(&app, "mini-hud", WebviewUrl::App("index.html?hud=1".into()))
+        .title("MICA Mini HUD")
+        .inner_size(380.0, 120.0)
+        .always_on_top(true)
+        .resizable(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
 fn open_shield_pip_window(app: AppHandle, target_url: String) -> Result<(), String> {
     let parsed = tauri::Url::parse(&target_url).map_err(|_| "Invalid URL")?;
     if parsed.scheme() != "https" {
@@ -473,11 +638,55 @@ pub fn run() {
             let conn = init_sqlite_library(&data_dir)?;
             let active_video_path = Arc::new(Mutex::new(None));
             let stream_port = start_local_video_server(Arc::clone(&active_video_path));
+            let launch_file = std::env::args()
+                .skip(1)
+                .find(|arg| !arg.starts_with('-') && PathBuf::from(arg).is_file());
+
+            #[cfg(windows)]
+            let smtc_controls = {
+                let hwnd_ptr = app
+                    .get_webview_window("main")
+                    .and_then(|w| w.hwnd().ok())
+                    .map(|h| h.0 as *mut std::ffi::c_void);
+                let cfg = PlatformConfig {
+                    dbus_name: "mica",
+                    display_name: "MICA",
+                    hwnd: hwnd_ptr,
+                };
+                match MediaControls::new(cfg) {
+                    Ok(mut controls) => {
+                        let handle = app.handle().clone();
+                        let _ = controls.attach(move |ev| {
+                            let cmd = match ev {
+                                MediaControlEvent::Play => Some("play"),
+                                MediaControlEvent::Pause => Some("pause"),
+                                MediaControlEvent::Toggle => Some("toggle"),
+                                MediaControlEvent::Next => Some("next"),
+                                MediaControlEvent::Previous => Some("previous"),
+                                MediaControlEvent::Stop => Some("stop"),
+                                _ => None,
+                            };
+                            if let Some(c) = cmd {
+                                let _ = handle.emit("smtc:command", c);
+                            }
+                        });
+                        Some(controls)
+                    }
+                    Err(_) => None,
+                }
+            };
+            #[cfg(not(windows))]
+            let smtc_controls: Option<MediaControls> = None;
+
             app.manage(DesktopState {
                 db: Mutex::new(conn),
                 mpv_config: Mutex::new(MpvPlaybackConfig::default()),
                 active_video_path,
                 stream_port,
+                vlc: VlcController::new(),
+                shield: Arc::new(ShieldEngine::new()),
+                smtc: Mutex::new(smtc_controls),
+                launch_file: Mutex::new(launch_file),
             });
 
             // Windows System Tray integration
@@ -511,6 +720,16 @@ pub fn run() {
             library_read_subtitle,
             mpv_open_media,
             mpv_select_tracks,
+            vlc_open,
+            vlc_command,
+            vlc_set_viewport,
+            vlc_get_state,
+            shield_check_url,
+            shield_get_stats,
+            shield_open_browser,
+            smtc_update_metadata,
+            take_launch_file,
+            open_mini_hud,
             open_shield_pip_window
         ])
         .run(tauri::generate_context!())

@@ -51,6 +51,34 @@ interface LocalSubtitleItem {
   format: string;
 }
 
+interface VlcTrack {
+  id: number;
+  name: string;
+  kind: 'audio' | 'subtitle';
+}
+
+interface VlcStateSnapshot {
+  available: boolean;
+  active: boolean;
+  playing: boolean;
+  time_ms: number;
+  duration_ms: number;
+  rate: number;
+  volume: number;
+  muted: boolean;
+  audio_track: number;
+  spu_track: number;
+  tracks: VlcTrack[];
+}
+
+interface OnlineSubResult {
+  id: string;
+  title: string;
+  language: string;
+  format: string;
+  downloadUrl: string;
+}
+
 type AspectMode = 'fit' | 'fill' | '16:9' | '4:3';
 
 const SPEED_STOPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
@@ -83,9 +111,17 @@ export const DesktopCinemaView: React.FC = () => {
   const [activeVideo, setActiveVideo] = useState<LocalVideoItem | null>(null);
   const [activeStreamUrl, setActiveStreamUrl] = useState<string | null>(null);
   const [hwdec, setHwdec] = useState<'d3d11va' | 'dxva2' | 'vulkan' | 'auto-safe'>('d3d11va');
+  const [useNativeVlc, setUseNativeVlc] = useState(false);
+  const [vlcTracks, setVlcTracks] = useState<VlcTrack[]>([]);
+  const [vlcAudioTrack, setVlcAudioTrack] = useState(-1);
+  const [vlcSpuTrack, setVlcSpuTrack] = useState(-1);
+  const [onlineSubs, setOnlineSubs] = useState<OnlineSubResult[]>([]);
+  const [onlineSubLoading, setOnlineSubLoading] = useState(false);
+  const [translatedSubLine, setTranslatedSubLine] = useState<string>('');
 
   // Cinema playback state
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const vlcBoxRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const subInputRef = useRef<HTMLInputElement | null>(null);
   const secondarySubInputRef = useRef<HTMLInputElement | null>(null);
@@ -255,6 +291,25 @@ export const DesktopCinemaView: React.FC = () => {
 
   const handleOpenVideo = async (video: LocalVideoItem) => {
     try {
+      // Try bundled native libVLC first
+      let nativeOpened = false;
+      try {
+        const vlcRes = await platformAdapter.invokeDesktop<VlcStateSnapshot>('vlc_open', {
+          pathOrUrl: video.path,
+          hwdec,
+          resumeSec: video.resume_sec > 5 ? video.resume_sec : 0,
+        });
+        if (vlcRes?.available) {
+          nativeOpened = true;
+          setUseNativeVlc(true);
+          setVlcTracks(Array.isArray(vlcRes.tracks) ? vlcRes.tracks : []);
+          setVlcAudioTrack(vlcRes.audio_track ?? -1);
+          setVlcSpuTrack(vlcRes.spu_track ?? -1);
+        }
+      } catch {
+        nativeOpened = false;
+      }
+
       const res = await platformAdapter.invokeDesktop<{ stream_url?: string }>('mpv_open_media', {
         filePath: video.path,
         config: {
@@ -267,7 +322,8 @@ export const DesktopCinemaView: React.FC = () => {
         },
       });
       setActiveVideo(video);
-      setActiveStreamUrl(res?.stream_url || null);
+      setActiveStreamUrl(nativeOpened ? null : res?.stream_url || null);
+      if (!nativeOpened) setUseNativeVlc(false);
       setCurrentTime(0);
       setDuration(0);
       setPlaybackRate(1);
@@ -278,7 +334,9 @@ export const DesktopCinemaView: React.FC = () => {
       setSecondaryCues([]);
       setSecondarySubName('Off');
       setSubtitleOffsetSec(0);
-      setResumePromptSec(video.resume_sec > 5 ? video.resume_sec : null);
+      setOnlineSubs([]);
+      setTranslatedSubLine('');
+      setResumePromptSec(!nativeOpened && video.resume_sec > 5 ? video.resume_sec : null);
       lastSavedResumeRef.current = 0;
 
       // Auto-discover sidecar subtitles (.srt / .vtt / .ass)
@@ -288,20 +346,90 @@ export const DesktopCinemaView: React.FC = () => {
         });
         const list = Array.isArray(subs) ? subs : [];
         setSidecarSubs(list);
-        if (list.length > 0) {
+        if (list.length > 0 && !nativeOpened) {
           void loadSubtitleFromPath(list[0], false);
         }
       } catch {
         setSidecarSubs([]);
       }
 
-      notify(`Playing "${video.title}" in MICA Desktop Cinema (${hwdec}).`, 'accent');
+      notify(
+        `Playing "${video.title}" in ${nativeOpened ? 'Native libVLC Cinema' : 'MICA Desktop Cinema'} (${hwdec}).`,
+        'accent'
+      );
     } catch {
       notify(`Unable to open "${video.title}".`, 'error');
     }
   };
 
+  // Sync native libVLC Win32 child HWND bounds + poll libVLC state
+  useEffect(() => {
+    if (!useNativeVlc || !activeVideo) {
+      if (platformAdapter.isDesktop) {
+        void platformAdapter.invokeDesktop('vlc_set_viewport', { x: 0, y: 0, w: 0, h: 0 }).catch(() => {});
+      }
+      return;
+    }
+
+    const syncBounds = () => {
+      const el = vlcBoxRef.current;
+      if (!el || openPanel !== 'none') {
+        void platformAdapter.invokeDesktop('vlc_set_viewport', { x: 0, y: 0, w: 0, h: 0 }).catch(() => {});
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      void platformAdapter
+        .invokeDesktop('vlc_set_viewport', {
+          x: Math.max(0, Math.round(rect.left * dpr)),
+          y: Math.max(0, Math.round(rect.top * dpr)),
+          w: Math.max(0, Math.round(rect.width * dpr)),
+          h: Math.max(0, Math.round(rect.height * dpr)),
+        })
+        .catch(() => {});
+    };
+
+    syncBounds();
+    const ro = new ResizeObserver(syncBounds);
+    if (vlcBoxRef.current) ro.observe(vlcBoxRef.current);
+    window.addEventListener('resize', syncBounds);
+    window.addEventListener('scroll', syncBounds, true);
+
+    const timer = window.setInterval(async () => {
+      try {
+        const st = await platformAdapter.invokeDesktop<VlcStateSnapshot>('vlc_get_state');
+        if (!st?.active) return;
+        setIsPlaying(st.playing);
+        const t = st.time_ms / 1000;
+        setCurrentTime(t);
+        setDuration(st.duration_ms / 1000);
+        setVlcTracks(Array.isArray(st.tracks) ? st.tracks : []);
+        setVlcAudioTrack(st.audio_track ?? -1);
+        setVlcSpuTrack(st.spu_track ?? -1);
+        if (Math.abs(t - lastSavedResumeRef.current) >= 5) {
+          lastSavedResumeRef.current = t;
+          void saveResumePosition(activeVideo.id, t);
+        }
+      } catch {
+        // ignore poll error
+      }
+    }, 400);
+
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', syncBounds);
+      window.removeEventListener('scroll', syncBounds, true);
+      window.clearInterval(timer);
+      void platformAdapter.invokeDesktop('vlc_set_viewport', { x: 0, y: 0, w: 0, h: 0 }).catch(() => {});
+    };
+  }, [useNativeVlc, activeVideo, openPanel, saveResumePosition]);
+
   const togglePlayPause = useCallback(() => {
+    if (useNativeVlc) {
+      void platformAdapter.invokeDesktop('vlc_command', { cmd: 'toggle' }).catch(() => {});
+      showFeedback(isPlaying ? 'Pause' : 'Play');
+      return;
+    }
     const v = videoRef.current;
     if (!v) return;
     if (v.paused) {
@@ -311,10 +439,19 @@ export const DesktopCinemaView: React.FC = () => {
       v.pause();
       showFeedback('Pause');
     }
-  }, [showFeedback]);
+  }, [isPlaying, showFeedback, useNativeVlc]);
 
   const seekBy = useCallback(
     (delta: number) => {
+      if (useNativeVlc) {
+        const target = Math.max(0, Math.min(duration || Infinity, currentTime + delta));
+        void platformAdapter
+          .invokeDesktop('vlc_command', { cmd: 'seek_ms', argNum: target * 1000 })
+          .catch(() => {});
+        setCurrentTime(target);
+        showFeedback(`${delta > 0 ? '+' : ''}${delta}s (${formatTime(target)})`);
+        return;
+      }
       const v = videoRef.current;
       if (!v) return;
       const target = Math.max(0, Math.min(v.duration || Infinity, v.currentTime + delta));
@@ -322,7 +459,7 @@ export const DesktopCinemaView: React.FC = () => {
       setCurrentTime(target);
       showFeedback(`${delta > 0 ? '+' : ''}${delta}s (${formatTime(target)})`);
     },
-    [showFeedback]
+    [currentTime, duration, showFeedback, useNativeVlc]
   );
 
   const toggleFullscreen = useCallback(async () => {
@@ -536,6 +673,7 @@ export const DesktopCinemaView: React.FC = () => {
         >
           {/* Video surface */}
           <div
+            ref={vlcBoxRef}
             className={`relative w-full flex items-center justify-center overflow-hidden bg-black ${
               isFullscreen ? 'h-full' : 'h-[58vh] min-h-[340px]'
             }`}
@@ -704,9 +842,13 @@ export const DesktopCinemaView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    if (videoRef.current) {
+                    if (useNativeVlc) {
+                      void saveResumePosition(activeVideo.id, currentTime);
+                      void platformAdapter.invokeDesktop('vlc_command', { cmd: 'stop' }).catch(() => {});
+                    } else if (videoRef.current) {
                       void saveResumePosition(activeVideo.id, videoRef.current.currentTime);
                     }
+                    setUseNativeVlc(false);
                     setActiveVideo(null);
                     setActiveStreamUrl(null);
                   }}
@@ -736,7 +878,13 @@ export const DesktopCinemaView: React.FC = () => {
                   value={Math.min(currentTime, duration || 1)}
                   onChange={(e) => {
                     const next = Number(e.target.value);
-                    if (videoRef.current) videoRef.current.currentTime = next;
+                    if (useNativeVlc) {
+                      void platformAdapter
+                        .invokeDesktop('vlc_command', { cmd: 'seek_ms', argNum: next * 1000 })
+                        .catch(() => {});
+                    } else if (videoRef.current) {
+                      videoRef.current.currentTime = next;
+                    }
                     setCurrentTime(next);
                   }}
                   className="flex-1 accent-[var(--mica-accent)] cursor-pointer"
@@ -1083,6 +1231,140 @@ export const DesktopCinemaView: React.FC = () => {
                       </button>
                     </div>
                   ) : null}
+
+                  {useNativeVlc && vlcTracks.length > 0 ? (
+                    <div className="space-y-2 pt-2 border-t border-white/10">
+                      <div className="text-[11px] text-white/60">Embedded Tracks (libVLC)</div>
+                      {vlcTracks.some((t) => t.kind === 'audio') ? (
+                        <div className="space-y-1">
+                          <div className="text-[10px] uppercase tracking-wider text-white/50">Audio</div>
+                          {vlcTracks
+                            .filter((t) => t.kind === 'audio')
+                            .map((t) => (
+                              <button
+                                key={`a-${t.id}`}
+                                type="button"
+                                onClick={() => {
+                                  setVlcAudioTrack(t.id);
+                                  void platformAdapter.invokeDesktop('vlc_command', {
+                                    cmd: 'set_audio_track',
+                                    argNum: t.id,
+                                  });
+                                }}
+                                className={`w-full text-left px-2.5 py-1 rounded-lg text-[11px] truncate cursor-pointer ${
+                                  vlcAudioTrack === t.id
+                                    ? 'bg-[var(--mica-accent)]/25 text-[var(--mica-accent)]'
+                                    : 'bg-white/5 hover:bg-white/10'
+                                }`}
+                              >
+                                {t.name}
+                              </button>
+                            ))}
+                        </div>
+                      ) : null}
+                      {vlcTracks.some((t) => t.kind === 'subtitle') ? (
+                        <div className="space-y-1">
+                          <div className="text-[10px] uppercase tracking-wider text-white/50">Subtitles</div>
+                          {vlcTracks
+                            .filter((t) => t.kind === 'subtitle')
+                            .map((t) => (
+                              <button
+                                key={`s-${t.id}`}
+                                type="button"
+                                onClick={() => {
+                                  setVlcSpuTrack(t.id);
+                                  void platformAdapter.invokeDesktop('vlc_command', {
+                                    cmd: 'set_spu_track',
+                                    argNum: t.id,
+                                  });
+                                }}
+                                className={`w-full text-left px-2.5 py-1 rounded-lg text-[11px] truncate cursor-pointer ${
+                                  vlcSpuTrack === t.id
+                                    ? 'bg-[var(--mica-accent)]/25 text-[var(--mica-accent)]'
+                                    : 'bg-white/5 hover:bg-white/10'
+                                }`}
+                              >
+                                {t.name}
+                              </button>
+                            ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  <div className="space-y-2 pt-2 border-t border-white/10">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] text-white/60">Online Subtitles</span>
+                      <button
+                        type="button"
+                        disabled={onlineSubLoading}
+                        onClick={async () => {
+                          setOnlineSubLoading(true);
+                          try {
+                            const r = await fetch(
+                              `/api/subtitles/search?q=${encodeURIComponent(activeVideo.title)}&lang=eng`
+                            );
+                            const json = (await r.json()) as { results?: OnlineSubResult[] };
+                            setOnlineSubs(Array.isArray(json.results) ? json.results : []);
+                          } catch {
+                            setOnlineSubs([]);
+                          } finally {
+                            setOnlineSubLoading(false);
+                          }
+                        }}
+                        className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] cursor-pointer"
+                      >
+                        {onlineSubLoading ? 'Searching…' : 'Search'}
+                      </button>
+                    </div>
+                    {onlineSubs.slice(0, 5).map((osub) => (
+                      <button
+                        key={osub.id}
+                        type="button"
+                        onClick={() => {
+                          if (useNativeVlc) {
+                            void platformAdapter.invokeDesktop('vlc_command', {
+                              cmd: 'add_subtitle',
+                              argStr: osub.downloadUrl,
+                            });
+                          }
+                          setActiveSubName(osub.title);
+                          showFeedback(`Subtitle: ${osub.language}`);
+                        }}
+                        className="w-full text-left px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] truncate cursor-pointer"
+                      >
+                        {osub.title} · {osub.language}
+                      </button>
+                    ))}
+                    {activeSubtitleText ? (
+                      <div className="space-y-1">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const r = await fetch('/api/subtitles/translate', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ text: activeSubtitleText, targetLang: 'ta' }),
+                              });
+                              const j = (await r.json()) as { translatedText?: string };
+                              if (j.translatedText) setTranslatedSubLine(j.translatedText);
+                            } catch {
+                              // ignore
+                            }
+                          }}
+                          className="w-full py-1.5 rounded-lg bg-[var(--mica-accent)]/20 text-[var(--mica-accent)] text-[11px] font-medium cursor-pointer"
+                        >
+                          Translate Active Cue → Tamil
+                        </button>
+                        {translatedSubLine ? (
+                          <div className="p-2 rounded-lg bg-white/5 text-[11px] text-amber-200">
+                            {translatedSubLine}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
 
@@ -1096,6 +1378,12 @@ export const DesktopCinemaView: React.FC = () => {
                         type="button"
                         onClick={() => {
                           setPlaybackRate(rate);
+                          if (useNativeVlc) {
+                            void platformAdapter.invokeDesktop('vlc_command', {
+                              cmd: 'set_rate',
+                              argNum: rate,
+                            });
+                          }
                           showFeedback(`Speed ${rate}x`);
                         }}
                         className={`py-2 rounded-xl font-semibold cursor-pointer ${
@@ -1125,6 +1413,12 @@ export const DesktopCinemaView: React.FC = () => {
                           type="button"
                           onClick={() => {
                             setAspectMode(mode);
+                            if (useNativeVlc) {
+                              void platformAdapter.invokeDesktop('vlc_command', {
+                                cmd: 'set_aspect',
+                                argStr: mode === 'fill' ? '16:9' : mode,
+                              });
+                            }
                             showFeedback(`Aspect: ${mode.toUpperCase()}`);
                           }}
                           className={`py-1.5 rounded-lg uppercase font-semibold cursor-pointer ${

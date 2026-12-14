@@ -672,6 +672,28 @@ export const ShieldStreamView: React.FC = () => {
           {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-current" />}
           Search / Play
         </button>
+        {platformAdapter.isDesktop ? (
+          <button
+            type="button"
+            onClick={() => {
+              const target =
+                input.trim().startsWith('https://')
+                  ? input.trim()
+                  : resolved?.originalUrl?.startsWith('https://')
+                    ? resolved.originalUrl
+                    : 'https://www.youtube.com';
+              void platformAdapter
+                .invokeDesktop('shield_open_browser', { targetUrl: target })
+                .then(() => notify('Opened Brave adblock-rust Shield Browser.', 'accent'))
+                .catch(() => notify('Unable to open Shield Browser.', 'error'));
+            }}
+            className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl mica-surface border border-[var(--mica-accent)]/40 text-xs font-semibold text-[var(--mica-accent)] hover:bg-[var(--mica-accent-soft)] whitespace-nowrap shrink-0 cursor-pointer"
+            title="Open in Native Brave adblock-rust Shield WebView2 Browser"
+          >
+            <Shield className="w-4 h-4" />
+            Brave Shield
+          </button>
+        ) : null}
       </form>
 
       {/* Live YouTube Feed Tabs */}

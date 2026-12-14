@@ -1,6 +1,6 @@
 import Hls from 'hls.js';
 import type { Track } from '../shared/types';
-import { resolveGatewayUrl } from '../platform/adapter';
+import { platformAdapter, resolveGatewayUrl } from '../platform/adapter';
 
 export interface AudioEngineCallbacks {
   onTimeUpdate: (currentTime: number, duration: number) => void;
@@ -164,6 +164,16 @@ export class MicaAudioEngine {
       });
     } catch {
       // Ignore MediaMetadata errors
+    }
+    if (platformAdapter.isDesktop) {
+      void platformAdapter
+        .invokeDesktop('smtc_update_metadata', {
+          title: track.title,
+          artist: track.artist,
+          album: track.album || 'MICA',
+          isPlaying: this.shouldBePlaying,
+        })
+        .catch(() => {});
     }
   }
 
