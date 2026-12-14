@@ -2,12 +2,12 @@
   <img src="public/mica-logo.png" width="112" height="112" alt="MICA" style="border-radius: 24px;" />
   <h1>MICA — Web &amp; Windows PC</h1>
   <h3>ONE APP. EVERY EXPERIENCE.</h3>
-  <p><strong>The Universe of Entertainment — Music • 4K libVLC Cinema • Kodai 100.5 FM • Brave Shield • Jam Sync</strong></p>
+  <p><strong>The Universe of Entertainment — Music • 4K libmpv &amp; libVLC Cinema • Kodai 100.5 FM • Brave Shield • Jam Sync</strong></p>
   <p><sub>CREATED BY SRIRAM S</sub></p>
 
   <p>
-    <a href="https://github.com/AWT-SRIRAM/MICA-2/releases/tag/v1.1.1">
-      <img src="https://img.shields.io/badge/Windows%20PC-v1.1.1%20(.exe)-F43F5E?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows PC v1.1.1" />
+    <a href="https://github.com/AWT-SRIRAM/MICA-2/releases/tag/v1.2.1">
+      <img src="https://img.shields.io/badge/Windows%20PC-v1.2.1%20(.exe)-F43F5E?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows PC v1.2.1" />
     </a>
     <a href="https://mica-gateway.tgbsri2006.workers.dev">
       <img src="https://img.shields.io/badge/Launch-Web%20Player-38BDF8?style=for-the-badge" alt="Launch Web Player" />
@@ -24,7 +24,7 @@
 
 | Experience | Highlights |
 | :--- | :--- |
-| 🎬 **Video Cinema (PC)** | Bundled **VideoLAN `libVLC` (`3.0.21` · `D3D11VA`)** for `.mkv`, `.mp4`, `.avi`, `.mov`, `.webm`, `.ts`, `.hevc`, multi-audio & subtitle tracks, `.srt`/`.vtt`/`.ass` + online subtitle search/translation, **200% audio boost**, speed ruler (`0.25x–4x`), true borderless fullscreen, & SQLite resume |
+| 🎬 **Video Cinema (PC)** | Transparent **`libmpv` (`gpu-next` · `D3D11VA`)** behind Liquid Glass HUD + bundled **`libVLC` (`3.0.21`)** fallback for `.mkv`, `.mp4`, `.avi`, `.mov`, `.webm`, `.ts`, `.hevc`, dual `.srt`/`.vtt`/`.ass` (`Montserrat`) + online subtitle search/translation, **200% audio boost**, `1.0x`/`1.5x` speed preset, single-instance PiP, true borderless fullscreen, & Windows Mica vibrancy |
 | 🎵 **Music Hub** | 4-tab MICA shell (**Video · Music · Search · Library**), Tamil Quick Picks, **Random Tamil Dice**, **10-Band Audio EQ**, Stop & Seek dock controls, & Windows SMTC media keys |
 | 📻 **Kodai 100.5 FM & Radio** | Instant 1-tap **[Kodai 100.5 FM](https://mica-gateway.tgbsri2006.workers.dev/kodai)** + 40,000+ live global stations |
 | 🛡️ **MICA Shield Browser** | Powered by **Brave `adblock-rust`** (`0.13`) + YouTube cosmetic ad-skipping, 60fps floating PiP, & audio-only background mode |
@@ -37,7 +37,7 @@
 
 | Platform | Version | Details | Link |
 | :--- | :--- | :--- | :--- |
-| **Windows 10/11 PC** | `v1.1.1` | Zero-setup `.exe` / `.msi` (Bundled `libVLC` + Brave `adblock-rust`) | [**Download `MICA_1.1.1_x64-setup.exe`**](https://github.com/AWT-SRIRAM/MICA-2/releases/tag/v1.1.1) |
+| **Windows 10/11 PC** | `v1.2.1` | Zero-setup `.exe` / `.msi` (Transparent `libmpv` + `libVLC` + Brave `adblock-rust` + Windows Mica) | [**Download `MICA_1.2.1_x64-setup.exe`**](https://github.com/AWT-SRIRAM/MICA-2/releases/download/v1.2.1/MICA_1.2.1_x64-setup.exe) |
 | **Web Player (PWA)** | Live | Desktop & Mobile Browsers | [**Launch Web Player**](https://mica-gateway.tgbsri2006.workers.dev) |
 | **Kodai 100.5 FM** | Live | Direct 1-tap Radio Stream | [**Listen Live**](https://mica-gateway.tgbsri2006.workers.dev/kodai) |
 | **Android App** | `v1.1.0.18` | Native Kotlin + LibVLC + Liquid Glass | [**AWT-SRIRAM/MICA**](https://github.com/AWT-SRIRAM/MICA) |
