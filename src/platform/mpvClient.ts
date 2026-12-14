@@ -149,7 +149,10 @@ class MpvClientManager {
 
   public async getTrackList(): Promise<MpvTrackItem[]> {
     try {
-      const raw = await mpvGetProperty<MpvTrackItem[]>('track-list', 'node');
+      const raw = await Promise.race([
+        mpvGetProperty<MpvTrackItem[]>('track-list', 'node'),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
+      ]);
       return Array.isArray(raw) ? raw : [];
     } catch {
       return [];

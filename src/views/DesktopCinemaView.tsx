@@ -309,16 +309,22 @@ export const DesktopCinemaView: React.FC = () => {
           mpvOpened = true;
           setUseNativeMpv(true);
           setUseNativeVlc(false);
-          const tracks = await mpvClient.getTrackList();
-          setVlcTracks(
-            tracks
-              .filter((t) => t.type === 'audio' || t.type === 'sub')
-              .map((t) => ({
-                id: t.id,
-                name: t.title || t.lang || `${t.type.toUpperCase()} #${t.id}`,
-                kind: t.type === 'audio' ? 'audio' : 'subtitle',
-              }))
-          );
+          // Fetch track list non-blocking so Cinema HUD opens instantaneously
+          window.setTimeout(() => {
+            void mpvClient.getTrackList().then((tracks) => {
+              if (tracks.length > 0) {
+                setVlcTracks(
+                  tracks
+                    .filter((t) => t.type === 'audio' || t.type === 'sub')
+                    .map((t) => ({
+                      id: t.id,
+                      name: t.title || t.lang || `${t.type.toUpperCase()} #${t.id}`,
+                      kind: t.type === 'audio' ? 'audio' : 'subtitle',
+                    }))
+                );
+              }
+            });
+          }, 900);
         }
       } catch {
         mpvOpened = false;
