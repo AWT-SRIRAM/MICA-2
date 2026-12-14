@@ -3,7 +3,7 @@ use adblock::lists::{FilterSet, ParseOptions};
 use adblock::request::Request;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex};
 
 const MICA_SHIELD_RULES: &[&str] = &[
     "||doubleclick.net^",
@@ -74,8 +74,15 @@ pub struct ShieldStats {
     pub last_blocked_url: Option<String>,
 }
 
+struct CheckMsg {
+    target_url: String,
+    source_url: String,
+    resource_type: String,
+    reply: mpsc::Sender<bool>,
+}
+
 pub struct ShieldEngine {
-    engine: Mutex<Engine>,
+    tx: Mutex<mpsc::Sender<CheckMsg>>,
     blocked_count: AtomicU64,
     last_blocked_url: Mutex<Option<String>>,
     rules_count: usize,
@@ -83,13 +90,30 @@ pub struct ShieldEngine {
 
 impl ShieldEngine {
     pub fn new() -> Self {
-        let rules: Vec<String> = MICA_SHIELD_RULES.iter().map(|s| (*s).to_string()).collect();
-        let rules_count = rules.len();
-        let mut filter_set = FilterSet::new(true);
-        filter_set.add_filters(&rules, ParseOptions::default());
-        let engine = Engine::from_filter_set(filter_set, true);
+        let rules_text = MICA_SHIELD_RULES.join("\n");
+        let rules_count = MICA_SHIELD_RULES.len();
+        let (tx, rx) = mpsc::channel::<CheckMsg>();
+        std::thread::spawn(move || {
+            let mut filter_set = FilterSet::new(true);
+            filter_set.add_filter_list(&rules_text, ParseOptions::default());
+            let engine = Engine::new_with_filter_set(filter_set);
+            while let Ok(msg) = rx.recv() {
+                let matched = Request::new(
+                    &msg.target_url,
+                    &msg.source_url,
+                    &msg.resource_type,
+                    "GET",
+                )
+                .map(|req| {
+                    let res = engine.check_network_request(&req);
+                    res.filter.is_some() && res.exception.is_none()
+                })
+                .unwrap_or(false);
+                let _ = msg.reply.send(matched);
+            }
+        });
         Self {
-            engine: Mutex::new(engine),
+            tx: Mutex::new(tx),
             blocked_count: AtomicU64::new(0),
             last_blocked_url: Mutex::new(None),
             rules_count,
@@ -97,14 +121,24 @@ impl ShieldEngine {
     }
 
     pub fn check_url(&self, target_url: &str, source_url: &str, resource_type: &str) -> bool {
-        let Ok(req) = Request::new(target_url, source_url, resource_type, "GET") else {
-            return false;
-        };
-        let matched = self
-            .engine
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let sent = self
+            .tx
             .lock()
-            .map(|eng| eng.check_network_request(&req).matched)
+            .map(|tx| {
+                tx.send(CheckMsg {
+                    target_url: target_url.to_string(),
+                    source_url: source_url.to_string(),
+                    resource_type: resource_type.to_string(),
+                    reply: reply_tx,
+                })
+                .is_ok()
+            })
             .unwrap_or(false);
+        if !sent {
+            return false;
+        }
+        let matched = reply_rx.recv().unwrap_or(false);
         if matched {
             self.blocked_count.fetch_add(1, Ordering::Relaxed);
             if let Ok(mut last) = self.last_blocked_url.lock() {

@@ -317,9 +317,9 @@ impl VlcController {
                 0,
                 0,
                 0,
-                Some(HWND(parent_hwnd as *mut c_void)),
+                HWND(parent_hwnd as *mut c_void),
                 None,
-                Some(HINSTANCE::from(hinst)),
+                HINSTANCE::from(hinst),
                 None,
             )
             .unwrap_or_default();
@@ -445,7 +445,7 @@ impl VlcController {
                     } else {
                         let _ = SetWindowPos(
                             hwnd,
-                            Some(HWND_TOP),
+                            HWND_TOP,
                             x,
                             y,
                             w,
@@ -664,14 +664,21 @@ impl Drop for VlcController {
     fn drop(&mut self) {
         if let Ok(mut inner) = self.inner.lock() {
             unsafe {
-                if let Some(api) = &inner.api {
+                let funcs = inner.api.as_ref().map(|api| {
+                    (
+                        api.libvlc_media_player_stop,
+                        api.libvlc_media_player_release,
+                        api.libvlc_release,
+                    )
+                });
+                if let Some((stop_fn, rel_player, rel_inst)) = funcs {
                     if !inner.player.is_null() {
-                        (api.libvlc_media_player_stop)(inner.player);
-                        (api.libvlc_media_player_release)(inner.player);
+                        (stop_fn)(inner.player);
+                        (rel_player)(inner.player);
                         inner.player = ptr::null_mut();
                     }
                     if !inner.instance.is_null() {
-                        (api.libvlc_release)(inner.instance);
+                        (rel_inst)(inner.instance);
                         inner.instance = ptr::null_mut();
                     }
                 }
