@@ -24,9 +24,11 @@ export const PlayerDrawers: React.FC = () => {
 
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
   const bodyScrollRef = useRef<HTMLDivElement | null>(null);
-  const swipeStartYRef = useRef<number | null>(null);
-  const swipeStartXRef = useRef<number | null>(null);
+  const swipeStartYRef = useRef(0);
+  const swipeStartXRef = useRef(0);
+  const swipeStartTimeRef = useRef(0);
   const [drawerDragY, setDrawerDragY] = useState(0);
+  const [isDrawerDragging, setIsDrawerDragging] = useState(false);
   const [swipingItemId, setSwipingItemId] = useState<string | null>(null);
   const [itemSwipeX, setItemSwipeX] = useState(0);
   const itemStartXRef = useRef<number | null>(null);
@@ -52,47 +54,71 @@ export const PlayerDrawers: React.FC = () => {
 
   if (activeDrawer === 'none' || activeDrawer === 'eq') return null;
 
-  const handleDrawerTouchStart = (e: React.TouchEvent) => {
-    const touch = e.touches[0];
-    if (!touch) return;
-    swipeStartYRef.current = touch.clientY;
-    swipeStartXRef.current = touch.clientX;
+  const beginDrawerDrag = (x: number, y: number, target: HTMLElement | null) => {
+    if (target?.closest('button, input, a')) return;
+    const atTop = (bodyScrollRef.current?.scrollTop ?? 0) <= 2;
+    if (!atTop && target?.closest('[data-queue-scroll]')) return;
+    swipeStartXRef.current = x;
+    swipeStartYRef.current = y;
+    swipeStartTimeRef.current = Date.now();
+    setIsDrawerDragging(true);
   };
 
-  const handleDrawerTouchMove = (e: React.TouchEvent) => {
-    if (swipeStartYRef.current === null || swipeStartXRef.current === null) return;
-    const touch = e.touches[0];
-    if (!touch) return;
-    const dy = touch.clientY - swipeStartYRef.current;
-    const dx = touch.clientX - swipeStartXRef.current;
-    const atTop = (bodyScrollRef.current?.scrollTop ?? 0) <= 2;
-    if (dy > 0 && dy > Math.abs(dx) && atTop) {
-      setDrawerDragY(Math.min(280, dy));
+  const moveDrawerDrag = (x: number, y: number) => {
+    if (!isDrawerDragging) return;
+    const dy = y - swipeStartYRef.current;
+    const dx = x - swipeStartXRef.current;
+    if (dy > 0 && Math.abs(dx) <= dy + 16) {
+      setDrawerDragY(Math.min(340, dy));
+    } else if (dy <= 0) {
+      setDrawerDragY(0);
     }
   };
 
-  const handleDrawerTouchEnd = () => {
-    if (drawerDragY > 90) {
+  const endDrawerDrag = () => {
+    if (!isDrawerDragging) return;
+    const elapsed = Math.max(1, Date.now() - swipeStartTimeRef.current);
+    const velocity = drawerDragY / elapsed;
+    setIsDrawerDragging(false);
+    if (drawerDragY > 70 || velocity > 0.35) {
       setDrawerDragY(0);
       closeDrawer();
     } else {
       setDrawerDragY(0);
     }
-    swipeStartYRef.current = null;
-    swipeStartXRef.current = null;
   };
 
   return (
     <aside
       aria-label="Audio utility drawer"
-      onTouchStart={handleDrawerTouchStart}
-      onTouchMove={handleDrawerTouchMove}
-      onTouchEnd={handleDrawerTouchEnd}
+      onTouchStart={(e) => {
+        if (e.touches[0]) {
+          beginDrawerDrag(e.touches[0].clientX, e.touches[0].clientY, e.target as HTMLElement | null);
+        }
+      }}
+      onTouchMove={(e) => {
+        if (e.touches[0]) moveDrawerDrag(e.touches[0].clientX, e.touches[0].clientY);
+      }}
+      onTouchEnd={endDrawerDrag}
+      onTouchCancel={endDrawerDrag}
+      onPointerDown={(e) => {
+        if (e.pointerType === 'touch') return;
+        beginDrawerDrag(e.clientX, e.clientY, e.target as HTMLElement | null);
+      }}
+      onPointerMove={(e) => {
+        if (e.pointerType === 'touch') return;
+        moveDrawerDrag(e.clientX, e.clientY);
+      }}
+      onPointerUp={endDrawerDrag}
+      onPointerCancel={endDrawerDrag}
       style={{
         transform: drawerDragY > 0 ? `translateY(${drawerDragY}px)` : undefined,
-        transition: drawerDragY > 0 ? 'none' : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+        opacity: drawerDragY > 0 ? Math.max(0.45, 1 - drawerDragY / 420) : 1,
+        transition: isDrawerDragging
+          ? 'none'
+          : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease',
       }}
-      className="fixed right-0 top-0 bottom-0 sm:bottom-20 z-[105] w-full sm:w-[400px] mica-surface-elevated border-l border-[var(--mica-border)] flex flex-col"
+      className="fixed right-0 top-0 bottom-0 sm:bottom-20 z-[105] w-full sm:w-[400px] mica-surface-elevated border-l border-[var(--mica-border)] flex flex-col select-none"
     >
       {/* Mobile Swipe-Down Pill Handle */}
       <div className="sm:hidden pt-2.5 flex justify-center shrink-0">
@@ -120,7 +146,7 @@ export const PlayerDrawers: React.FC = () => {
       </div>
 
       {/* Body */}
-      <div ref={bodyScrollRef} className="flex-1 overflow-y-auto p-5 overscroll-contain">
+      <div ref={bodyScrollRef} data-queue-scroll className="flex-1 overflow-y-auto p-5 overscroll-contain">
         {activeDrawer === 'lyrics' && (
           <div>
             {!currentTrack ? (

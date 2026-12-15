@@ -287,6 +287,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
   const reported30sRef = useRef<string | null>(null);
   const reported70Ref = useRef<string | null>(null);
+  const precomputedSongShareRef = useRef<{ id: string; text: string; url: string; title: string } | null>(null);
   const currentTimeRef = useRef(0);
   const durationRef = useRef(0);
   const didHandleBootDeepLinkRef = useRef(false);
@@ -1377,14 +1378,22 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const shareTrack = useCallback(
     async (track: Track) => {
       try {
-        const encoded = await encodeMicaSongShareClient(track);
-        const fullShareText = encoded.fullShareText;
-        const tokenMatch = /#s=([A-Za-z0-9_-]+)/.exec(fullShareText);
-        const origin =
-          typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
-            ? window.location.origin
-            : 'https://mica-gateway.tgbsri2006.workers.dev';
-        const shareUrl = tokenMatch ? `${origin}/#s=${tokenMatch[1]}` : undefined;
+        const cached = precomputedSongShareRef.current;
+        let fullShareText = '';
+        let shareUrl: string | undefined;
+        if (cached && cached.id === track.id) {
+          fullShareText = cached.text;
+          shareUrl = cached.url;
+        } else {
+          const encoded = await encodeMicaSongShareClient(track);
+          fullShareText = encoded.fullShareText;
+          const tokenMatch = /#s=([A-Za-z0-9_-]+)/.exec(fullShareText);
+          const origin =
+            typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+              ? window.location.origin
+              : 'https://mica-gateway.tgbsri2006.workers.dev';
+          shareUrl = tokenMatch ? `${origin}/#s=${tokenMatch[1]}` : undefined;
+        }
         const copied = await copyShareText(fullShareText, track.title, shareUrl);
         if (!copied && typeof window !== 'undefined') {
           window.prompt('Copy MICA song share link:', shareUrl || fullShareText);
@@ -1465,7 +1474,34 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [importPlaylistWithTracks, notify, playTrack, setActiveView]
   );
 
-  // Pre-warm Kodai FM HLS manifest in edge cache after 600ms idle
+  // Pre-warm Kodai FM HLS manifest & precompute currentTrack share payload for instant 1-tap Share
+  useEffect(() => {
+    if (!currentTrack) {
+      precomputedSongShareRef.current = null;
+      return;
+    }
+    let active = true;
+    void encodeMicaSongShareClient(currentTrack)
+      .then((encoded) => {
+        if (!active) return;
+        const tokenMatch = /#s=([A-Za-z0-9_-]+)/.exec(encoded.fullShareText);
+        const origin =
+          typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+            ? window.location.origin
+            : 'https://mica-gateway.tgbsri2006.workers.dev';
+        precomputedSongShareRef.current = {
+          id: currentTrack.id,
+          text: encoded.fullShareText,
+          url: tokenMatch ? `${origin}/#s=${tokenMatch[1]}` : origin,
+          title: currentTrack.title,
+        };
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [currentTrack]);
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       fetch(KODAI_FM_TRACK.streamUrl, { priority: 'low' } as RequestInit).catch(() => {});
