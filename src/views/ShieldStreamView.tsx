@@ -542,6 +542,47 @@ export const ShieldStreamView: React.FC = () => {
     seekHudTimerRef.current = window.setTimeout(() => setSeekHud(null), 900);
   };
 
+  useEffect(() => {
+    if (!resolved || useShieldEmbed) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const v = videoRef.current;
+      if (!v) return;
+      if (e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (v.paused) void v.play();
+        else v.pause();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        v.currentTime = Math.min(v.duration || Infinity, v.currentTime + 10);
+        setSeekHud('+10s');
+        if (seekHudTimerRef.current) window.clearTimeout(seekHudTimerRef.current);
+        seekHudTimerRef.current = window.setTimeout(() => setSeekHud(null), 900);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        v.currentTime = Math.max(0, v.currentTime - 10);
+        setSeekHud('-10s');
+        if (seekHudTimerRef.current) window.clearTimeout(seekHudTimerRef.current);
+        seekHudTimerRef.current = window.setTimeout(() => setSeekHud(null), 900);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [resolved, useShieldEmbed]);
+
+  const handleStageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const v = videoRef.current;
+    if (!v || useShieldEmbed || Math.abs(e.deltaY) < 1) return;
+    const next = Math.max(0, Math.min(1, Math.round((v.volume + (e.deltaY < 0 ? 0.05 : -0.05)) * 100) / 100));
+    v.muted = next === 0;
+    v.volume = next;
+    setSeekHud(`Volume ${Math.round(next * 100)}%`);
+    if (seekHudTimerRef.current) window.clearTimeout(seekHudTimerRef.current);
+    seekHudTimerRef.current = window.setTimeout(() => setSeekHud(null), 900);
+  };
+
   const lockMobileLandscape = useCallback(async (lock: boolean) => {
     try {
       const orientation = screen.orientation as ScreenOrientation & {
@@ -802,6 +843,7 @@ export const ShieldStreamView: React.FC = () => {
           <div
             ref={stageRef}
             onDoubleClick={handleStageDoubleClick}
+            onWheel={handleStageWheel}
             style={
               isCssFullscreen && typeof window !== 'undefined' && window.innerHeight > window.innerWidth
                 ? {

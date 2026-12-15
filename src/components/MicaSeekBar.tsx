@@ -8,14 +8,20 @@ interface MicaSeekBarProps {
   showTimes?: boolean;
   liveLabel?: string;
   compact?: boolean;
+  formatMode?: 'hhmmss' | 'compact';
+  showRemaining?: boolean;
+  cinemaAccent?: boolean;
 }
 
-function formatTime(sec: number): string {
-  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+function formatTime(sec: number, mode: 'hhmmss' | 'compact' = 'compact'): string {
+  if (!Number.isFinite(sec) || sec < 0) return mode === 'hhmmss' ? '00:00:00' : '0:00';
   const total = Math.floor(sec);
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
+  if (mode === 'hhmmss') {
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
   if (h > 0) {
     return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   }
@@ -38,6 +44,9 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
   showTimes = true,
   liveLabel = 'LIVE STREAM',
   compact = false,
+  formatMode = 'compact',
+  showRemaining = false,
+  cinemaAccent = false,
 }) => {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const latchTimerRef = useRef<number | null>(null);
@@ -163,14 +172,14 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
             style={{ left: `${hoverPct * 100}%` }}
             className="hidden md:block absolute -top-6 -translate-x-1/2 px-1.5 py-0.5 rounded bg-black/80 text-white text-[10px] font-medium tabular-nums pointer-events-none whitespace-nowrap border border-white/15"
           >
-            {formatTime(hoverPct * safeDuration)}
+            {formatTime(hoverPct * safeDuration, formatMode)}
           </div>
         )}
 
         <div className="relative w-full h-[4px] rounded-full bg-[var(--mica-seek-rail)] overflow-visible">
           <div
             style={{ width: `${progressPct}%` }}
-            className="h-full rounded-full bg-[var(--mica-seek-fill)]"
+            className={`h-full rounded-full ${cinemaAccent ? 'bg-[var(--mica-accent)]' : 'bg-[var(--mica-seek-fill)]'}`}
           />
           <div
             style={{ left: `${progressPct}%` }}
@@ -180,9 +189,13 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
       </div>
 
       {showTimes && (
-        <div className="flex items-center justify-between text-[11px] font-medium tabular-nums text-[var(--mica-text-secondary)]">
-          <span>{formatTime(displayedSec)}</span>
-          <span>{formatTime(safeDuration)}</span>
+        <div className={`flex items-center justify-between text-[11px] font-medium tabular-nums ${cinemaAccent ? 'text-white/90' : 'text-[var(--mica-text-secondary)]'}`}>
+          <span>{formatTime(displayedSec, formatMode)}</span>
+          <span>
+            {showRemaining
+              ? formatTime(Math.max(0, safeDuration - displayedSec), formatMode)
+              : formatTime(safeDuration, formatMode)}
+          </span>
         </div>
       )}
     </div>

@@ -459,7 +459,7 @@ const MicaShell: React.FC = () => {
                   key={tab.id}
                   type="button"
                   onClick={() => handleDockSelect(tab)}
-                  className={`relative z-10 h-11 rounded-full flex items-center justify-center gap-2 text-xs font-semibold transition-all duration-200 active:scale-95 cursor-pointer ${
+                  className={`mica-no-touch-mark relative z-10 h-11 rounded-full flex items-center justify-center gap-2 text-xs font-semibold transition-all duration-200 active:scale-95 cursor-pointer focus:outline-none ${
                     active
                       ? 'text-[var(--mica-accent)]'
                       : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'

@@ -803,9 +803,38 @@ unsafe extern "system" fn vlc_wnd_proc(
             }
         }
         WM_KEYDOWN => {
-            if wparam.0 == 0x1B {
+            if let Some(app) = VLC_APP_HANDLE.get() {
+                match wparam.0 {
+                    0x1B => {
+                        let _ = app.emit("vlc:escape", ());
+                        return LRESULT(0);
+                    }
+                    0x20 => {
+                        let _ = app.emit("vlc:toggle-play", ());
+                        return LRESULT(0);
+                    }
+                    0x27 => {
+                        let _ = app.emit("vlc:seek", 10i32);
+                        return LRESULT(0);
+                    }
+                    0x25 => {
+                        let _ = app.emit("vlc:seek", -10i32);
+                        return LRESULT(0);
+                    }
+                    0x46 => {
+                        let _ = app.emit("vlc:fullscreen", ());
+                        return LRESULT(0);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        0x020A => {
+            // WM_MOUSEWHEEL: high word of wparam is signed wheel delta
+            let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
+            if delta != 0 {
                 if let Some(app) = VLC_APP_HANDLE.get() {
-                    let _ = app.emit("vlc:escape", ());
+                    let _ = app.emit("vlc:wheel", if delta > 0 { 1i32 } else { -1i32 });
                 }
                 return LRESULT(0);
             }

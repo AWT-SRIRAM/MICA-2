@@ -255,3 +255,198 @@ export const MicaSettingsIcon: React.FC<MicaIconProps> = ({ size = 18, ...props 
     />
   </svg>
 );
+
+export const MicaArrowBackIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2Z" fill="currentColor" />
+  </svg>
+);
+
+export const MicaReplay10Icon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8Zm-1.1 11H10v-3.26l-1.01.31v-.69l1.82-.65h.09V16Zm4.27-1.78c0 .31-.04.58-.11.81-.07.23-.17.42-.31.57-.13.15-.29.26-.48.34-.19.08-.4.12-.63.12-.23 0-.43-.04-.62-.12-.19-.08-.35-.19-.48-.34-.13-.15-.24-.34-.31-.57-.07-.23-.11-.5-.11-.81v-.74c0-.31.04-.58.11-.81.07-.23.18-.42.31-.57.13-.15.29-.26.48-.34.19-.08.39-.12.62-.12.23 0 .44.04.63.12.19.08.35.19.48.34.13.15.24.34.31.57.07.23.11.5.11.81v.74Zm-.9-.85c0-.18-.02-.34-.05-.47a1.1 1.1 0 0 0-.14-.32.56.56 0 0 0-.23-.19.72.72 0 0 0-.31-.06c-.12 0-.22.02-.31.06a.56.56 0 0 0-.23.19 1.1 1.1 0 0 0-.14.32c-.03.13-.05.29-.05.47v.96c0 .18.02.34.05.47.03.13.08.24.14.32.06.09.14.15.23.19.09.04.19.06.31.06.12 0 .22-.02.31-.06a.56.56 0 0 0 .23-.19c.06-.09.11-.19.14-.32.03-.13.05-.29.05-.47v-.96Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaForward10Icon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M4 13c0 4.42 3.58 8 8 8s8-3.58 8-8h-2c0 3.31-2.69 6-6 6s-6-2.69-6-6 2.69-6 6-6v4l5-5-5-5v4c-4.42 0-8 3.58-8 8Zm6.9 3H10v-3.26l-1.01.31v-.69l1.82-.65h.09V16Zm4.27-1.78c0 .31-.04.58-.11.81-.07.23-.17.42-.31.57-.13.15-.29.26-.48.34-.19.08-.4.12-.63.12-.23 0-.43-.04-.62-.12-.19-.08-.35-.19-.48-.34-.13-.15-.24-.34-.31-.57-.07-.23-.11-.5-.11-.81v-.74c0-.31.04-.58.11-.81.07-.23.18-.42.31-.57.13-.15.29-.26.48-.34.19-.08.39-.12.62-.12.23 0 .44.04.63.12.19.08.35.19.48.34.13.15.24.34.31.57.07.23.11.5.11.81v.74Zm-.9-.85c0-.18-.02-.34-.05-.47a1.1 1.1 0 0 0-.14-.32.56.56 0 0 0-.23-.19.72.72 0 0 0-.31-.06c-.12 0-.22.02-.31.06a.56.56 0 0 0-.23.19 1.1 1.1 0 0 0-.14.32c-.03.13-.05.29-.05.47v.96c0 .18.02.34.05.47.03.13.08.24.14.32.06.09.14.15.23.19.09.04.19.06.31.06.12 0 .22-.02.31-.06a.56.56 0 0 0 .23-.19c.06-.09.11-.19.14-.32.03-.13.05-.29.05-.47v-.96Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaPlayIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path d="M8 5.14v14l11-7-11-7Z" fill="currentColor" />
+  </svg>
+);
+
+export const MicaPauseIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path d="M6 19h4V5H6v14Zm8-14v14h4V5h-4Z" fill="currentColor" />
+  </svg>
+);
+
+export const MicaSubtitlesIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2ZM4 12h4v2H4v-2Zm10 6H4v-2h10v2Zm6 0h-4v-2h4v2Zm0-4H10v-2h10v2Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaVolumeUpIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M3 9v6h4l5 5V4L7 9H3Zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02ZM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaVolumeMuteIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63Zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.796 8.796 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71ZM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3ZM12 4 9.91 6.09 12 8.18V4Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaFullscreenIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path d="M7 14H5v5h5v-2H7v-3Zm-2-4h2V7h3V5H5v5Zm12 7h-3v2h5v-5h-2v3ZM14 5v2h3v3h2V5h-5Z" fill="currentColor" />
+  </svg>
+);
+
+export const MicaFullscreenExitIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path d="M5 16h3v3h2v-5H5v2Zm3-8H5v2h5V5H8v3Zm6 11h2v-3h3v-2h-5v5Zm2-11V5h-2v5h5V8h-3Z" fill="currentColor" />
+  </svg>
+);
+
+export const MicaPipIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M19 11h-8v6h8v-6Zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2Zm-2 .02H3V4.97h18v14.05Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaMoreHorizIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2Zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2Zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaLockOpenIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M12 17c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2Zm6-9h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6h1.9c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2Zm0 12H6V10h12v10Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaLockIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2Zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2Zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaMusicNoteIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6Z" fill="currentColor" />
+  </svg>
+);
+
+export const MicaEqualizerIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path d="M7 18h2V6H7v12Zm4 4h2V2h-2v20Zm-8-8h2v-4H3v4Zm12 4h2V6h-2v12Zm4-8v4h2v-4h-2Z" fill="currentColor" />
+  </svg>
+);
+
+export const MicaAspectRatioIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M19 12h-2v3h-3v2h5v-5ZM7 9h3V7H5v5h2V9Zm14-6H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2Zm0 16.01H3V4.99h18v14.02Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaRotateScreenIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M16.48 2.52c3.27 1.55 5.61 4.72 5.97 8.48h1.5C23.44 4.84 18.29 0 12 0l-.66.03 3.81 3.81 1.33-1.32Zm-6.25-.77c-.59-.59-1.54-.59-2.12 0L1.75 8.11c-.59.59-.59 1.54 0 2.12l12.02 12.02c.59.59 1.54.59 2.12 0l6.36-6.36c.59-.59.59-1.54 0-2.12L10.23 1.75Zm4.6 19.44L2.81 9.17l6.36-6.36 12.02 12.02-6.36 6.36Zm-7.31.29C4.25 19.94 1.91 16.76 1.55 13H.05C.56 19.16 5.71 24 12 24l.66-.03-3.81-3.81-1.33 1.32Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaBrightnessIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M20 15.31 23.31 12 20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69ZM12 18V6c3.31 0 6 2.69 6 6s-2.69 6-6 6Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaSpeedIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="m20.38 8.57-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44Zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaLoopExchangeIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3ZM21 9l-3.99-4v3H10v2h7.01v3L21 9Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaInfoIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2Zm1 15h-2v-6h2v6Zm0-8h-2V7h2v2Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaTranslateIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="m12.87 15.07-2.54-2.51.03-.03A17.52 17.52 0 0 0 14.07 6H17V4h-7V2H8v2H1v1.99h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04ZM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12Zm-2.62 7 1.62-4.33L19.12 17h-3.24Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const MicaSyncIcon: React.FC<MicaIconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
+    <path
+      d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8Zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3Z"
+      fill="currentColor"
+    />
+  </svg>
+);

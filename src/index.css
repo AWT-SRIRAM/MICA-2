@@ -412,6 +412,12 @@ input[type="range"].mica-range:hover::-webkit-slider-thumb {
   -webkit-backdrop-filter: blur(12px) saturate(180%);
 }
 
+.mica-no-touch-mark {
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  outline: none;
+}
+
 /* Transparent WebView2 Canvas when Native libmpv Video Renders Behind UI */
 html.cinema-active,
 html.cinema-active body,
