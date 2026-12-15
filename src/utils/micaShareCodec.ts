@@ -85,16 +85,13 @@ export async function encodeMicaSongShareClient(track: {
     track.id?.startsWith('ytmusic:') || track.id?.startsWith('invidious:')
       ? cleanTabField(track.id.split(':')[1] || '')
       : '';
-  const payload = `${title}\t${artist}\t${thumb}\t${videoId}`;
+  // Omit bulky artwork URL so MICA's github.io share link stays compact
+  const payload = `${title}\t${artist}\t\t${videoId}`;
   const token = await deflateRawBase64Url(payload);
   const code = `MICA:SONG:${token}`;
-  const origin =
-    typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
-      ? window.location.origin
-      : 'https://mica-gateway.tgbsri2006.workers.dev';
-  const shareUrl = `${origin}/#s=${token}`;
+  const shareUrl = `https://awt-sriram.github.io/MICA/s/#${token}`;
   const caption = `Now playing: ${title} - ${artist}`;
-  return { code, caption, fullShareText: `${caption}\n${shareUrl}\n${code}` };
+  return { code, caption, fullShareText: `${caption}\n${shareUrl}` };
 }
 
 export async function encodeMicaPlaylistShareClient(playlist: {

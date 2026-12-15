@@ -287,7 +287,13 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
   const reported30sRef = useRef<string | null>(null);
   const reported70Ref = useRef<string | null>(null);
-  const precomputedSongShareRef = useRef<{ id: string; text: string; url: string; title: string } | null>(null);
+  const precomputedSongShareRef = useRef<{
+    id: string;
+    text: string;
+    caption: string;
+    url: string;
+    title: string;
+  } | null>(null);
   const currentTimeRef = useRef(0);
   const durationRef = useRef(0);
   const didHandleBootDeepLinkRef = useRef(false);
@@ -1326,20 +1332,25 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [notify]);
 
   // Exact MICA Android raw-deflate Share Codec (MICA:SONG: & MICA:PLAYLIST:)
-  const copyShareText = useCallback(async (text: string, title: string, shareUrl?: string) => {
-    if (
-      typeof navigator !== 'undefined' &&
-      typeof navigator.share === 'function' &&
-      typeof window !== 'undefined' &&
-      window.innerWidth < 768
-    ) {
-      try {
-        await navigator.share({ title, text, ...(shareUrl ? { url: shareUrl } : {}) });
-        return true;
-      } catch (err) {
-        if ((err as { name?: string })?.name === 'AbortError') return false;
+  const copyShareText = useCallback(
+    async (text: string, title: string, shareUrl?: string, shareCaption?: string) => {
+      if (
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        typeof window !== 'undefined' &&
+        window.innerWidth < 768
+      ) {
+        try {
+          await navigator.share({
+            title,
+            text: shareCaption || text,
+            ...(shareUrl ? { url: shareUrl } : {}),
+          });
+          return true;
+        } catch (err) {
+          if ((err as { name?: string })?.name === 'AbortError') return false;
+        }
       }
-    }
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       try {
         await navigator.clipboard.writeText(text);
@@ -1380,21 +1391,22 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const cached = precomputedSongShareRef.current;
         let fullShareText = '';
+        let shareCaption = '';
         let shareUrl: string | undefined;
         if (cached && cached.id === track.id) {
           fullShareText = cached.text;
+          shareCaption = cached.caption;
           shareUrl = cached.url;
         } else {
           const encoded = await encodeMicaSongShareClient(track);
           fullShareText = encoded.fullShareText;
-          const tokenMatch = /#s=([A-Za-z0-9_-]+)/.exec(fullShareText);
-          const origin =
-            typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
-              ? window.location.origin
-              : 'https://mica-gateway.tgbsri2006.workers.dev';
-          shareUrl = tokenMatch ? `${origin}/#s=${tokenMatch[1]}` : undefined;
+          shareCaption = encoded.caption;
+          const linkMatch = /https:\/\/awt-sriram\.github\.io\/MICA\/s\/#[A-Za-z0-9_-]+/.exec(
+            fullShareText
+          );
+          shareUrl = linkMatch ? linkMatch[0] : undefined;
         }
-        const copied = await copyShareText(fullShareText, track.title, shareUrl);
+        const copied = await copyShareText(fullShareText, track.title, shareUrl, shareCaption);
         notify(
           copied ? `Shared "${track.title}" (link copied).` : `Share link ready for "${track.title}".`,
           'accent'
@@ -1487,15 +1499,14 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void encodeMicaSongShareClient(currentTrack)
       .then((encoded) => {
         if (!active) return;
-        const tokenMatch = /#s=([A-Za-z0-9_-]+)/.exec(encoded.fullShareText);
-        const origin =
-          typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
-            ? window.location.origin
-            : 'https://mica-gateway.tgbsri2006.workers.dev';
+        const linkMatch = /https:\/\/awt-sriram\.github\.io\/MICA\/s\/#[A-Za-z0-9_-]+/.exec(
+          encoded.fullShareText
+        );
         precomputedSongShareRef.current = {
           id: currentTrack.id,
           text: encoded.fullShareText,
-          url: tokenMatch ? `${origin}/#s=${tokenMatch[1]}` : origin,
+          caption: encoded.caption,
+          url: linkMatch ? linkMatch[0] : 'https://awt-sriram.github.io/MICA/',
           title: currentTrack.title,
         };
       })

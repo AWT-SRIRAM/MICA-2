@@ -55,7 +55,7 @@ export const PlayerDrawers: React.FC = () => {
   if (activeDrawer === 'none' || activeDrawer === 'eq') return null;
 
   const beginDrawerDrag = (x: number, y: number, target: HTMLElement | null) => {
-    if (target?.closest('button, input, a')) return;
+    if (target?.closest('input, textarea, select')) return;
     const atTop = (bodyScrollRef.current?.scrollTop ?? 0) <= 2;
     if (!atTop && target?.closest('[data-queue-scroll]')) return;
     swipeStartXRef.current = x;
@@ -68,8 +68,8 @@ export const PlayerDrawers: React.FC = () => {
     if (!isDrawerDragging) return;
     const dy = y - swipeStartYRef.current;
     const dx = x - swipeStartXRef.current;
-    if (dy > 0 && Math.abs(dx) <= dy + 16) {
-      setDrawerDragY(Math.min(340, dy));
+    if (dy > 8 && dy > Math.abs(dx) * 1.1) {
+      setDrawerDragY(Math.min(360, dy));
     } else if (dy <= 0) {
       setDrawerDragY(0);
     }
