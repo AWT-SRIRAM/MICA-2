@@ -32,12 +32,14 @@ import { MicaSeekBar } from '../components/MicaSeekBar';
 import { platformAdapter } from '../platform/adapter';
 import { mpvClient } from '../platform/mpvClient';
 import {
+  createBalancedBlocks,
   DEFAULT_SUBTITLE_STYLE,
   findActiveSubtitleText,
   parseSubtitleText,
   serializeCuesToSrt,
   SUBTITLE_PRESETS,
   type LocalSubtitleCue,
+  type SegmentItem,
   type SubtitleStyleConfig,
 } from '../utils/localSubtitles';
 
@@ -141,6 +143,21 @@ export const DesktopCinemaView: React.FC = () => {
   const [onlineSubs, setOnlineSubs] = useState<OnlineSubResult[]>([]);
   const [onlineSubLoading, setOnlineSubLoading] = useState(false);
   const [translatedSubLine, setTranslatedSubLine] = useState<string>('');
+  const [asrProvider, setAsrProvider] = useState<'groq' | 'deepgram'>(() => {
+    try {
+      return localStorage.getItem('mica:asr-provider') === 'deepgram' ? 'deepgram' : 'groq';
+    } catch {
+      return 'groq';
+    }
+  });
+  const [asrApiKey, setAsrApiKey] = useState<string>(() => {
+    try {
+      return localStorage.getItem('mica:asr-key') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [transcribing, setTranscribing] = useState(false);
 
   // Cinema playback state
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1472,7 +1489,30 @@ export const DesktopCinemaView: React.FC = () => {
                       <button
                         key={osub.id}
                         type="button"
-                        onClick={() => {
+                        onClick={async () => {
+                          try {
+                            const r = await fetch(osub.downloadUrl);
+                            if (r.ok) {
+                              const rawText = await r.text();
+                              const cues = parseSubtitleText(rawText, true);
+                              if (cues.length > 0) {
+                                setPrimaryCues(cues);
+                                setActiveSubName(osub.title);
+                                setSubtitlesEnabled(true);
+                                if (useNativeMpv) {
+                                  const tempPath = await platformAdapter.invokeDesktop<string>(
+                                    'library_write_temp_subtitle',
+                                    { content: serializeCuesToSrt(cues) }
+                                  );
+                                  await mpvClient.addSubtitle(tempPath);
+                                }
+                                showFeedback(`Subtitle: ${osub.language} (${cues.length} cues)`);
+                                return;
+                              }
+                            }
+                          } catch {
+                            // fallback below
+                          }
                           if (useNativeVlc) {
                             void platformAdapter.invokeDesktop('vlc_command', {
                               cmd: 'add_subtitle',
@@ -1487,6 +1527,91 @@ export const DesktopCinemaView: React.FC = () => {
                         {osub.title} · {osub.language}
                       </button>
                     ))}
+
+                    {/* SRM_ONLINE_BOT Auto-Transcribe Video */}
+                    <div className="pt-2 border-t border-white/10 space-y-1.5">
+                      <div className="text-[11px] text-white/60 font-medium">
+                        Auto-Transcribe (SRM Online Bot)
+                      </div>
+                      <div className="flex gap-1.5">
+                        <select
+                          aria-label="ASR Provider"
+                          value={asrProvider}
+                          onChange={(e) => {
+                            const p = e.target.value === 'deepgram' ? 'deepgram' : 'groq';
+                            setAsrProvider(p);
+                            try {
+                              localStorage.setItem('mica:asr-provider', p);
+                            } catch {
+                              // ignore
+                            }
+                          }}
+                          className="px-2 py-1 rounded-lg bg-white/10 text-[11px] text-white"
+                        >
+                          <option value="groq">Groq Whisper</option>
+                          <option value="deepgram">Deepgram</option>
+                        </select>
+                        <input
+                          type="password"
+                          value={asrApiKey}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setAsrApiKey(v);
+                            try {
+                              localStorage.setItem('mica:asr-key', v);
+                            } catch {
+                              // ignore
+                            }
+                          }}
+                          placeholder="API Key"
+                          className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-white/10 text-[11px] text-white placeholder:text-white/40"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={transcribing || !asrApiKey.trim()}
+                        onClick={async () => {
+                          if (!activeVideo || transcribing) return;
+                          setTranscribing(true);
+                          try {
+                            const res = await platformAdapter.invokeDesktop<{
+                              provider: string;
+                              language: string;
+                              segments: SegmentItem[];
+                            }>('media_transcribe_subtitles', {
+                              videoPath: activeVideo.path,
+                              provider: asrProvider,
+                              apiKey: asrApiKey.trim(),
+                              language: 'auto',
+                            });
+                            const cues = createBalancedBlocks(res.segments || [], 38);
+                            if (cues.length === 0) {
+                              notify('No speech detected for transcription.', 'error');
+                              return;
+                            }
+                            setPrimaryCues(cues);
+                            setActiveSubName(`SRM Bot (${res.language.toUpperCase()})`);
+                            setSubtitlesEnabled(true);
+                            if (useNativeMpv) {
+                              const tempPath = await platformAdapter.invokeDesktop<string>(
+                                'library_write_temp_subtitle',
+                                { content: serializeCuesToSrt(cues) }
+                              );
+                              await mpvClient.addSubtitle(tempPath);
+                            }
+                            showFeedback(`Transcribed ${cues.length} cues`);
+                          } catch (err) {
+                            notify(err instanceof Error ? err.message : 'Transcription failed.', 'error');
+                          } finally {
+                            setTranscribing(false);
+                          }
+                        }}
+                        className="w-full py-1.5 rounded-lg bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-[11px] font-semibold disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5"
+                      >
+                        {transcribing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                        {transcribing ? 'Transcribing…' : 'Transcribe Video'}
+                      </button>
+                    </div>
                     {activeSubtitleText ? (
                       <div className="space-y-1">
                         <button

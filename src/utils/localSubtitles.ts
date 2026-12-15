@@ -254,6 +254,134 @@ function formatSrtTime(sec: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms).padStart(3, '0')}`;
 }
 
+export interface WordItem {
+  word: string;
+  start: number;
+  end: number;
+}
+
+export interface SegmentItem {
+  text: string;
+  start: number;
+  end: number;
+  words?: WordItem[];
+}
+
+export function createBalancedBlocks(
+  segments: SegmentItem[],
+  maxCharsPerLine = 38
+): LocalSubtitleCue[] {
+  const allWords: WordItem[] = [];
+  for (const seg of segments) {
+    if (seg.words && seg.words.length > 0) {
+      for (const w of seg.words) {
+        const wordStr = (w.word || '').trim();
+        if (!wordStr) continue;
+        allWords.push({ word: wordStr, start: Number(w.start || 0), end: Number(w.end || 0) });
+      }
+    } else if (seg.text && seg.text.trim()) {
+      const rawWords = seg.text.trim().split(/\s+/);
+      const dur = Math.max(0.1, seg.end - seg.start);
+      const perWord = dur / Math.max(1, rawWords.length);
+      for (let i = 0; i < rawWords.length; i++) {
+        const ws = seg.start + i * perWord;
+        allWords.push({ word: rawWords[i], start: ws, end: ws + perWord });
+      }
+    }
+  }
+  if (allWords.length === 0) return [];
+
+  const blocks: LocalSubtitleCue[] = [];
+  let curWords: string[] = [];
+  let curStart: number | null = null;
+  let curEnd = 0;
+
+  for (const w of allWords) {
+    if (curStart === null) {
+      curWords = [w.word];
+      curStart = w.start;
+      curEnd = w.end;
+      continue;
+    }
+    const silenceGap = w.start - curEnd;
+    const candidate = [...curWords, w.word];
+    const split = splitBalancedTwoLines(candidate.join(' '), maxCharsPerLine);
+    const lines = split.split('\n');
+    const fitsTwoLines =
+      lines.length <= 2 && lines.every((l) => l.length <= maxCharsPerLine);
+    const prevEndedSentence = /[.!?]$/.test(curWords[curWords.length - 1]);
+    const durationOk = w.end - curStart <= 7.0;
+
+    if (
+      silenceGap > 0.4 ||
+      !fitsTwoLines ||
+      !durationOk ||
+      (prevEndedSentence && curWords.join(' ').length > 15)
+    ) {
+      blocks.push({
+        startSec: curStart,
+        endSec: curEnd,
+        text: splitBalancedTwoLines(curWords.join(' '), maxCharsPerLine),
+      });
+      curWords = [w.word];
+      curStart = w.start;
+      curEnd = w.end;
+    } else {
+      curWords.push(w.word);
+      curEnd = w.end;
+    }
+  }
+
+  if (curWords.length > 0 && curStart !== null) {
+    blocks.push({
+      startSec: curStart,
+      endSec: curEnd,
+      text: splitBalancedTwoLines(curWords.join(' '), maxCharsPerLine),
+    });
+  }
+  return applyTimingRules(blocks);
+}
+
+export function applyTimingRules(
+  blocks: LocalSubtitleCue[],
+  offset = 0.12,
+  maxCps = 20.0
+): LocalSubtitleCue[] {
+  if (blocks.length === 0) return [];
+  const adjusted = blocks
+    .map((b) => {
+      const s = Math.max(0, b.startSec + offset);
+      const e = Math.max(s + 0.1, b.endSec + offset + 0.15);
+      return { startSec: s, endSec: e, text: b.text };
+    })
+    .sort((a, b) => a.startSec - b.startSec);
+
+  for (let i = 0; i < adjusted.length; i++) {
+    const cur = adjusted[i];
+    const charCount = cur.text.replace(/\n/g, ' ').length;
+    const nextStart = i + 1 < adjusted.length ? adjusted[i + 1].startSec : null;
+    let e = cur.endSec;
+    const dur = e - cur.startSec;
+    if (dur > 0 && maxCps > 0 && charCount / dur > maxCps) {
+      const needed = charCount / maxCps;
+      const extra = Math.min(1.5, needed - dur);
+      e += Math.max(0, extra);
+    }
+    if (e - cur.startSec < 1.0) e = cur.startSec + 1.0;
+    if (e - cur.startSec > 7.0) e = cur.startSec + 7.0;
+    if (nextStart !== null) {
+      const maxEnd = nextStart - 0.08;
+      if (e > maxEnd) {
+        if (maxEnd > cur.startSec + 0.15) e = maxEnd;
+        else if (nextStart > cur.startSec + 0.05) e = nextStart - 0.02;
+        else e = cur.startSec + 0.1;
+      }
+    }
+    cur.endSec = e;
+  }
+  return adjusted;
+}
+
 export function serializeCuesToSrt(cues: LocalSubtitleCue[]): string {
   return cues
     .map(

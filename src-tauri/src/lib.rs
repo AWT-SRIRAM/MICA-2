@@ -871,6 +871,263 @@ fn library_write_temp_subtitle(content: String) -> Result<String, String> {
     Ok(dest.to_string_lossy().to_string())
 }
 
+fn find_ffmpeg_exe() -> Option<PathBuf> {
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let cand = dir.join("ffmpeg.exe");
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        let winget_root = PathBuf::from(local).join("Microsoft").join("WinGet").join("Packages");
+        if winget_root.is_dir() {
+            for entry in WalkDir::new(&winget_root).max_depth(4).into_iter().flatten() {
+                if entry.file_type().is_file()
+                    && entry
+                        .file_name()
+                        .to_str()
+                        .map(|n| n.eq_ignore_ascii_case("ffmpeg.exe"))
+                        .unwrap_or(false)
+                {
+                    return Some(entry.into_path());
+                }
+            }
+        }
+    }
+    None
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TranscribeWord {
+    pub word: String,
+    pub start: f64,
+    pub end: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TranscribeSegment {
+    pub text: String,
+    pub start: f64,
+    pub end: f64,
+    pub words: Vec<TranscribeWord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TranscribeResponse {
+    pub provider: String,
+    pub language: String,
+    pub segments: Vec<TranscribeSegment>,
+}
+
+#[tauri::command]
+async fn media_transcribe_subtitles(
+    video_path: String,
+    provider: String,
+    api_key: String,
+    language: Option<String>,
+) -> Result<TranscribeResponse, String> {
+    let key = api_key.trim().to_string();
+    if key.is_empty() {
+        return Err("API key is required for transcription.".to_string());
+    }
+    let src = PathBuf::from(&video_path);
+    if !src.is_file() {
+        return Err("Video file not found.".to_string());
+    }
+    let ffmpeg = find_ffmpeg_exe()
+        .ok_or_else(|| "FFmpeg not found on this PC. Install FFmpeg to extract audio.".to_string())?;
+
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let temp_dir = std::env::temp_dir().join("mica_subs");
+    let _ = std::fs::create_dir_all(&temp_dir);
+    let audio_path = temp_dir.join(format!("mica_audio_{ts}.mp3"));
+
+    let status = tokio::process::Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-i",
+            &video_path,
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-b:a",
+            "64k",
+        ])
+        .arg(&audio_path)
+        .output()
+        .await
+        .map_err(|e| format!("Failed to run FFmpeg: {e}"))?;
+
+    if !status.status.success() || !audio_path.is_file() {
+        return Err("FFmpeg audio extraction failed.".to_string());
+    }
+
+    let bytes = std::fs::read(&audio_path).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&audio_path);
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(180))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let prov = provider.trim().to_ascii_lowercase();
+    if prov == "deepgram" {
+        let mut url = "https://api.deepgram.com/v1/listen?model=nova-2&smart_format=true&punctuate=true&utterances=true".to_string();
+        if let Some(ref lang) = language {
+            if !lang.trim().is_empty() && lang != "auto" {
+                url.push_str(&format!("&language={}", lang.trim()));
+            } else {
+                url.push_str("&detect_language=true");
+            }
+        } else {
+            url.push_str("&detect_language=true");
+        }
+
+        let resp = client
+            .post(&url)
+            .header("Authorization", format!("Token {key}"))
+            .header("Content-Type", "audio/mpeg")
+            .body(bytes)
+            .send()
+            .await
+            .map_err(|e| format!("Deepgram request failed: {e}"))?;
+        if !resp.status().is_success() {
+            let txt = resp.text().await.unwrap_or_default();
+            return Err(format!("Deepgram API error: {}", &txt[..txt.len().min(200)]));
+        }
+        let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+        let alt = &json["results"]["channels"][0]["alternatives"][0];
+        let words: Vec<TranscribeWord> = alt["words"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|w| {
+                let word = w["punctuated_word"]
+                    .as_str()
+                    .or_else(|| w["word"].as_str())?
+                    .trim()
+                    .to_string();
+                if word.is_empty() {
+                    return None;
+                }
+                Some(TranscribeWord {
+                    word,
+                    start: w["start"].as_f64().unwrap_or(0.0),
+                    end: w["end"].as_f64().unwrap_or(0.0),
+                })
+            })
+            .collect();
+        let text = alt["transcript"].as_str().unwrap_or("").to_string();
+        let start = words.first().map(|w| w.start).unwrap_or(0.0);
+        let end = words.last().map(|w| w.end).unwrap_or(0.0);
+        return Ok(TranscribeResponse {
+            provider: "deepgram".to_string(),
+            language: json["results"]["channels"][0]["detected_language"]
+                .as_str()
+                .unwrap_or("en")
+                .to_string(),
+            segments: if words.is_empty() && text.is_empty() {
+                Vec::new()
+            } else {
+                vec![TranscribeSegment { text, start, end, words }]
+            },
+        });
+    }
+
+    // Default: Groq Whisper large-v3-turbo (SRM_ONLINE_BOT primary ASR)
+    let file_part = reqwest::multipart::Part::bytes(bytes)
+        .file_name("audio.mp3")
+        .mime_str("audio/mpeg")
+        .map_err(|e| e.to_string())?;
+    let mut form = reqwest::multipart::Form::new()
+        .text("model", "whisper-large-v3-turbo")
+        .text("response_format", "verbose_json")
+        .text("timestamp_granularities[]", "word")
+        .text("timestamp_granularities[]", "segment")
+        .text("temperature", "0")
+        .part("file", file_part);
+    if let Some(ref lang) = language {
+        if !lang.trim().is_empty() && lang != "auto" {
+            form = form.text("language", lang.trim().to_string());
+        }
+    }
+
+    let resp = client
+        .post("https://api.groq.com/openai/v1/audio/transcriptions")
+        .header("Authorization", format!("Bearer {key}"))
+        .multipart(form)
+        .send()
+        .await
+        .map_err(|e| format!("Groq request failed: {e}"))?;
+    if !resp.status().is_success() {
+        let txt = resp.text().await.unwrap_or_default();
+        return Err(format!("Groq API error: {}", &txt[..txt.len().min(200)]));
+    }
+    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    let detected = json["language"].as_str().unwrap_or("en").to_string();
+    let words: Vec<TranscribeWord> = json["words"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|w| {
+            let word = w["word"].as_str()?.trim().to_string();
+            if word.is_empty() {
+                return None;
+            }
+            Some(TranscribeWord {
+                word,
+                start: w["start"].as_f64().unwrap_or(0.0),
+                end: w["end"].as_f64().unwrap_or(0.0),
+            })
+        })
+        .collect();
+
+    let segments = if !words.is_empty() {
+        let start = words.first().map(|w| w.start).unwrap_or(0.0);
+        let end = words.last().map(|w| w.end).unwrap_or(0.0);
+        vec![TranscribeSegment {
+            text: json["text"].as_str().unwrap_or("").to_string(),
+            start,
+            end,
+            words,
+        }]
+    } else {
+        json["segments"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|s| {
+                let text = s["text"].as_str()?.trim().to_string();
+                if text.is_empty() {
+                    return None;
+                }
+                Some(TranscribeSegment {
+                    text,
+                    start: s["start"].as_f64().unwrap_or(0.0),
+                    end: s["end"].as_f64().unwrap_or(0.0),
+                    words: Vec::new(),
+                })
+            })
+            .collect()
+    };
+
+    Ok(TranscribeResponse {
+        provider: "groq".to_string(),
+        language: detected,
+        segments,
+    })
+}
+
 #[tauri::command]
 fn shield_embed_open(
     app: AppHandle,
@@ -1474,6 +1731,7 @@ pub fn run() {
             library_find_subtitles,
             library_read_subtitle,
             library_write_temp_subtitle,
+            media_transcribe_subtitles,
             shield_embed_open,
             shield_embed_set_bounds,
             shield_embed_hide,
