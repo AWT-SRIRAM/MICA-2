@@ -24,12 +24,12 @@
 
 | Experience | Highlights |
 | :--- | :--- |
-| 🎬 **Video Cinema (PC)** | Transparent **`libmpv` (`gpu-next` · `D3D11VA`)** behind Liquid Glass HUD + bundled **`libVLC` (`3.0.21`)** fallback for `.mkv`, `.mp4`, `.avi`, `.mov`, `.webm`, `.ts`, `.hevc`, dual `.srt`/`.vtt`/`.ass` (`Montserrat`) + online subtitle search/translation, **200% audio boost**, `1.0x`/`1.5x` speed preset, single-instance PiP, true borderless fullscreen, & Windows Mica vibrancy |
-| 🎵 **Music Hub** | 4-tab MICA shell (**Video · Music · Search · Library**), Tamil Quick Picks, **Random Tamil Dice**, **10-Band Audio EQ**, Stop & Seek dock controls, & Windows SMTC media keys |
+| 🎬 **Video Cinema (PC)** | Transparent **`libmpv` (`gpu-next`)** behind Liquid Glass HUD + bundled **`libVLC`** fallback, **Allow Videos Folder** with native Windows frame thumbnails, cold & warm **Open With MICA**, dual `.srt`/`.vtt`/`.ass` (`Montserrat`) subtitles, **200% audio boost**, `1.0x`/`1.5x` speed preset, single-instance PiP, true borderless fullscreen, & Windows Mica vibrancy |
+| 🎵 **Music Hub** | Spotify-style 3-column layout (**Left Sidebar · Center Workspace · Mobile-Display Right Now-Playing Panel**), Tamil Quick Picks, **Random Tamil Dice**, Stop & Seek controls, bi-directional Video/Music focus lock, & Windows SMTC media keys |
 | 📻 **Kodai 100.5 FM & Radio** | Instant 1-tap **[Kodai 100.5 FM](https://mica-gateway.tgbsri2006.workers.dev/kodai)** + 40,000+ live global stations |
 | 🛡️ **MICA Shield Browser** | Powered by **Brave `adblock-rust`** (`0.13`) + YouTube cosmetic ad-skipping, 60fps floating PiP, & audio-only background mode |
 | 👥 **Library & MICA JAM** | Liked Songs, Playlists with 2×2 artwork mosaics, real-time **Jam Sync** rooms, History, & JSON Library Backup |
-| 💎 **5 MICA Themes & AI Access** | **MICA Rose (Default)**, **Dark Liquid Glass**, **White Liquid Glass**, **Dark**, & **Light**, plus 6-digit AI Access gate |
+| 💎 **Themes, Updates & AI** | **5-Theme Dropdown** (**MICA Rose Default**, **Dark Liquid Glass**, **White Liquid Glass**, **Dark**, **Light**), **One-Click PC App Updater** in Settings, & 6-digit AI Access gate |
 
 ---
 
@@ -37,7 +37,7 @@
 
 | Platform | Version | Details | Link |
 | :--- | :--- | :--- | :--- |
-| **Windows 10/11 PC** | `v1.2.2` | Zero-setup `.exe` / `.msi` (Transparent `libmpv` + `libVLC` + Brave `adblock-rust` + Windows Mica + Auto-Updater) | [**Download `MICA_1.2.2_x64-setup.exe`**](https://github.com/AWT-SRIRAM/MICA-2/releases/download/v1.2.2/MICA_1.2.2_x64-setup.exe) |
+| **Windows 10/11 PC** | `v1.2.2` | Zero-setup `.exe` (Transparent `libmpv` + `libVLC` + Brave `adblock-rust` + Windows Mica + Auto-Updater) | [**Download `MICA_1.2.2_x64-setup.exe`**](https://github.com/AWT-SRIRAM/MICA-2/releases/download/v1.2.2/MICA_1.2.2_x64-setup.exe) |
 | **Web Player (PWA)** | Live | Desktop & Mobile Browsers | [**Launch Web Player**](https://mica-gateway.tgbsri2006.workers.dev) |
 | **Kodai 100.5 FM** | Live | Direct 1-tap Radio Stream | [**Listen Live**](https://mica-gateway.tgbsri2006.workers.dev/kodai) |
 | **Android App** | `v1.1.0.18` | Native Kotlin + LibVLC + Liquid Glass | [**AWT-SRIRAM/MICA**](https://github.com/AWT-SRIRAM/MICA) |
