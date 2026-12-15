@@ -190,9 +190,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
     }, [query, provider, isMicaShareCode, isYouTubePlaylistUrl, addSearchHistory]);
 
   return (
-    <div className="space-y-6 pb-10">
-      <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">Search</h1>
-
+    <div className="space-y-4 pb-10">
       {/* Search Bar */}
       <div className="flex flex-col md:flex-row gap-3">
         <form

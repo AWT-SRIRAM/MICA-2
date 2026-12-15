@@ -320,26 +320,24 @@ const MicaShell: React.FC = () => {
         {!isVideoFullscreen ? (
           <aside
             aria-label="Primary MICA navigation"
-            className="hidden md:flex w-[224px] shrink-0 mica-sidebar border-r border-[var(--mica-border)] flex-col justify-between p-3 z-20"
+            className="hidden md:flex w-[184px] shrink-0 mica-sidebar border-r border-[var(--mica-border)] flex-col justify-between p-2.5 z-20"
           >
-            <div className="space-y-4">
+            <div className="space-y-2">
               <button
                 type="button"
                 onClick={() => setActiveView('home')}
-                className="flex items-center gap-2.5 px-2 py-1.5 text-left cursor-pointer group w-full"
+                title="MICA"
+                className="flex items-center justify-center py-1 cursor-pointer group w-full"
               >
                 <div className="w-8 h-8 rounded-xl overflow-hidden bg-black border border-[var(--mica-border-strong)] group-hover:border-[var(--mica-accent)] transition-colors shrink-0">
                   <img src="/mica-logo.png" alt="MICA" className="w-full h-full object-cover" />
                 </div>
-                <span className="font-display text-base font-bold tracking-tight text-[var(--mica-text)]">
-                  MICA
-                </span>
               </button>
 
               <nav className="space-y-1">
                 {(
                   [
-                    { id: 'home', label: 'Home', icon: MicaMusicDockIcon },
+                    { id: 'home', label: 'Music', icon: MicaMusicDockIcon },
                     { id: 'search', label: 'Search', icon: MicaSearchDockIcon },
                     ...(platformAdapter.isDesktop
                       ? [{ id: 'local-cinema' as ActiveView, label: 'Local Videos', icon: MicaVideoDockIcon }]
@@ -367,7 +365,7 @@ const MicaShell: React.FC = () => {
                         }
                         setActiveView(item.id);
                       }}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
+                      className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
                         active
                           ? 'mica-selected-glass text-[var(--mica-accent)] shadow-sm'
                           : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
