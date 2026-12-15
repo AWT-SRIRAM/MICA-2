@@ -11,26 +11,47 @@ interface TrackArtworkProps {
   size?: 'sm' | 'md' | 'lg';
 }
 
+const DIRECT_CDN_HOSTS = [
+  'i.ytimg.com/',
+  'c.saavncdn.com/',
+  'lh3.googleusercontent.com/',
+  'yt3.ggpht.com/',
+  'mzstatic.com/',
+];
+
+function isDirectCdn(url: string): boolean {
+  const lower = url.toLowerCase();
+  return DIRECT_CDN_HOSTS.some((h) => lower.includes(h));
+}
+
 function resolveArtworkCandidate(src?: string, trackId?: string, stage = 0): string {
-  if (stage === 0 && src) {
-    if (src.startsWith('/api/')) {
-      return resolveGatewayUrl(src);
-    }
-    if (
-      src.startsWith('/') ||
-      src.startsWith('data:') ||
-      src.startsWith('blob:') ||
-      src.includes('i.ytimg.com/')
-    ) {
+  if (src) {
+    if (stage === 0) {
+      if (src.startsWith('/api/')) {
+        return resolveGatewayUrl(src);
+      }
+      if (
+        src.startsWith('/') ||
+        src.startsWith('data:') ||
+        src.startsWith('blob:') ||
+        isDirectCdn(src)
+      ) {
+        return src;
+      }
+      if (src.startsWith('https://') || src.startsWith('http://')) {
+        return resolveGatewayUrl(`/api/music/artwork?url=${encodeURIComponent(src)}`);
+      }
       return src;
     }
-    if (src.startsWith('https://') || src.startsWith('http://')) {
-      return resolveGatewayUrl(`/api/music/artwork?url=${encodeURIComponent(src)}`);
+
+    if (stage === 1 && (src.startsWith('https://') || src.startsWith('http://'))) {
+      return isDirectCdn(src)
+        ? resolveGatewayUrl(`/api/music/artwork?url=${encodeURIComponent(src)}`)
+        : src;
     }
-    return src;
   }
 
-  if (stage <= 1 && trackId) {
+  if (stage <= 2 && trackId) {
     const ytMatch = trackId.match(/(?:yt:|ytmusic:)([a-zA-Z0-9_-]{11})/);
     if (ytMatch) {
       return `https://i.ytimg.com/vi/${ytMatch[1]}/mqdefault.jpg`;
@@ -79,10 +100,12 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
       loading="lazy"
       referrerPolicy="no-referrer"
       onError={() => {
-        if (stage === 0 && trackId && /(?:yt:|ytmusic:)[a-zA-Z0-9_-]{11}/.test(trackId)) {
+        if (stage === 0 && src && (src.startsWith('https://') || src.startsWith('http://'))) {
           setStage(1);
-        } else {
+        } else if (stage < 2 && trackId && /(?:yt:|ytmusic:)[a-zA-Z0-9_-]{11}/.test(trackId)) {
           setStage(2);
+        } else {
+          setStage(3);
         }
       }}
       className={`object-cover ${className}`}

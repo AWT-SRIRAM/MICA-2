@@ -141,6 +141,7 @@ export const RightNowPlayingPanel: React.FC = () => {
         <div className="relative aspect-square w-full max-w-[260px] mx-auto rounded-2xl overflow-hidden border border-[var(--mica-border-strong)] bg-[var(--mica-surface)] shadow-xl">
           <TrackArtwork
             src={currentTrack.artworkUrl}
+            trackId={currentTrack.id}
             alt={currentTrack.title}
             className="w-full h-full"
           />
@@ -398,6 +399,7 @@ export const RightNowPlayingPanel: React.FC = () => {
                       >
                         <TrackArtwork
                           src={track.artworkUrl}
+                          trackId={track.id}
                           alt={track.title}
                           className="w-8 h-8 rounded-lg shrink-0"
                           size="sm"

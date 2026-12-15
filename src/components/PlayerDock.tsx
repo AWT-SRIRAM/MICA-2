@@ -195,6 +195,7 @@ export const PlayerDock: React.FC = () => {
               <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-[var(--mica-border)]">
                 <TrackArtwork
                   src={currentTrack.artworkUrl}
+                  trackId={currentTrack.id}
                   alt={currentTrack.title}
                   className="w-full h-full"
                   size="sm"
