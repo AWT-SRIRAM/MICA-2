@@ -47,8 +47,6 @@ const YOUTUBE_FEED_TABS = [
   { id: 'tamil-4k', label: 'Tamil 4K', query: 'Anirudh AR Rahman Tamil official 4K video song' },
   { id: 'trending', label: 'Trending Music', query: 'Trending official music videos 2025' },
   { id: 'concerts', label: 'Live Concerts', query: 'AR Rahman Anirudh live concert 4K' },
-  { id: 'hindi', label: 'Hindi Hits', query: 'Arijit Singh Pritam official 4K video song' },
-  { id: 'lofi', label: 'Lo-Fi & BGM', query: 'Tamil movie BGM orchestral lofi visuals' },
 ];
 
 type AspectMode = 'fit' | 'fill' | '16:9' | '4:3';
@@ -71,10 +69,18 @@ export const ShieldStreamView: React.FC = () => {
     pauseAudio,
     playTrack,
     seekTo,
+    isVideoFullscreen,
     notify,
   } = useMica();
 
-  const [backgroundContinuity, setBackgroundContinuity] = useState(true);
+  const [backgroundContinuity, setBackgroundContinuity] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mica:shield-bg-play') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [desktopShieldEmbedded, setDesktopShieldEmbedded] = useState(false);
   const [isCssFullscreen, setIsCssFullscreen] = useState(false);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
 
@@ -190,6 +196,18 @@ export const ShieldStreamView: React.FC = () => {
         // Audio/Video mutex: pause background music dock when launching Shield Video
         pauseAudio();
         setResolved(data);
+        // Apply Settings Video Quality preference
+        let preferredQuality = 'Auto HD';
+        try {
+          preferredQuality = localStorage.getItem('mica:video-quality') || 'Auto HD';
+        } catch {
+          // ignore
+        }
+        if (Array.isArray(data.qualities) && data.qualities.length > 0 && preferredQuality !== 'Auto HD') {
+          const targetNum = preferredQuality.replace(/\D/g, '');
+          const idx = data.qualities.findIndex((q) => q.label.includes(targetNum));
+          if (idx >= 0) setSelectedQualityIdx(idx);
+        }
         setUseShieldEmbed(
           data.kind === 'youtube-shield' && !(data.qualities && data.qualities.length > 0)
         );
@@ -270,19 +288,10 @@ export const ShieldStreamView: React.FC = () => {
     }
   }, []);
 
-  // Auto-resolve URL or run YouTube search when navigated here from Search/Home/Shorts
+  // Auto-resolve URL or run YouTube search when navigated here from Search/Home
   useEffect(() => {
     if (pendingShieldUrl) {
       const target = pendingShieldUrl.trim();
-      if (target === 'shorts') {
-        const shortsTab = YOUTUBE_FEED_TABS.find((t) => t.id === 'shorts') || YOUTUBE_FEED_TABS[1];
-        setActiveFeedTab('shorts');
-        setInput('');
-        setResolved(null);
-        void searchYouTube(shortsTab.query, true);
-        clearPendingShieldUrl();
-        return;
-      }
       setInput(target);
       const looksLikeUrl =
         /https?:\/\//i.test(target) ||
@@ -305,6 +314,50 @@ export const ShieldStreamView: React.FC = () => {
     initialFeedLoadedRef.current = true;
     void searchYouTube(YOUTUBE_FEED_TABS[0].query, true);
   }, [pendingShieldUrl, searchYouTube]);
+
+  // Sync Desktop Embedded Shield WebView bounds & hide cleanly on unmount/fullscreen
+  useEffect(() => {
+    if (!platformAdapter.isDesktop) return;
+    if (!desktopShieldEmbedded || isVideoFullscreen || !stageRef.current) {
+      void platformAdapter.invokeDesktop('shield_embed_hide').catch(() => {});
+      return;
+    }
+    const syncBounds = () => {
+      const el = stageRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      void platformAdapter
+        .invokeDesktop('shield_embed_set_bounds', {
+          x: Math.round(rect.left),
+          y: Math.round(rect.top),
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+          visible: rect.width > 40 && rect.height > 40,
+        })
+        .catch(() => {});
+    };
+    syncBounds();
+    const ro = new ResizeObserver(syncBounds);
+    ro.observe(stageRef.current);
+    window.addEventListener('resize', syncBounds);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', syncBounds);
+      void platformAdapter.invokeDesktop('shield_embed_hide').catch(() => {});
+    };
+  }, [desktopShieldEmbedded, isVideoFullscreen]);
+
+  // Mobile/Web Background Play ON by default: hand off audio when tab is hidden during iframe embed
+  useEffect(() => {
+    if (typeof document === 'undefined' || !backgroundContinuity) return;
+    const onVis = () => {
+      if (document.hidden && useShieldEmbed && resolved?.audioTrack) {
+        playTrack(resolved.audioTrack, [resolved.audioTrack]);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [backgroundContinuity, playTrack, resolved, useShieldEmbed]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -681,13 +734,30 @@ export const ShieldStreamView: React.FC = () => {
                   : resolved?.originalUrl?.startsWith('https://')
                     ? resolved.originalUrl
                     : 'https://www.youtube.com';
-              void platformAdapter
-                .invokeDesktop('shield_open_browser', { targetUrl: target })
-                .then(() => notify('Opened Brave adblock-rust Shield Browser.', 'accent'))
-                .catch(() => notify('Unable to open Shield Browser.', 'error'));
+              if (stageRef.current) {
+                const rect = stageRef.current.getBoundingClientRect();
+                setDesktopShieldEmbedded(true);
+                void platformAdapter
+                  .invokeDesktop('shield_embed_open', {
+                    targetUrl: target,
+                    x: Math.round(rect.left),
+                    y: Math.round(rect.top),
+                    width: Math.round(rect.width),
+                    height: Math.round(rect.height),
+                  })
+                  .then(() => notify('YouTube running inside MICA Shield.', 'accent'))
+                  .catch(() =>
+                    platformAdapter.invokeDesktop('shield_open_browser', { targetUrl: target })
+                  );
+              } else {
+                void platformAdapter
+                  .invokeDesktop('shield_open_browser', { targetUrl: target })
+                  .then(() => notify('Opened Brave adblock-rust Shield Browser.', 'accent'))
+                  .catch(() => notify('Unable to open Shield Browser.', 'error'));
+              }
             }}
             className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl mica-surface border border-[var(--mica-accent)]/40 text-xs font-semibold text-[var(--mica-accent)] hover:bg-[var(--mica-accent-soft)] whitespace-nowrap shrink-0 cursor-pointer"
-            title="Open in Native Brave adblock-rust Shield WebView2 Browser"
+            title="Open inside MICA Shield (Brave adblock-rust)"
           >
             <Shield className="w-4 h-4" />
             Brave Shield
@@ -748,7 +818,7 @@ export const ShieldStreamView: React.FC = () => {
             className={
               isCssFullscreen || isNativeFullscreen
                 ? 'fixed inset-0 z-[9999] w-screen h-[100dvh] bg-black flex items-center justify-center overflow-hidden'
-                : 'relative w-full aspect-video min-h-[210px] bg-black overflow-hidden rounded-t-2xl flex items-center justify-center'
+                : 'relative -mx-4 sm:mx-0 w-[calc(100%+2rem)] sm:w-full aspect-video min-h-[210px] bg-black overflow-hidden rounded-none sm:rounded-t-2xl flex items-center justify-center'
             }
           >
             {isCssFullscreen ? (
@@ -811,7 +881,7 @@ export const ShieldStreamView: React.FC = () => {
           {/* Inline HD Quality Pills + MICA Video Control Strip */}
           <div className="p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center gap-1.5">
-              {(['Auto HD', '1080p', '720p'] as const).map((qLabel) => {
+              {(['Auto HD', '2160p', '1080p', '720p'] as const).map((qLabel) => {
                 const matchIdx = resolved.qualities?.findIndex((q) =>
                   qLabel === 'Auto HD' ? true : q.label.includes(qLabel.replace('p', ''))
                 );
@@ -871,7 +941,17 @@ export const ShieldStreamView: React.FC = () => {
               ) : null}
               <button
                 type="button"
-                onClick={() => setBackgroundContinuity((v) => !v)}
+                onClick={() => {
+                  setBackgroundContinuity((v) => {
+                    const next = !v;
+                    try {
+                      localStorage.setItem('mica:shield-bg-play', String(next));
+                    } catch {
+                      // ignore
+                    }
+                    return next;
+                  });
+                }}
                 className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
                   backgroundContinuity
                     ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] border border-[var(--mica-accent)]/40'

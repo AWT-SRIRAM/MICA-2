@@ -35,6 +35,7 @@ import {
   DEFAULT_SUBTITLE_STYLE,
   findActiveSubtitleText,
   parseSubtitleText,
+  serializeCuesToSrt,
   SUBTITLE_PRESETS,
   type LocalSubtitleCue,
   type SubtitleStyleConfig,
@@ -208,7 +209,7 @@ export const DesktopCinemaView: React.FC = () => {
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     hideTimerRef.current = window.setTimeout(() => {
       if (openPanel === 'none') setControlsVisible(false);
-    }, 3000);
+    }, 2500);
   }, [openPanel]);
 
   const refreshVideos = useCallback(async () => {
@@ -317,7 +318,7 @@ export const DesktopCinemaView: React.FC = () => {
         const text = await platformAdapter.invokeDesktop<string>('library_read_subtitle', {
           subtitlePath: sub.path,
         });
-        const cues = parseSubtitleText(text);
+        const cues = parseSubtitleText(text, true);
         if (secondary) {
           setSecondaryCues(cues);
           setSecondarySubName(sub.name);
@@ -325,13 +326,20 @@ export const DesktopCinemaView: React.FC = () => {
           setPrimaryCues(cues);
           setActiveSubName(sub.name);
           setSubtitlesEnabled(true);
+          if (useNativeMpv && cues.length > 0) {
+            const tempPath = await platformAdapter.invokeDesktop<string>(
+              'library_write_temp_subtitle',
+              { content: serializeCuesToSrt(cues) }
+            );
+            await mpvClient.addSubtitle(tempPath);
+          }
         }
         showFeedback(`Subtitle: ${sub.name} (${cues.length} cues)`);
       } catch {
         notify(`Unable to read subtitle "${sub.name}".`, 'error');
       }
     },
-    [notify, showFeedback]
+    [notify, showFeedback, useNativeMpv]
   );
 
   const handleSubtitleFileUpload = (
@@ -342,7 +350,7 @@ export const DesktopCinemaView: React.FC = () => {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      const cues = parseSubtitleText(String(reader.result || ''));
+      const cues = parseSubtitleText(String(reader.result || ''), true);
       if (secondary) {
         setSecondaryCues(cues);
         setSecondarySubName(file.name);
@@ -350,6 +358,14 @@ export const DesktopCinemaView: React.FC = () => {
         setPrimaryCues(cues);
         setActiveSubName(file.name);
         setSubtitlesEnabled(true);
+        if (useNativeMpv && cues.length > 0) {
+          void platformAdapter
+            .invokeDesktop<string>('library_write_temp_subtitle', {
+              content: serializeCuesToSrt(cues),
+            })
+            .then((tempPath) => mpvClient.addSubtitle(tempPath))
+            .catch(() => {});
+        }
       }
       showFeedback(`Loaded ${file.name} (${cues.length} cues)`);
     };
@@ -978,22 +994,25 @@ export const DesktopCinemaView: React.FC = () => {
           className={`flex-1 min-h-0 flex flex-col overflow-hidden ${
             useNativeMpv ? 'bg-transparent' : 'bg-black'
           } select-none ${
+            (isVideoFullscreen || isFullscreen) && !controlsVisible ? 'cursor-none' : ''
+          } ${
             isVideoFullscreen || isFullscreen
               ? 'fixed inset-0 z-50 w-screen h-screen rounded-none border-0'
-              : 'rounded-2xl border border-[var(--mica-accent)]/40'
+              : 'rounded-2xl border border-white/10'
           }`}
         >
-          {/* Band 1: Non-Overlapping Cinema Top Bar */}
-          {!locked && (!(isVideoFullscreen || isFullscreen) || controlsVisible) ? (
-            <div className="h-12 shrink-0 px-3.5 bg-[#10090D]/85 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-3">
+          {/* Band 1: Windows 11 Media Player–Style Auto-Hiding Top Scrim */}
+          {!locked ? (
+            <div
+              className={`h-12 shrink-0 px-4 bg-gradient-to-b from-black/80 to-transparent flex items-center justify-between gap-3 transition-opacity duration-200 ${
+                !controlsVisible && isPlaying && openPanel === 'none'
+                  ? 'opacity-0 pointer-events-none'
+                  : 'opacity-100'
+              }`}
+            >
               <div className="flex items-center gap-2.5 min-w-0">
                 <Film className="w-4 h-4 text-[var(--mica-accent)] shrink-0" />
-                <div className="min-w-0 flex items-center gap-2">
-                  <span className="text-sm font-semibold text-white truncate">{activeVideo.title}</span>
-                  <span className="px-2 py-0.5 rounded-full bg-[var(--mica-accent)]/15 border border-[var(--mica-accent)]/35 text-[10px] font-semibold text-[var(--mica-accent)] shrink-0">
-                    {useNativeMpv ? 'libmpv' : useNativeVlc ? 'libVLC' : 'Inline'}
-                  </span>
-                </div>
+                <span className="text-sm font-semibold text-white truncate">{activeVideo.title}</span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
@@ -1636,9 +1655,15 @@ export const DesktopCinemaView: React.FC = () => {
             ) : null}
           </div>
 
-          {/* Band 3: Non-Overlapping Bottom Cinema Control Deck */}
-          {!locked && (!(isVideoFullscreen || isFullscreen) || controlsVisible) ? (
-            <div className="shrink-0 p-3 bg-[#10090D]/85 backdrop-blur-md border-t border-white/10 space-y-2">
+          {/* Band 3: Windows 11 Media Player–Style Auto-Hiding Bottom Transport Bar */}
+          {!locked ? (
+            <div
+              className={`shrink-0 p-3 bg-[#10090D]/85 backdrop-blur-md border-t border-white/10 space-y-2 transition-opacity duration-200 ${
+                !controlsVisible && isPlaying && openPanel === 'none'
+                  ? 'opacity-0 pointer-events-none'
+                  : 'opacity-100'
+              }`}
+            >
               <MicaSeekBar
                 currentTime={currentTime}
                 duration={duration}

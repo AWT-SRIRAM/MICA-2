@@ -65,6 +65,9 @@ interface MicaContextValue {
   // Navigation & Drawers
   activeView: ActiveView;
   setActiveView: (v: ActiveView) => void;
+  activeHomePill: string;
+  setActiveHomePill: (pill: string) => void;
+  openHomeChip: (pillId: string) => void;
   canGoBack: boolean;
   goBack: () => void;
   selectedPlaylistId: string | null;
@@ -248,6 +251,7 @@ const MicaContext = createContext<MicaContextValue | null>(null);
 
 export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeView, setActiveViewRaw] = useState<ActiveView>('home');
+  const [activeHomePill, setActiveHomePill] = useState<string>('Home');
   const [tabHistory, setTabHistory] = useState<ActiveView[]>([]);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [libraryTab, setLibraryTab] = useState<LibraryTabId>('favorites');
@@ -322,6 +326,14 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
     },
     []
+  );
+
+  const openHomeChip = useCallback(
+    (pillId: string) => {
+      setActiveHomePill(pillId);
+      setActiveView('home');
+    },
+    [setActiveView]
   );
 
   const goBack = useCallback(() => {
@@ -1712,6 +1724,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const value: MicaContextValue = {
     activeView,
     setActiveView,
+    activeHomePill,
+    setActiveHomePill,
+    openHomeChip,
     canGoBack,
     goBack,
     selectedPlaylistId,

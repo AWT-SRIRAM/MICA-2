@@ -48,15 +48,208 @@ function parseTimestampToSec(raw: string): number {
 }
 
 function stripTags(text: string): string {
+  if (/\{\\p[1-9][^}]*\}/.test(text) || /^m\s+-?\d+\s+-?\d+(?:\s+[lbcs]\s+-?\d+)+/i.test(text.trim())) {
+    return '';
+  }
   return text
     .replace(/\{[^}]*\}/g, '')
     .replace(/<[^>]+>/g, '')
-    .replace(/\\N/g, '\n')
-    .replace(/\\n/g, '\n')
+    .replace(/\\N/g, ' ')
+    .replace(/\\n/g, ' ')
+    .replace(/\s*\n+\s*/g, ' ')
+    .replace(/\s{2,}/g, ' ')
     .trim();
 }
 
-export function parseSubtitleText(raw: string): LocalSubtitleCue[] {
+const WEAK_TRAILING_WORDS = new Set([
+  'a',
+  'an',
+  'the',
+  'to',
+  'of',
+  'in',
+  'on',
+  'at',
+  'by',
+  'for',
+  'with',
+  'from',
+  'and',
+  'or',
+  'but',
+  'so',
+  'if',
+  'that',
+  'is',
+  'was',
+  'i',
+]);
+
+const CONJUNCTION_WORDS = new Set([
+  'and',
+  'or',
+  'but',
+  'so',
+  'yet',
+  'for',
+  'with',
+  'to',
+  'that',
+  'when',
+  'while',
+  'if',
+  'because',
+  'since',
+  'until',
+]);
+
+export function splitBalancedTwoLines(rawText: string, maxLineChars = 38): string {
+  const text = rawText.replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  if (text.length <= maxLineChars) return text;
+
+  const words = text.split(' ');
+  if (words.length <= 1) return text;
+
+  const totalLen = text.length;
+  const targetMid = totalLen / 2;
+
+  interface Candidate {
+    idx: number;
+    tier: number;
+    score: number;
+  }
+  const candidates: Candidate[] = [];
+  let leftLen = 0;
+
+  for (let i = 0; i < words.length - 1; i++) {
+    leftLen += (i > 0 ? 1 : 0) + words[i].length;
+    const rightLen = totalLen - leftLen - 1;
+    const wordLower = words[i].toLowerCase().replace(/[^a-z']/g, '');
+    const nextLower = words[i + 1].toLowerCase().replace(/[^a-z']/g, '');
+
+    let tier = 4;
+    if (/[.!?]["']?$/.test(words[i])) {
+      tier = 1;
+    } else if (/[,;:]["']?$/.test(words[i])) {
+      tier = 2;
+    } else if (CONJUNCTION_WORDS.has(nextLower)) {
+      tier = 3;
+    }
+
+    const overflowPenalty =
+      (leftLen > maxLineChars ? (leftLen - maxLineChars) * 6 : 0) +
+      (rightLen > maxLineChars ? (rightLen - maxLineChars) * 6 : 0);
+    const weakPenalty = WEAK_TRAILING_WORDS.has(wordLower) ? 14 : 0;
+    const balanceDist = Math.abs(leftLen - targetMid);
+
+    candidates.push({
+      idx: i,
+      tier,
+      score: tier * 20 + overflowPenalty + weakPenalty + balanceDist,
+    });
+  }
+
+  candidates.sort((a, b) => a.score - b.score);
+  const best = candidates[0];
+  if (!best) return text;
+
+  const line1 = words.slice(0, best.idx + 1).join(' ');
+  const line2 = words.slice(best.idx + 1).join(' ');
+  return `${line1}\n${line2}`;
+}
+
+function normalizeContinuationCase(nextText: string): string {
+  const trimmed = nextText.trim();
+  if (!trimmed) return trimmed;
+  if (/^I(?:'|\b)/.test(trimmed)) return trimmed;
+  // Lowercase common sentence-continuation starters after a comma
+  if (/^(Or|And|But|No|For|With|To|The|That|So|When|While|Because|He|She|They|We|It)\b/.test(trimmed)) {
+    return trimmed[0].toLowerCase() + trimmed.slice(1);
+  }
+  return trimmed;
+}
+
+export function normalizeAndSliceSubtitleCues(cues: LocalSubtitleCue[]): LocalSubtitleCue[] {
+  if (cues.length === 0) return [];
+  const sorted = [...cues]
+    .filter((c) => c.text.trim().length > 0 && c.endSec > c.startSec)
+    .sort((a, b) => a.startSec - b.startSec);
+
+  const merged: LocalSubtitleCue[] = [];
+  for (const cue of sorted) {
+    const cleanText = cue.text.replace(/\s+/g, ' ').trim();
+    const prev = merged[merged.length - 1];
+
+    if (prev) {
+      const gap = cue.startSec - prev.endSec;
+      const isSpeakerTurn = /^[-–—]\s/.test(cleanText) || /^[-–—]\s/.test(prev.text);
+      const prevEndsSentence = /[.!?]["']?$/.test(prev.text);
+      const combinedLen = prev.text.length + 1 + cleanText.length;
+
+      if (
+        !isSpeakerTurn &&
+        !prevEndsSentence &&
+        gap <= 1.25 &&
+        combinedLen <= 76 &&
+        cue.endSec - prev.startSec <= 7.0
+      ) {
+        const nextNormalized = /[,;:]$/.test(prev.text)
+          ? normalizeContinuationCase(cleanText)
+          : cleanText;
+        prev.text = `${prev.text} ${nextNormalized}`;
+        prev.endSec = Math.max(prev.endSec, cue.endSec);
+        continue;
+      }
+    }
+
+    merged.push({
+      startSec: cue.startSec,
+      endSec: cue.endSec,
+      text: cleanText,
+    });
+  }
+
+  // Apply 5-tier balanced 2-line split + broadcast timing guard (1.0s-7.0s, 0.08s gap)
+  for (let i = 0; i < merged.length; i++) {
+    const cur = merged[i];
+    const next = merged[i + 1];
+    const minEnd = cur.startSec + Math.max(1.0, Math.min(2.5, cur.text.length / 20));
+    let end = Math.max(cur.endSec, minEnd);
+    end = Math.min(end, cur.startSec + 7.0);
+    if (next) {
+      const maxAllowed = Math.max(cur.startSec + 0.4, next.startSec - 0.08);
+      end = Math.min(end, maxAllowed);
+    }
+    cur.endSec = end;
+    cur.text = splitBalancedTwoLines(cur.text, 38);
+  }
+
+  return merged;
+}
+
+function formatSrtTime(sec: number): string {
+  const clamped = Math.max(0, sec);
+  const totalMs = Math.round(clamped * 1000);
+  const ms = totalMs % 1000;
+  const totalSec = Math.floor(totalMs / 1000);
+  const s = totalSec % 60;
+  const totalMin = Math.floor(totalSec / 60);
+  const m = totalMin % 60;
+  const h = Math.floor(totalMin / 60);
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms).padStart(3, '0')}`;
+}
+
+export function serializeCuesToSrt(cues: LocalSubtitleCue[]): string {
+  return cues
+    .map(
+      (c, i) =>
+        `${i + 1}\n${formatSrtTime(c.startSec)} --> ${formatSrtTime(c.endSec)}\n${c.text}`
+    )
+    .join('\n\n');
+}
+
+export function parseSubtitleText(raw: string, smartFormat = true): LocalSubtitleCue[] {
   const normalized = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const trimmed = normalized.trim();
   if (!trimmed) return [];
@@ -76,7 +269,8 @@ export function parseSubtitleText(raw: string): LocalSubtitleCue[] {
         cues.push({ startSec, endSec, text });
       }
     }
-    return cues.sort((a, b) => a.startSec - b.startSec);
+    const sorted = cues.sort((a, b) => a.startSec - b.startSec);
+    return smartFormat ? normalizeAndSliceSubtitleCues(sorted) : sorted;
   }
 
   // SRT / WebVTT format
@@ -96,7 +290,8 @@ export function parseSubtitleText(raw: string): LocalSubtitleCue[] {
       cues.push({ startSec, endSec, text });
     }
   }
-  return cues.sort((a, b) => a.startSec - b.startSec);
+  const sorted = cues.sort((a, b) => a.startSec - b.startSec);
+  return smartFormat ? normalizeAndSliceSubtitleCues(sorted) : sorted;
 }
 
 export function findActiveSubtitleText(

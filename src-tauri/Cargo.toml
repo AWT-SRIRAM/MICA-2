@@ -1,6 +1,6 @@
 [package]
 name = "mica-desktop"
-version = "1.2.2"
+version = "1.2.3"
 description = "MICA Windows 10/11 Desktop Media Player (Tauri v2 + Rust + libmpv + SQLite + SMTC + Shield WebView2)"
 authors = ["Sriram S <AWT-SRIRAM>"]
 license = "MIT"
@@ -15,7 +15,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
+tauri = { version = "2", features = ["tray-icon", "protocol-asset", "unstable"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-deep-link = "2"

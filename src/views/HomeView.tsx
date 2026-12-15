@@ -50,6 +50,8 @@ interface HomeViewProps {
 
 export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
   const {
+    activeHomePill,
+    setActiveHomePill,
     playTrack,
     playRandomTamilSong,
     likedOnlinePlaylistKeys,
@@ -60,9 +62,11 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
   const [homeQuery, setHomeQuery] = useState('');
   const [tamilChart, setTamilChart] = useState<Track[]>([]);
   const [shelvesLoading, setShelvesLoading] = useState(true);
-  const [activePill, setActivePill] = useState<string>('Home');
+  const activePill = activeHomePill;
+  const setActivePill = setActiveHomePill;
   const [quickPicks, setQuickPicks] = useState<Track[]>([]);
   const [quickPicksLoading, setQuickPicksLoading] = useState(false);
+  const chipCacheRef = React.useRef<Record<string, Track[]>>({});
 
   const [featuredPlaylists, setFeaturedPlaylists] = useState<OnlinePlaylist[]>([]);
   const [selectedOnlinePlaylist, setSelectedOnlinePlaylist] = useState<OnlinePlaylist | null>(null);
@@ -101,10 +105,28 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
         const top10 = rankTamilTop10(pool, profile);
 
         setTamilChart(strictChart.length > 0 ? strictChart : rawChart.length > 0 ? rawChart : rawTamil);
-        setQuickPicks(top10.length > 0 ? top10 : rawTamil.slice(0, 10));
-        setFeaturedPlaylists(
-          Array.isArray(homeData.featuredPlaylists) ? (homeData.featuredPlaylists as OnlinePlaylist[]) : []
-        );
+        const homeTop10 = top10.length > 0 ? top10 : rawTamil.slice(0, 10);
+        chipCacheRef.current['Home'] = homeTop10;
+        if (activePill === 'Home') {
+          setQuickPicks(homeTop10);
+        }
+        const rawPlaylists = Array.isArray(homeData.featuredPlaylists)
+          ? (homeData.featuredPlaylists as OnlinePlaylist[])
+          : [];
+        const sortedPlaylists = [...rawPlaylists].sort((a, b) => {
+          const aMatch = topAffinities.some((art) =>
+            `${a.title} ${a.subtitle}`.toLowerCase().includes(art.toLowerCase())
+          )
+            ? 1
+            : 0;
+          const bMatch = topAffinities.some((art) =>
+            `${b.title} ${b.subtitle}`.toLowerCase().includes(art.toLowerCase())
+          )
+            ? 1
+            : 0;
+          return bMatch - aMatch;
+        });
+        setFeaturedPlaylists(sortedPlaylists);
       })
       .catch(() => {})
       .finally(() => {
@@ -116,25 +138,71 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
     };
   }, []);
 
+  const loadChipRecommendations = React.useCallback(
+    async (id: string, query: string) => {
+      if (!query || query === '__top_hits__' || query === '__playlists__') {
+        if (id === 'Home' && chipCacheRef.current['Home']) {
+          setQuickPicks(chipCacheRef.current['Home']);
+        }
+        return;
+      }
+      if (chipCacheRef.current[id] && chipCacheRef.current[id].length > 0) {
+        setQuickPicks(chipCacheRef.current[id]);
+        return;
+      }
+      setQuickPicksLoading(true);
+      try {
+        const profile = loadTamilTasteProfile();
+        const topArtists = getTopAffinityArtists(profile, 2);
+        const personalizedQuery =
+          id === 'For You' && topArtists.length > 0
+            ? `${topArtists[0]} Tamil hits`
+            : topArtists.length > 0 && id !== '#trending'
+              ? `${query} ${topArtists[0]}`
+              : query;
+        const [moodRes, affinityRes] = await Promise.all([
+          fetch(`/api/music/search?q=${encodeURIComponent(query)}&limit=20`),
+          personalizedQuery !== query
+            ? fetch(`/api/music/search?q=${encodeURIComponent(personalizedQuery)}&limit=12`).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        const moodData = moodRes.ok ? ((await moodRes.json()) as { tracks?: Track[] }) : { tracks: [] };
+        const affData =
+          affinityRes && affinityRes.ok
+            ? ((await affinityRes.json()) as { tracks?: Track[] })
+            : { tracks: [] };
+
+        const combined = [...(affData.tracks || []), ...(moodData.tracks || [])];
+        const chartIds = new Set(tamilChart.map((t) => t.id));
+        const tamilOnly = combined.filter(isStrictlyTamilTrack);
+        const basePool = tamilOnly.length > 0 ? tamilOnly : combined;
+        const deduped =
+          id === '#trending'
+            ? basePool
+            : basePool.filter((t) => !chartIds.has(t.id));
+        const finalPool = deduped.length >= 6 ? deduped : basePool;
+        const ranked = rankTamilTop10(finalPool, profile);
+        const picks = (ranked.length > 0 ? ranked : finalPool).slice(0, 15);
+        chipCacheRef.current[id] = picks;
+        setQuickPicks(picks);
+      } finally {
+        setQuickPicksLoading(false);
+      }
+    },
+    [tamilChart]
+  );
+
+  useEffect(() => {
+    const pill = MICA_PILLS.find((p) => p.id === activePill);
+    if (pill) {
+      void loadChipRecommendations(pill.id, pill.query);
+    }
+  }, [activePill, loadChipRecommendations]);
+
   const handleSelectPill = async (id: string, query: string) => {
     setActivePill(id);
     setSelectedOnlinePlaylist(null);
-    if (!query || query === '__top_hits__' || query === '__playlists__') {
-      return;
-    }
-    setQuickPicksLoading(true);
-    try {
-      const res = await fetch(`/api/music/search?q=${encodeURIComponent(query)}&limit=20`);
-      if (res.ok) {
-        const data = (await res.json()) as { tracks?: Track[] };
-        if (Array.isArray(data.tracks)) {
-          const tamilOnly = data.tracks.filter(isStrictlyTamilTrack);
-          setQuickPicks((tamilOnly.length > 0 ? tamilOnly : data.tracks).slice(0, 15));
-        }
-      }
-    } finally {
-      setQuickPicksLoading(false);
-    }
+    await loadChipRecommendations(id, query);
   };
 
   const handleOpenPlaylist = async (pl: OnlinePlaylist) => {

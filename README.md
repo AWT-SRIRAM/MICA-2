@@ -6,8 +6,8 @@
   <p><sub>CREATED BY SRIRAM S</sub></p>
 
   <p>
-    <a href="https://github.com/AWT-SRIRAM/MICA-2/releases/tag/v1.2.2">
-      <img src="https://img.shields.io/badge/Windows%20PC-v1.2.2%20(.exe)-F43F5E?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows PC v1.2.2" />
+    <a href="https://github.com/AWT-SRIRAM/MICA-2/releases/tag/v1.2.3">
+      <img src="https://img.shields.io/badge/Windows%20PC-v1.2.3%20(.exe)-F43F5E?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows PC v1.2.3" />
     </a>
     <a href="https://mica-gateway.tgbsri2006.workers.dev">
       <img src="https://img.shields.io/badge/Launch-Web%20Player-38BDF8?style=for-the-badge" alt="Launch Web Player" />
@@ -37,7 +37,7 @@
 
 | Platform | Version | Details | Link |
 | :--- | :--- | :--- | :--- |
-| **Windows 10/11 PC** | `v1.2.2` | Zero-setup `.exe` (Transparent `libmpv` + `libVLC` + Brave `adblock-rust` + Windows Mica + Auto-Updater) | [**Download `MICA_1.2.2_x64-setup.exe`**](https://github.com/AWT-SRIRAM/MICA-2/releases/download/v1.2.2/MICA_1.2.2_x64-setup.exe) |
+| **Windows 10/11 PC** | `v1.2.3` | Zero-setup `.exe` (Transparent `libmpv` + `libVLC` + Brave `adblock-rust` + `SRM_ONLINE_BOT` Subtitles + Auto-Updater) | [**Download `MICA_1.2.3_x64-setup.exe`**](https://github.com/AWT-SRIRAM/MICA-2/releases/download/v1.2.3/MICA_1.2.3_x64-setup.exe) |
 | **Web Player (PWA)** | Live | Desktop & Mobile Browsers | [**Launch Web Player**](https://mica-gateway.tgbsri2006.workers.dev) |
 | **Kodai 100.5 FM** | Live | Direct 1-tap Radio Stream | [**Listen Live**](https://mica-gateway.tgbsri2006.workers.dev/kodai) |
 | **Android App** | `v1.1.0.18` | Native Kotlin + LibVLC + Liquid Glass | [**AWT-SRIRAM/MICA**](https://github.com/AWT-SRIRAM/MICA) |

@@ -136,6 +136,20 @@ export const SettingsView: React.FC = () => {
     }
   };
 
+  const [videoQuality, setVideoQuality] = useState<string>(() => {
+    try {
+      return localStorage.getItem('mica:video-quality') || 'Auto HD';
+    } catch {
+      return 'Auto HD';
+    }
+  });
+  const [backgroundPlay, setBackgroundPlay] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mica:shield-bg-play') !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const [aiUnlocked, setAiUnlocked] = useState(false);
   const [aiCode, setAiCode] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
@@ -254,6 +268,65 @@ export const SettingsView: React.FC = () => {
             </select>
             <ChevronDown className="w-4 h-4 text-[var(--mica-text-muted)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
+        </div>
+      </section>
+
+      {/* 1.5 Playback Preferences (Video Quality + Background Play Default ON) */}
+      <section className="rounded-2xl mica-surface p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <h2 className="font-display text-base font-semibold text-[var(--mica-text)]">
+            Video Quality
+          </h2>
+          <div className="relative w-full sm:w-56">
+            <select
+              aria-label="Default Video Quality"
+              value={videoQuality}
+              onChange={(e) => {
+                const q = e.target.value;
+                setVideoQuality(q);
+                try {
+                  localStorage.setItem('mica:video-quality', q);
+                } catch {
+                  // ignore
+                }
+                notify(`Video quality: ${q}`, 'accent');
+              }}
+              className="w-full appearance-none pl-3.5 pr-9 py-2.5 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border-strong)] text-xs font-semibold text-[var(--mica-text)] focus:outline-none focus:border-[var(--mica-accent)] cursor-pointer"
+            >
+              {['Auto HD', '2160p', '1080p', '720p', '480p', '360p'].map((q) => (
+                <option key={q} value={q}>
+                  {q === '2160p' ? '2160p (4K)' : q}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="w-4 h-4 text-[var(--mica-text-muted)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 pt-2 border-t border-[var(--mica-border)]">
+          <span className="text-sm font-medium text-[var(--mica-text)]">Background Play</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={backgroundPlay}
+            onClick={() => {
+              const next = !backgroundPlay;
+              setBackgroundPlay(next);
+              try {
+                localStorage.setItem('mica:shield-bg-play', String(next));
+              } catch {
+                // ignore
+              }
+              notify(`Background Play ${next ? 'ON' : 'OFF'}`, 'accent');
+            }}
+            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+              backgroundPlay
+                ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)]'
+                : 'bg-[var(--mica-canvas)] border border-[var(--mica-border-strong)] text-[var(--mica-text-secondary)]'
+            }`}
+          >
+            {backgroundPlay ? 'ON' : 'OFF'}
+          </button>
         </div>
       </section>
 
@@ -444,7 +517,7 @@ export const SettingsView: React.FC = () => {
                   App Updates
                 </h2>
                 <p className="text-xs text-[var(--mica-text-secondary)] font-tabular">
-                  Current version v{updateInfo?.current_version || '1.2.2'}
+                  Current version v{updateInfo?.current_version || '1.2.3'}
                 </p>
               </div>
             </div>

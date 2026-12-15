@@ -6,14 +6,15 @@ import { TrackArtwork } from '../components/TrackArtwork';
 import { TrackRow } from '../components/TrackRow';
 import { dismissMobileKeypad } from '../utils/keypad';
 
-const QUICK_PROMPTS = [
-  'Anirudh Tamil',
-  'AR Rahman Classics',
-  'Arijit Singh Acoustic',
-  'The Weeknd',
-  'Coldplay',
-  'Yuvan Shankar Raja',
-  'Lo-Fi Study Beats',
+const SEARCH_HOME_CHIPS = [
+  'For You',
+  'Playlists',
+  'Feel Good',
+  'Workout',
+  'Relax',
+  'Sleep',
+  'Focus',
+  '#trending',
 ];
 
 interface SearchViewProps {
@@ -26,6 +27,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
     importPlaylistWithTracks,
     setSelectedPlaylistId,
     setActiveView,
+    openHomeChip,
     searchHistory,
     addSearchHistory,
     removeSearchHistory,
@@ -351,6 +353,20 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
             </div>
           ) : null}
 
+          {/* Home Mood Chips — Redirects Straight to Personalized Home Chip */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {SEARCH_HOME_CHIPS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => openHomeChip(chip)}
+                className="px-3.5 py-2 rounded-full mica-surface border border-[var(--mica-border)] text-xs font-medium text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:border-[var(--mica-accent)] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+
           {/* Browse all (matching S:\mica\samples SearchHubScreen) */}
           <div className="space-y-3">
             <h2 className="font-display text-base font-bold text-[var(--mica-text)]">
@@ -372,7 +388,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
                 },
                 {
                   label: 'Tamil Hits',
-                  query: 'Anirudh Ravichander Tamil hits',
+                  action: () => openHomeChip('Top Hits'),
                   gradient: 'from-blue-600 to-indigo-600',
                   Icon: Tv,
                 },
@@ -384,13 +400,13 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
                 },
                 {
                   label: 'Playlists',
-                  query: 'Tamil Top 100 playlist',
+                  action: () => openHomeChip('Playlists'),
                   gradient: 'from-indigo-600 to-blue-700',
                   Icon: ListMusic,
                 },
                 {
                   label: 'Made for you',
-                  query: 'AR Rahman Tamil melody hits',
+                  action: () => openHomeChip('For You'),
                   gradient: 'from-fuchsia-600 to-purple-600',
                   Icon: Sparkles,
                 },
@@ -420,26 +436,23 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
                 {
                   title: 'Workout',
                   subtitle: 'Energy Booster',
-                  query: 'Anirudh mass Tamil workout beats',
                   gradient: 'from-orange-500 to-amber-600',
                 },
                 {
                   title: 'Relax',
                   subtitle: 'Calm & Unwind',
-                  query: 'Harris Jayaraj Tamil calm melody',
                   gradient: 'from-rose-600 to-pink-600',
                 },
                 {
                   title: 'Feel Good',
                   subtitle: 'Breezy Hits',
-                  query: 'Tamil feel good acoustic hits',
                   gradient: 'from-teal-600 to-emerald-700',
                 },
               ].map((card) => (
                 <button
                   key={card.title}
                   type="button"
-                  onClick={() => setQuery(card.query)}
+                  onClick={() => openHomeChip(card.title)}
                   className={`relative h-36 rounded-2xl bg-gradient-to-br ${card.gradient} p-4 flex flex-col justify-between text-left hover:brightness-110 transition-all cursor-pointer shadow-md`}
                 >
                   <div>

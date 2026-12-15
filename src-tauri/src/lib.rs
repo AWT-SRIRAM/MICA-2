@@ -850,6 +850,113 @@ fn smtc_update_metadata(
 }
 
 #[tauri::command]
+fn library_write_temp_subtitle(content: String) -> Result<String, String> {
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let temp_dir = std::env::temp_dir().join("mica_subs");
+    let _ = std::fs::create_dir_all(&temp_dir);
+    // Clean up older temp subtitle files so %TEMP%\mica_subs stays tidy
+    if let Ok(entries) = std::fs::read_dir(&temp_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file() {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
+    let dest = temp_dir.join(format!("mica_sub_{ts}.srt"));
+    std::fs::write(&dest, content.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(dest.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn shield_embed_open(
+    app: AppHandle,
+    target_url: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    state: State<'_, DesktopState>,
+) -> Result<(), String> {
+    let parsed = tauri::Url::parse(&target_url).map_err(|_| "Invalid URL")?;
+    if parsed.scheme() != "https" {
+        return Err("Shield browser only allows HTTPS URLs.".to_string());
+    }
+    if let Some(existing) = app.get_webview("shield-embed") {
+        let _ = existing.set_position(tauri::Position::Logical(tauri::LogicalPosition::new(x, y)));
+        let _ = existing.set_size(tauri::Size::Logical(tauri::LogicalSize::new(
+            width.max(320.0),
+            height.max(200.0),
+        )));
+        let _ = existing.show();
+        let _ = existing.eval(&format!(
+            "window.location.href = {};",
+            serde_json::to_string(parsed.as_str()).unwrap_or_default()
+        ));
+        return Ok(());
+    }
+    let Some(main_window) = app.get_window("main") else {
+        return Err("Main window not found.".to_string());
+    };
+    let shield_ref = Arc::clone(&state.shield);
+    let builder = tauri::webview::WebviewBuilder::new("shield-embed", WebviewUrl::External(parsed))
+        .on_navigation(move |url| {
+            let url_str = url.as_str();
+            let host = url.host_str().unwrap_or_default().to_lowercase();
+            let legacy_blocked = AD_HOST_BLOCKLIST
+                .iter()
+                .any(|blocked| host == *blocked || host.ends_with(&format!(".{blocked}")));
+            if legacy_blocked {
+                return false;
+            }
+            !shield_ref.check_url(url_str, url_str, "document")
+        })
+        .on_page_load(|webview, _| {
+            let _ = webview.eval(SHIELD_COSMETIC_SCRIPT);
+        });
+    main_window
+        .add_child(
+            builder,
+            tauri::LogicalPosition::new(x, y),
+            tauri::LogicalSize::new(width.max(320.0), height.max(200.0)),
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn shield_embed_set_bounds(
+    app: AppHandle,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    visible: bool,
+) -> Result<(), String> {
+    if let Some(wv) = app.get_webview("shield-embed") {
+        if visible && width > 10.0 && height > 10.0 {
+            let _ = wv.set_position(tauri::Position::Logical(tauri::LogicalPosition::new(x, y)));
+            let _ = wv.set_size(tauri::Size::Logical(tauri::LogicalSize::new(width, height)));
+            let _ = wv.show();
+        } else {
+            let _ = wv.hide();
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn shield_embed_hide(app: AppHandle) -> Result<(), String> {
+    if let Some(wv) = app.get_webview("shield-embed") {
+        let _ = wv.hide();
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn take_launch_file(state: State<'_, DesktopState>) -> Option<String> {
     state.launch_file.lock().ok().and_then(|mut g| g.take())
 }
@@ -1304,6 +1411,9 @@ pub fn run() {
             let smtc_controls: Option<MediaControls> = None;
 
             if let Some(main_win) = app.get_webview_window("main") {
+                if let Some(icon) = app.default_window_icon().cloned() {
+                    let _ = main_win.set_icon(icon);
+                }
                 clamp_window_to_work_area(&main_win);
                 #[cfg(windows)]
                 {
@@ -1333,7 +1443,7 @@ pub fn run() {
             let quit_item = MenuItem::with_id(app, "quit", "Quit MICA", true, None::<&str>)?;
             let tray_menu = Menu::with_items(app, &[&show_item, &toggle_item, &stop_item, &kodai_item, &quit_item])?;
 
-            let _tray = TrayIconBuilder::new()
+            let mut tray_builder = TrayIconBuilder::new()
                 .menu(&tray_menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => {
@@ -1349,8 +1459,11 @@ pub fn run() {
                         app.exit(0);
                     }
                     _ => {}
-                })
-                .build(app)?;
+                });
+            if let Some(icon) = app.default_window_icon().cloned() {
+                tray_builder = tray_builder.icon(icon);
+            }
+            let _tray = tray_builder.build(app)?;
 
             Ok(())
         })
@@ -1360,6 +1473,10 @@ pub fn run() {
             library_save_resume,
             library_find_subtitles,
             library_read_subtitle,
+            library_write_temp_subtitle,
+            shield_embed_open,
+            shield_embed_set_bounds,
+            shield_embed_hide,
             library_get_permission_state,
             library_grant_default_videos_folder,
             library_get_video_thumbnail,
