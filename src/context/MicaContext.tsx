@@ -11,6 +11,11 @@ import { MicaAudioEngine } from '../audio/audioEngine';
 import { platformAdapter } from '../platform/adapter';
 import { mpvClient } from '../platform/mpvClient';
 import { isStrictlyTamilTrack, recordTamilSignal } from '../utils/tamilAffinityEngine';
+import {
+  decodeMicaShareClient,
+  encodeMicaPlaylistShareClient,
+  encodeMicaSongShareClient,
+} from '../utils/micaShareCodec';
 import type {
   HistoryEntry,
   JamBridgeMode,
@@ -1320,64 +1325,133 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [notify]);
 
   // Exact MICA Android raw-deflate Share Codec (MICA:SONG: & MICA:PLAYLIST:)
+  const copyShareText = useCallback(async (text: string, title: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // fallback below
+      }
+    }
+    if (typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) return true;
+      } catch {
+        // ignore
+      }
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title, text });
+        return true;
+      } catch {
+        // ignore
+      }
+    }
+    return false;
+  }, []);
+
   const shareTrack = useCallback(
     async (track: Track) => {
       try {
-        const res = await fetch('/api/share/encode', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'MICA',
-          },
-          body: JSON.stringify({ kind: 'song', track }),
-        });
-        if (!res.ok) throw new Error('Share encode failed');
-        const data = (await res.json()) as { fullShareText: string };
-        await navigator.clipboard.writeText(data.fullShareText);
-        notify(`Copied MICA Android song share code for "${track.title}".`, 'accent');
+        let fullShareText = '';
+        try {
+          const res = await fetch('/api/share/encode', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'MICA',
+            },
+            body: JSON.stringify({ kind: 'song', track }),
+          });
+          if (res.ok) {
+            const data = (await res.json()) as { fullShareText?: string };
+            if (data.fullShareText) fullShareText = data.fullShareText;
+          }
+        } catch {
+          // use client-side codec
+        }
+        if (!fullShareText) {
+          const encoded = await encodeMicaSongShareClient(track);
+          fullShareText = encoded.fullShareText;
+        }
+        const copied = await copyShareText(fullShareText, track.title);
+        if (!copied) throw new Error('Clipboard unavailable');
+        notify(`Copied MICA song share code for "${track.title}".`, 'accent');
       } catch {
         notify('Unable to copy song share code.', 'error');
       }
     },
-    [notify]
+    [copyShareText, notify]
   );
 
   const sharePlaylist = useCallback(
     async (playlist: Playlist) => {
       try {
-        const res = await fetch('/api/share/encode', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'MICA',
-          },
-          body: JSON.stringify({ kind: 'playlist', playlist }),
-        });
-        if (!res.ok) throw new Error('Share encode failed');
-        const data = (await res.json()) as { fullShareText: string };
-        await navigator.clipboard.writeText(data.fullShareText);
-        notify(`Copied MICA Android playlist code for "${playlist.name}".`, 'accent');
+        let fullShareText = '';
+        try {
+          const res = await fetch('/api/share/encode', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'MICA',
+            },
+            body: JSON.stringify({ kind: 'playlist', playlist }),
+          });
+          if (res.ok) {
+            const data = (await res.json()) as { fullShareText?: string };
+            if (data.fullShareText) fullShareText = data.fullShareText;
+          }
+        } catch {
+          // use client-side codec
+        }
+        if (!fullShareText) {
+          const encoded = await encodeMicaPlaylistShareClient(playlist);
+          fullShareText = encoded.fullShareText;
+        }
+        const copied = await copyShareText(fullShareText, playlist.name);
+        if (!copied) throw new Error('Clipboard unavailable');
+        notify(`Copied MICA playlist code for "${playlist.name}".`, 'accent');
       } catch {
         notify('Unable to copy playlist share code.', 'error');
       }
     },
-    [notify]
+    [copyShareText, notify]
   );
 
   const decodeAndApplyShare = useCallback(
     async (rawCode: string): Promise<MicaShareDecodeResult | null> => {
       try {
-        const res = await fetch('/api/share/decode', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'MICA',
-          },
-          body: JSON.stringify({ code: rawCode }),
-        });
-        const data = (await res.json()) as MicaShareDecodeResult & { error?: string };
-        if (!res.ok) {
-          notify(data.error || 'Invalid MICA share code.', 'error');
+        let data: (MicaShareDecodeResult & { error?: string }) | null = null;
+        try {
+          const res = await fetch('/api/share/decode', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'MICA',
+            },
+            body: JSON.stringify({ code: rawCode }),
+          });
+          if (res.ok) {
+            data = (await res.json()) as MicaShareDecodeResult & { error?: string };
+          }
+        } catch {
+          // fallback to client codec
+        }
+        if (!data) {
+          data = await decodeMicaShareClient(rawCode);
+        }
+        if (!data) {
+          notify('Invalid MICA share code.', 'error');
           return null;
         }
         if (data.kind === 'song' && data.song) {
@@ -1398,11 +1472,11 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         notify('No playable tracks could be matched from that share code.', 'error');
         return null;
       } catch {
-        notify('Network error decoding MICA share code.', 'error');
+        notify('Unable to decode MICA share code.', 'error');
         return null;
       }
     },
-    [importPlaylistWithTracks, notify, playTrack]
+    [importPlaylistWithTracks, notify, playTrack, setActiveView]
   );
 
   // Pre-warm Kodai FM HLS manifest in edge cache after 600ms idle
