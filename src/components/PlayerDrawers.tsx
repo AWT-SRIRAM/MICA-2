@@ -69,7 +69,7 @@ export const PlayerDrawers: React.FC = () => {
     const dy = y - swipeStartYRef.current;
     const dx = x - swipeStartXRef.current;
     if (dy > 8 && dy > Math.abs(dx) * 1.1) {
-      setDrawerDragY(Math.min(360, dy));
+      setDrawerDragY(dy);
     } else if (dy <= 0) {
       setDrawerDragY(0);
     }
@@ -113,7 +113,7 @@ export const PlayerDrawers: React.FC = () => {
       onPointerCancel={endDrawerDrag}
       style={{
         transform: drawerDragY > 0 ? `translateY(${drawerDragY}px)` : undefined,
-        opacity: drawerDragY > 0 ? Math.max(0.45, 1 - drawerDragY / 420) : 1,
+        opacity: drawerDragY > 200 ? Math.max(0.55, 1 - (drawerDragY - 200) / 500) : 1,
         transition: isDrawerDragging
           ? 'none'
           : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease',
@@ -147,7 +147,13 @@ export const PlayerDrawers: React.FC = () => {
       </div>
 
       {/* Body */}
-      <div ref={bodyScrollRef} data-queue-scroll className="flex-1 overflow-y-auto p-5 overscroll-contain">
+      <div
+        ref={bodyScrollRef}
+        data-queue-scroll
+        className={`flex-1 p-5 overscroll-contain ${
+          drawerDragY > 12 ? 'overflow-hidden touch-none' : 'overflow-y-auto'
+        }`}
+      >
         {activeDrawer === 'lyrics' && (
           <div>
             {!currentTrack ? (
