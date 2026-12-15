@@ -16,7 +16,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
-use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, LoadCursorW, RegisterClassW, SetWindowPos,
     ShowWindow, CS_DBLCLKS, HWND_TOP, IDC_ARROW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
@@ -804,7 +803,7 @@ unsafe extern "system" fn vlc_wnd_proc(
             }
         }
         WM_KEYDOWN => {
-            if wparam.0 == VK_ESCAPE.0 as usize {
+            if wparam.0 == 0x1B {
                 if let Some(app) = VLC_APP_HANDLE.get() {
                     let _ = app.emit("vlc:escape", ());
                 }
