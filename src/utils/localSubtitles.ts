@@ -111,52 +111,66 @@ export function splitBalancedTwoLines(rawText: string, maxLineChars = 38): strin
   const words = text.split(' ');
   if (words.length <= 1) return text;
 
-  const totalLen = text.length;
-  const targetMid = totalLen / 2;
-
-  interface Candidate {
-    idx: number;
-    tier: number;
-    score: number;
-  }
-  const candidates: Candidate[] = [];
-  let leftLen = 0;
-
-  for (let i = 0; i < words.length - 1; i++) {
-    leftLen += (i > 0 ? 1 : 0) + words[i].length;
-    const rightLen = totalLen - leftLen - 1;
-    const wordLower = words[i].toLowerCase().replace(/[^a-z']/g, '');
-    const nextLower = words[i + 1].toLowerCase().replace(/[^a-z']/g, '');
-
-    let tier = 4;
-    if (/[.!?]["']?$/.test(words[i])) {
-      tier = 1;
-    } else if (/[,;:]["']?$/.test(words[i])) {
-      tier = 2;
-    } else if (CONJUNCTION_WORDS.has(nextLower)) {
-      tier = 3;
+  const validSplits: Array<{ idx: number; l1: string; l2: string }> = [];
+  for (let i = 1; i < words.length; i++) {
+    const l1 = words.slice(0, i).join(' ');
+    const l2 = words.slice(i).join(' ');
+    if (l1.length <= maxLineChars && l2.length <= maxLineChars) {
+      validSplits.push({ idx: i, l1, l2 });
     }
-
-    const overflowPenalty =
-      (leftLen > maxLineChars ? (leftLen - maxLineChars) * 6 : 0) +
-      (rightLen > maxLineChars ? (rightLen - maxLineChars) * 6 : 0);
-    const weakPenalty = WEAK_TRAILING_WORDS.has(wordLower) ? 14 : 0;
-    const balanceDist = Math.abs(leftLen - targetMid);
-
-    candidates.push({
-      idx: i,
-      tier,
-      score: tier * 20 + overflowPenalty + weakPenalty + balanceDist,
-    });
   }
 
-  candidates.sort((a, b) => a.score - b.score);
-  const best = candidates[0];
-  if (!best) return text;
+  if (validSplits.length === 0) {
+    let bestI = 1;
+    for (let i = 1; i < words.length; i++) {
+      if (words.slice(0, i).join(' ').length <= maxLineChars) bestI = i;
+      else break;
+    }
+    return `${words.slice(0, bestI).join(' ')}\n${words.slice(bestI).join(' ')}`;
+  }
 
-  const line1 = words.slice(0, best.idx + 1).join(' ');
-  const line2 = words.slice(best.idx + 1).join(' ');
-  return `${line1}\n${line2}`;
+  const pickBalanced = (list: typeof validSplits) =>
+    list.reduce((best, cur) =>
+      Math.abs(cur.l1.length - cur.l2.length) < Math.abs(best.l1.length - best.l2.length)
+        ? cur
+        : best
+    );
+
+  // Tier 1: sentence-ending punctuation
+  const p1 = validSplits.filter((s) => /[.!?]$/.test(s.l1));
+  if (p1.length) {
+    const best = pickBalanced(p1);
+    return `${best.l1}\n${best.l2}`;
+  }
+
+  // Tier 2: comma or semicolon
+  const p2 = validSplits.filter((s) => /[,;]$/.test(s.l1));
+  if (p2.length) {
+    const best = pickBalanced(p2);
+    return `${best.l1}\n${best.l2}`;
+  }
+
+  // Tier 3: conjunction/preposition at start of line 2
+  const p3 = validSplits.filter((s) =>
+    CONJUNCTION_WORDS.has(words[s.idx].toLowerCase().replace(/[^a-z']/g, ''))
+  );
+  if (p3.length) {
+    const best = pickBalanced(p3);
+    return `${best.l1}\n${best.l2}`;
+  }
+
+  // Tier 4: avoid weak trailing words on line 1
+  const p4 = validSplits.filter(
+    (s) => !WEAK_TRAILING_WORDS.has(words[s.idx - 1].toLowerCase().replace(/[^a-z']/g, ''))
+  );
+  if (p4.length) {
+    const best = pickBalanced(p4);
+    return `${best.l1}\n${best.l2}`;
+  }
+
+  // Tier 5: balanced length
+  const best = pickBalanced(validSplits);
+  return `${best.l1}\n${best.l2}`;
 }
 
 function normalizeContinuationCase(nextText: string): string {

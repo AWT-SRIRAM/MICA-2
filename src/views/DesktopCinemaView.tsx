@@ -1682,8 +1682,66 @@ export const DesktopCinemaView: React.FC = () => {
                 }}
               />
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
+              <div className="grid grid-cols-3 items-center gap-2">
+                {/* Left Zone (Windows 11 Media Player): Volume + Subtitles/Audio */}
+                <div className="flex items-center justify-start gap-1.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextMute = !muted;
+                      setMuted(nextMute);
+                      if (useNativeMpv) {
+                        void mpvClient.setMute(nextMute);
+                      } else if (useNativeVlc) {
+                        void platformAdapter.invokeDesktop('vlc_command', {
+                          cmd: 'set_mute',
+                          argNum: nextMute ? 1 : 0,
+                        });
+                      }
+                    }}
+                    title="Mute (M)"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer shrink-0"
+                  >
+                    {muted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={useNativeMpv || useNativeVlc ? 2 : 1}
+                    step={0.05}
+                    value={muted ? 0 : volume}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setMuted(false);
+                      setVolume(v);
+                      if (useNativeMpv) {
+                        void mpvClient.setVolume(Math.round(v * 100));
+                      } else if (useNativeVlc) {
+                        void platformAdapter.invokeDesktop('vlc_command', {
+                          cmd: 'set_volume',
+                          argNum: Math.round(v * 100),
+                        });
+                      }
+                    }}
+                    className="hidden sm:block w-24 accent-[var(--mica-accent)] cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setOpenPanel((p) => (p === 'subtitles' ? 'none' : 'subtitles'))}
+                    title="Subtitles & Audio"
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer shrink-0 ${
+                      openPanel === 'subtitles' || primaryCues.length > 0
+                        ? 'bg-[var(--mica-accent)]/25 text-[var(--mica-accent)]'
+                        : 'text-white/85 hover:bg-white/15'
+                    }`}
+                  >
+                    <Captions className="w-4 h-4" />
+                    <span className="hidden lg:inline">CC</span>
+                  </button>
+                </div>
+
+                {/* Center Zone (Windows 11 Media Player): -10s · Play/Pause · +10s · Stop */}
+                <div className="flex items-center justify-center gap-2">
                   <button
                     type="button"
                     onClick={() => seekBy(-10)}
@@ -1696,7 +1754,7 @@ export const DesktopCinemaView: React.FC = () => {
                     type="button"
                     onClick={togglePlayPause}
                     title="Play / Pause (Space)"
-                    className="w-9 h-9 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] flex items-center justify-center cursor-pointer"
+                    className="w-10 h-10 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] flex items-center justify-center cursor-pointer shadow-md"
                   >
                     {isPlaying ? (
                       <Pause className="w-4 h-4 fill-current" />
@@ -1706,82 +1764,24 @@ export const DesktopCinemaView: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={stopCinemaVideo}
-                    title="Stop Video"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white/80 hover:text-rose-400 hover:bg-white/15 cursor-pointer"
-                  >
-                    <Square className="w-4 h-4 fill-current" />
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => seekBy(10)}
                     title="Forward 10s (L)"
                     className="w-8 h-8 rounded-lg flex items-center justify-center text-white hover:bg-white/15 cursor-pointer"
                   >
                     <RotateCw className="w-4 h-4" />
                   </button>
-
-                  {/* Volume (0–200% boost in libVLC) */}
-                  <div className="hidden sm:flex items-center gap-1.5 ml-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextMute = !muted;
-                        setMuted(nextMute);
-                        if (useNativeMpv) {
-                          void mpvClient.setMute(nextMute);
-                        } else if (useNativeVlc) {
-                          void platformAdapter.invokeDesktop('vlc_command', {
-                            cmd: 'set_mute',
-                            argNum: nextMute ? 1 : 0,
-                          });
-                        }
-                      }}
-                      title="Mute (M)"
-                      className="w-7 h-7 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
-                    >
-                      {muted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                    </button>
-                    <input
-                      type="range"
-                      min={0}
-                      max={useNativeMpv || useNativeVlc ? 2 : 1}
-                      step={0.05}
-                      value={muted ? 0 : volume}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        setMuted(false);
-                        setVolume(v);
-                        if (useNativeMpv) {
-                          void mpvClient.setVolume(Math.round(v * 100));
-                        } else if (useNativeVlc) {
-                          void platformAdapter.invokeDesktop('vlc_command', {
-                            cmd: 'set_volume',
-                            argNum: Math.round(v * 100),
-                          });
-                        }
-                      }}
-                      className="w-24 accent-[var(--mica-accent)] cursor-pointer"
-                    />
-                    <span className="text-[10px] font-mono text-white/65 w-9">
-                      {Math.round((muted ? 0 : volume) * 100)}%
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => setOpenPanel((p) => (p === 'subtitles' ? 'none' : 'subtitles'))}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
-                      openPanel === 'subtitles' || primaryCues.length > 0
-                        ? 'bg-[var(--mica-accent)]/25 text-[var(--mica-accent)]'
-                        : 'text-white/85 hover:bg-white/15'
-                    }`}
+                    onClick={stopCinemaVideo}
+                    title="Stop Video"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white/80 hover:text-rose-400 hover:bg-white/15 cursor-pointer"
                   >
-                    <Captions className="w-4 h-4" />
-                    <span className="hidden sm:inline">Subtitles</span>
+                    <Square className="w-3.5 h-3.5 fill-current" />
                   </button>
+                </div>
+
+                {/* Right Zone (Windows 11 Media Player): Speed · Aspect/More · Lock · PiP · Fullscreen */}
+                <div className="flex items-center justify-end gap-1">
                   <button
                     type="button"
                     onClick={() => {
