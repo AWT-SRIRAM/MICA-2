@@ -12,11 +12,33 @@ use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 #[cfg(windows)]
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, SetDllDirectoryW};
 #[cfg(windows)]
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter};
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SetWindowPos, ShowWindow,
-    HWND_TOP, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WNDCLASSW, WS_CHILD,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, LoadCursorW, RegisterClassW, SetWindowPos,
+    ShowWindow, CS_DBLCLKS, HWND_TOP, IDC_ARROW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
+    SW_SHOW, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEMOVE, WNDCLASSW, WS_CHILD,
     WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_VISIBLE,
 };
+
+static VLC_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+static LAST_MOVE_MS: AtomicU64 = AtomicU64::new(0);
+static LAST_DBLCLICK_MS: AtomicU64 = AtomicU64::new(0);
+static CLICK_SEQ: AtomicU64 = AtomicU64::new(0);
+
+pub fn set_vlc_app_handle(app: AppHandle) {
+    let _ = VLC_APP_HANDLE.set(app);
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
 
 #[repr(C)]
 struct LibvlcTrackDescription {
@@ -330,8 +352,10 @@ impl VlcController {
             let hinst = GetModuleHandleW(None).unwrap_or_default();
             let class_name = w!("MicaVlcViewport");
             let wc = WNDCLASSW {
+                style: CS_DBLCLKS,
                 lpfnWndProc: Some(vlc_wnd_proc),
                 hInstance: hinst.into(),
+                hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
                 lpszClassName: class_name,
                 ..Default::default()
             };
@@ -465,6 +489,18 @@ impl VlcController {
         Ok(self.snapshot_locked(&inner))
     }
 
+    pub fn hide_viewport(&self) {
+        #[cfg(windows)]
+        if let Ok(inner) = self.inner.lock() {
+            if inner.child_hwnd != 0 {
+                let hwnd = HWND(inner.child_hwnd as *mut c_void);
+                unsafe {
+                    let _ = ShowWindow(hwnd, SW_HIDE);
+                }
+            }
+        }
+    }
+
     pub fn set_viewport(&self, x: i32, y: i32, w: i32, h: i32) {
         #[cfg(windows)]
         if let Ok(inner) = self.inner.lock() {
@@ -473,6 +509,8 @@ impl VlcController {
                 unsafe {
                     if w <= 0 || h <= 0 {
                         let _ = ShowWindow(hwnd, SW_HIDE);
+                    } else if w < 32 || h < 32 {
+                        return;
                     } else {
                         let _ = SetWindowPos(
                             hwnd,
@@ -732,5 +770,48 @@ unsafe extern "system" fn vlc_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    match msg {
+        WM_MOUSEMOVE => {
+            let now = now_ms();
+            let prev = LAST_MOVE_MS.load(Ordering::Relaxed);
+            if now.saturating_sub(prev) >= 150 {
+                LAST_MOVE_MS.store(now, Ordering::Relaxed);
+                if let Some(app) = VLC_APP_HANDLE.get() {
+                    let _ = app.emit("vlc:pointer-move", ());
+                }
+            }
+        }
+        WM_LBUTTONDBLCLK => {
+            LAST_DBLCLICK_MS.store(now_ms(), Ordering::SeqCst);
+            CLICK_SEQ.fetch_add(1, Ordering::SeqCst);
+            if let Some(app) = VLC_APP_HANDLE.get() {
+                let _ = app.emit("vlc:dblclick", ());
+            }
+            return LRESULT(0);
+        }
+        WM_LBUTTONUP => {
+            let now = now_ms();
+            if now.saturating_sub(LAST_DBLCLICK_MS.load(Ordering::SeqCst)) >= 350 {
+                let seq = CLICK_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(220));
+                    if CLICK_SEQ.load(Ordering::SeqCst) == seq {
+                        if let Some(app) = VLC_APP_HANDLE.get() {
+                            let _ = app.emit("vlc:click", ());
+                        }
+                    }
+                });
+            }
+        }
+        WM_KEYDOWN => {
+            if wparam.0 == VK_ESCAPE.0 as usize {
+                if let Some(app) = VLC_APP_HANDLE.get() {
+                    let _ = app.emit("vlc:escape", ());
+                }
+                return LRESULT(0);
+            }
+        }
+        _ => {}
+    }
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }

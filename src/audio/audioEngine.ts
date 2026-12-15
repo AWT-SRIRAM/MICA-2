@@ -383,7 +383,6 @@ export class MicaAudioEngine {
     }
     this.audio.pause();
     this.audio.removeAttribute('src');
-    this.audio.load();
     this.callbacks.onBufferingChange(false);
     this.callbacks.onPlayStateChange(false);
   }

@@ -759,6 +759,11 @@ fn vlc_set_viewport(x: i32, y: i32, w: i32, h: i32, state: State<'_, DesktopStat
 }
 
 #[tauri::command]
+fn vlc_hide_viewport(state: State<'_, DesktopState>) {
+    state.vlc.hide_viewport();
+}
+
+#[tauri::command]
 fn vlc_get_state(state: State<'_, DesktopState>) -> VlcStateSnapshot {
     state.vlc.get_state()
 }
@@ -1667,17 +1672,12 @@ pub fn run() {
             #[cfg(not(windows))]
             let smtc_controls: Option<MediaControls> = None;
 
+            vlc_engine::set_vlc_app_handle(app.handle().clone());
             if let Some(main_win) = app.get_webview_window("main") {
                 if let Some(icon) = app.default_window_icon().cloned() {
                     let _ = main_win.set_icon(icon);
                 }
                 clamp_window_to_work_area(&main_win);
-                #[cfg(windows)]
-                {
-                    if window_vibrancy::apply_mica(&main_win, Some(true)).is_err() {
-                        let _ = window_vibrancy::apply_acrylic(&main_win, Some((12, 6, 9, 220)));
-                    }
-                }
             }
             let resource_dir = app.path().resource_dir().ok();
 
@@ -1746,6 +1746,7 @@ pub fn run() {
             vlc_open,
             vlc_command,
             vlc_set_viewport,
+            vlc_hide_viewport,
             vlc_get_state,
             shield_check_url,
             shield_get_stats,

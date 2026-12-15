@@ -90,6 +90,7 @@ interface MicaContextValue {
   clearPendingLocalMediaPath: () => void;
   registerVideoStopper: (fn: (() => void) | null) => void;
   acquireVideoFocus: () => void;
+  releaseVideoFocus: () => void;
   autoplayBlocked: boolean;
   clearAutoplayBlocked: () => void;
   autoplayMuted: boolean;
@@ -118,7 +119,7 @@ interface MicaContextValue {
   shuffle: boolean;
   repeat: 'off' | 'all' | 'one';
   sleepTimerSec: number | null;
-  playTrack: (track: Track, newQueue?: Track[]) => void;
+  playTrack: (track: Track, newQueue?: Track[], options?: { userInitiated?: boolean }) => void;
   playKodaiFm: () => void;
   playRandomTamilSong: () => Promise<void>;
   pauseAudio: () => void;
@@ -266,17 +267,22 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [pendingLocalMediaPath, setPendingLocalMediaPath] = useState<string | null>(null);
   const clearPendingLocalMediaPath = useCallback(() => setPendingLocalMediaPath(null), []);
   const playbackGenRef = useRef(0);
+  const videoFocusActiveRef = useRef(false);
   const videoStopperRef = useRef<(() => void) | null>(null);
   const registerVideoStopper = useCallback((fn: (() => void) | null) => {
     videoStopperRef.current = fn;
   }, []);
   const acquireVideoFocus = useCallback(() => {
+    videoFocusActiveRef.current = true;
     playbackGenRef.current += 1;
     engineRef.current?.stop();
     setIsPlaying(false);
     setIsBuffering(false);
     setRightPanelOpen(false);
     setNowPlayingOpen(false);
+  }, []);
+  const releaseVideoFocus = useCallback(() => {
+    videoFocusActiveRef.current = false;
   }, []);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const clearAutoplayBlocked = useCallback(() => setAutoplayBlocked(false), []);
@@ -611,6 +617,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setAutoplayMuted(mutedForAutoplay);
       },
       onEnded: () => {
+        if (videoFocusActiveRef.current) return;
         if (repeatRef.current === 'one' && currentTrackRef.current) {
           engine.seek(0);
           void engine.play();
@@ -620,10 +627,15 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         playNextInternalRef.current();
       },
       onError: (msg) => {
+        if (videoFocusActiveRef.current) return;
         notify(msg, 'error');
       },
-      onMediaSessionNext: () => playNextInternalRef.current(),
-      onMediaSessionPrev: () => playPrevInternalRef.current(),
+      onMediaSessionNext: () => {
+        if (!videoFocusActiveRef.current) playNextInternalRef.current();
+      },
+      onMediaSessionPrev: () => {
+        if (!videoFocusActiveRef.current) playPrevInternalRef.current();
+      },
     });
     engineRef.current = engine;
     return () => {
@@ -631,19 +643,6 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       engineRef.current = null;
     };
   }, [broadcastJamPlayback, notify]);
-
-  // Windows SMTC hardware media keys & Explorer launch file handling
-  useEffect(() => {
-    if (!platformAdapter.isDesktop) return;
-    void platformAdapter
-      .invokeDesktop<string | null>('take_launch_file')
-      .then((filePath: string | null) => {
-        if (filePath) {
-          setActiveViewRaw('local-cinema');
-        }
-      })
-      .catch(() => {});
-  }, []);
 
   // Load IndexedDB library & resume state on mount
   useEffect(() => {
@@ -758,7 +757,12 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Core playback actions
   const playTrack = useCallback(
-    (track: Track, newQueue?: Track[]) => {
+    (track: Track, newQueue?: Track[], options?: { userInitiated?: boolean }) => {
+      const userInitiated = options?.userInitiated ?? true;
+      if (videoFocusActiveRef.current && !userInitiated) {
+        return;
+      }
+      videoFocusActiveRef.current = false;
       const prev = currentTrackRef.current;
       if (
         prev &&
@@ -1854,6 +1858,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     clearPendingLocalMediaPath,
     registerVideoStopper,
     acquireVideoFocus,
+    releaseVideoFocus,
     autoplayBlocked,
     clearAutoplayBlocked,
     autoplayMuted,

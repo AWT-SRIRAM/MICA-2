@@ -192,6 +192,7 @@ const MicaShell: React.FC = () => {
         e.preventDefault();
         seekTo(currentTime + 5);
       } else if (e.key === 'Escape' && !typing) {
+        if (activeView === 'local-cinema' || isVideoFullscreen) return;
         if (nowPlayingOpen) {
           setNowPlayingOpen(false);
         } else if (canGoBack) {

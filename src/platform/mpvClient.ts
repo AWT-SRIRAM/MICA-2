@@ -42,9 +42,12 @@ class MpvClientManager {
     try {
       await mpvInit({
         initialOptions: {
-          vo: 'gpu-next',
-          hwdec: 'auto-safe',
+          vo: 'gpu',
+          'gpu-api': 'd3d11',
+          'd3d11-flip': 'yes',
+          hwdec: 'd3d11va,dxva2-copy,auto-safe',
           'keep-open': 'yes',
+          idle: 'yes',
           'audio-pitch-correction': 'yes',
           speed: 1.0,
           'sub-auto': 'fuzzy',

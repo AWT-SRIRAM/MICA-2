@@ -19,7 +19,6 @@ if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   if ('__TAURI_INTERNALS__' in window) {
-    const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker
       .getRegistrations()
       .then(async (regs) => {
@@ -27,10 +26,6 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
         if ('caches' in window) {
           const keys = await caches.keys();
           await Promise.all(keys.map((k) => caches.delete(k)));
-        }
-        if (hadController && !sessionStorage.getItem('mica_sw_purged')) {
-          sessionStorage.setItem('mica_sw_purged', '1');
-          window.location.reload();
         }
       })
       .catch(() => {});

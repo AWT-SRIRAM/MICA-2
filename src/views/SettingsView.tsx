@@ -397,26 +397,6 @@ export const SettingsView: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             <div className="rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] p-3 flex items-center justify-between gap-2">
               <div>
-                <div className="font-semibold text-[var(--mica-text)]">libmpv Transparent Cinema</div>
-                <div className="text-[11px] text-[var(--mica-text-secondary)]">
-                  {engines.mpv?.active
-                    ? `Bundled libmpv-2.dll · ${engines.mpv.hwdec}`
-                    : 'Not loaded'}
-                </div>
-              </div>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                  engines.mpv?.active
-                    ? 'bg-emerald-500/20 text-emerald-300'
-                    : 'bg-amber-500/20 text-amber-300'
-                }`}
-              >
-                {engines.mpv?.active ? 'Primary' : 'Fallback'}
-              </span>
-            </div>
-
-            <div className="rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] p-3 flex items-center justify-between gap-2">
-              <div>
                 <div className="font-semibold text-[var(--mica-text)]">VideoLAN libVLC</div>
                 <div className="text-[11px] text-[var(--mica-text-secondary)]">
                   {engines.vlc.active
@@ -431,7 +411,27 @@ export const SettingsView: React.FC = () => {
                     : 'bg-rose-500/20 text-rose-300'
                 }`}
               >
-                {engines.vlc.active ? 'Active' : 'Fallback'}
+                {engines.vlc.active ? 'Primary' : 'Missing'}
+              </span>
+            </div>
+
+            <div className="rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] p-3 flex items-center justify-between gap-2">
+              <div>
+                <div className="font-semibold text-[var(--mica-text)]">libmpv (Fallback)</div>
+                <div className="text-[11px] text-[var(--mica-text-secondary)]">
+                  {engines.mpv?.active
+                    ? `Bundled libmpv-2.dll · ${engines.mpv.hwdec}`
+                    : 'Not loaded'}
+                </div>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                  engines.mpv?.active
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-amber-500/20 text-amber-300'
+                }`}
+              >
+                {engines.mpv?.active ? 'Fallback' : 'Missing'}
               </span>
             </div>
 
@@ -517,7 +517,7 @@ export const SettingsView: React.FC = () => {
                   App Updates
                 </h2>
                 <p className="text-xs text-[var(--mica-text-secondary)] font-tabular">
-                  Current version v{updateInfo?.current_version || '1.2.3'}
+                  Current version v{updateInfo?.current_version || '1.2.4'}
                 </p>
               </div>
             </div>

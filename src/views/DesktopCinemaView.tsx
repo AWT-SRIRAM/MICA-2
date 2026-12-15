@@ -27,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { convertFileSrc } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { useMica } from '../context/MicaContext';
 import { MicaSeekBar } from '../components/MicaSeekBar';
 import { platformAdapter } from '../platform/adapter';
@@ -206,6 +207,21 @@ export const DesktopCinemaView: React.FC = () => {
   const hideTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const lastSavedResumeRef = useRef(0);
+  const activeVideoRef = useRef<LocalVideoItem | null>(null);
+  const currentTimeRef = useRef(0);
+  const useNativeMpvRef = useRef(false);
+  const useNativeVlcRef = useRef(false);
+  const isPipWindowRef = useRef(false);
+  const isVideoFullscreenRef = useRef(false);
+  const lockedRef = useRef(false);
+
+  activeVideoRef.current = activeVideo;
+  currentTimeRef.current = currentTime;
+  useNativeMpvRef.current = useNativeMpv;
+  useNativeVlcRef.current = useNativeVlc;
+  isPipWindowRef.current = isPipWindow;
+  isVideoFullscreenRef.current = isVideoFullscreen;
+  lockedRef.current = locked;
 
   useEffect(() => {
     try {
@@ -343,12 +359,19 @@ export const DesktopCinemaView: React.FC = () => {
           setPrimaryCues(cues);
           setActiveSubName(sub.name);
           setSubtitlesEnabled(true);
-          if (useNativeMpv && cues.length > 0) {
+          if (cues.length > 0 && (useNativeVlcRef.current || useNativeMpvRef.current)) {
             const tempPath = await platformAdapter.invokeDesktop<string>(
               'library_write_temp_subtitle',
               { content: serializeCuesToSrt(cues) }
             );
-            await mpvClient.addSubtitle(tempPath);
+            if (useNativeVlcRef.current) {
+              await platformAdapter.invokeDesktop('vlc_command', {
+                cmd: 'add_subtitle',
+                argStr: tempPath,
+              });
+            } else if (useNativeMpvRef.current) {
+              await mpvClient.addSubtitle(tempPath);
+            }
           }
         }
         showFeedback(`Subtitle: ${sub.name} (${cues.length} cues)`);
@@ -356,7 +379,7 @@ export const DesktopCinemaView: React.FC = () => {
         notify(`Unable to read subtitle "${sub.name}".`, 'error');
       }
     },
-    [notify, showFeedback, useNativeMpv]
+    [notify, showFeedback]
   );
 
   const handleSubtitleFileUpload = (
@@ -375,12 +398,20 @@ export const DesktopCinemaView: React.FC = () => {
         setPrimaryCues(cues);
         setActiveSubName(file.name);
         setSubtitlesEnabled(true);
-        if (useNativeMpv && cues.length > 0) {
+        if (cues.length > 0 && (useNativeVlcRef.current || useNativeMpvRef.current)) {
           void platformAdapter
             .invokeDesktop<string>('library_write_temp_subtitle', {
               content: serializeCuesToSrt(cues),
             })
-            .then((tempPath) => mpvClient.addSubtitle(tempPath))
+            .then((tempPath) => {
+              if (useNativeVlcRef.current) {
+                return platformAdapter.invokeDesktop('vlc_command', {
+                  cmd: 'add_subtitle',
+                  argStr: tempPath,
+                });
+              }
+              return mpvClient.addSubtitle(tempPath);
+            })
             .catch(() => {});
         }
       }
@@ -429,73 +460,85 @@ export const DesktopCinemaView: React.FC = () => {
   const handleOpenVideo = async (video: LocalVideoItem) => {
     try {
       acquireVideoFocus();
-      // 1. Try transparent libmpv first (renders behind WebView2 — zero Z-order overlap!)
-      let mpvOpened = false;
+      // 1. Primary: bundled VideoLAN libVLC (reliable Win32 HWND + full codec & subtitle support)
+      await mpvClient.stop().catch(() => {});
+      let nativeOpened = false;
       try {
-        const ok = await mpvClient.ensureInit('video');
-        if (ok) {
-          await mpvClient.loadFile(video.path, video.resume_sec > 5 ? video.resume_sec : 0);
-          mpvOpened = true;
-          setUseNativeMpv(true);
-          setUseNativeVlc(false);
-          // Fetch track list non-blocking so Cinema HUD opens instantaneously
-          window.setTimeout(() => {
-            void mpvClient.getTrackList().then((tracks) => {
-              if (tracks.length > 0) {
-                setVlcTracks(
-                  tracks
-                    .filter((t) => t.type === 'audio' || t.type === 'sub')
-                    .map((t) => ({
-                      id: t.id,
-                      name: t.title || t.lang || `${t.type.toUpperCase()} #${t.id}`,
-                      kind: t.type === 'audio' ? 'audio' : 'subtitle',
-                    }))
-                );
-              }
-            });
-          }, 900);
+        const vlcRes = await platformAdapter.invokeDesktop<VlcStateSnapshot>('vlc_open', {
+          pathOrUrl: video.path,
+          hwdec: AUTO_HWDEC,
+          resumeSec: video.resume_sec > 5 ? video.resume_sec : 0,
+        });
+        if (vlcRes?.available) {
+          nativeOpened = true;
+          useNativeVlcRef.current = true;
+          useNativeMpvRef.current = false;
+          setUseNativeVlc(true);
+          setUseNativeMpv(false);
+          setVlcVersion(vlcRes.version || '3.0.21');
+          setVlcTracks(Array.isArray(vlcRes.tracks) ? vlcRes.tracks : []);
+          setVlcAudioTrack(vlcRes.audio_track ?? -1);
+          setVlcSpuTrack(vlcRes.spu_track ?? -1);
         }
       } catch {
-        mpvOpened = false;
+        nativeOpened = false;
       }
 
-      // 2. Fallback to bundled native libVLC if libmpv-2.dll is unavailable
-      let nativeOpened = false;
-      if (!mpvOpened) {
-        setUseNativeMpv(false);
+      // 2. Fallback: transparent libmpv (GPU D3D11)
+      let mpvOpened = false;
+      if (!nativeOpened) {
+        useNativeVlcRef.current = false;
+        setUseNativeVlc(false);
         try {
-          const vlcRes = await platformAdapter.invokeDesktop<VlcStateSnapshot>('vlc_open', {
-            pathOrUrl: video.path,
-            hwdec: AUTO_HWDEC,
-            resumeSec: video.resume_sec > 5 ? video.resume_sec : 0,
-          });
-          if (vlcRes?.available) {
-            nativeOpened = true;
-            setUseNativeVlc(true);
-            setVlcVersion(vlcRes.version || '3.0.21');
-            setVlcTracks(Array.isArray(vlcRes.tracks) ? vlcRes.tracks : []);
-            setVlcAudioTrack(vlcRes.audio_track ?? -1);
-            setVlcSpuTrack(vlcRes.spu_track ?? -1);
+          const ok = await mpvClient.ensureInit('video');
+          if (ok) {
+            await mpvClient.loadFile(video.path, video.resume_sec > 5 ? video.resume_sec : 0);
+            mpvOpened = true;
+            useNativeMpvRef.current = true;
+            setUseNativeMpv(true);
+            window.setTimeout(() => {
+              void mpvClient.getTrackList().then((tracks) => {
+                if (tracks.length > 0) {
+                  setVlcTracks(
+                    tracks
+                      .filter((t) => t.type === 'audio' || t.type === 'sub')
+                      .map((t) => ({
+                        id: t.id,
+                        name: t.title || t.lang || `${t.type.toUpperCase()} #${t.id}`,
+                        kind: t.type === 'audio' ? 'audio' : 'subtitle',
+                      }))
+                  );
+                }
+              });
+            }, 900);
           }
         } catch {
-          nativeOpened = false;
+          mpvOpened = false;
         }
       }
 
-      const res = await platformAdapter.invokeDesktop<{ stream_url?: string }>('mpv_open_media', {
-        filePath: video.path,
-        config: {
-          hwdec: AUTO_HWDEC,
-          vo: 'gpu-next',
-          hdr_compute_peak: true,
-          sub_ass: true,
-          audio_track_id: null,
-          subtitle_track_id: null,
-        },
-      });
+      // 3. Fallback: local HTTP Range <video> stream
+      let streamUrl: string | null = null;
+      if (!nativeOpened && !mpvOpened) {
+        useNativeMpvRef.current = false;
+        setUseNativeMpv(false);
+        const res = await platformAdapter
+          .invokeDesktop<{ stream_url?: string }>('mpv_open_media', {
+            filePath: video.path,
+            config: {
+              hwdec: AUTO_HWDEC,
+              vo: 'gpu',
+              hdr_compute_peak: true,
+              sub_ass: true,
+              audio_track_id: null,
+              subtitle_track_id: null,
+            },
+          })
+          .catch(() => null);
+        streamUrl = res?.stream_url || null;
+      }
       setActiveVideo(video);
-      setActiveStreamUrl(mpvOpened || nativeOpened ? null : res?.stream_url || null);
-      if (!mpvOpened && !nativeOpened) setUseNativeVlc(false);
+      setActiveStreamUrl(nativeOpened || mpvOpened ? null : streamUrl);
       setCurrentTime(0);
       setDuration(0);
       setPlaybackRate(1);
@@ -511,14 +554,14 @@ export const DesktopCinemaView: React.FC = () => {
       setResumePromptSec(!mpvOpened && !nativeOpened && video.resume_sec > 5 ? video.resume_sec : null);
       lastSavedResumeRef.current = 0;
 
-      // Auto-discover sidecar subtitles (.srt / .vtt / .ass)
+      // Auto-discover sidecar subtitles (.srt / .vtt / .ass) and normalize into active engine
       try {
         const subs = await platformAdapter.invokeDesktop<LocalSubtitleItem[]>('library_find_subtitles', {
           videoPath: video.path,
         });
         const list = Array.isArray(subs) ? subs : [];
         setSidecarSubs(list);
-        if (list.length > 0 && !mpvOpened && !nativeOpened) {
+        if (list.length > 0) {
           void loadSubtitleFromPath(list[0], false);
         }
       } catch {
@@ -534,14 +577,41 @@ export const DesktopCinemaView: React.FC = () => {
     }
   };
 
-  // Toggle transparent html.cinema-active & observe libmpv properties + video margins
+  // Observe libmpv properties (decoupled from fullscreen/PiP layout churn)
+  useEffect(() => {
+    if (!useNativeMpv || !activeVideo) return;
+    let unlisten: (() => void) | null = null;
+    const videoId = activeVideo.id;
+
+    void mpvClient
+      .observe((name, data) => {
+        if (name === 'pause') setIsPlaying(!data);
+        else if (name === 'time-pos' && typeof data === 'number') {
+          setCurrentTime(data);
+          if (Math.abs(data - lastSavedResumeRef.current) >= 5) {
+            lastSavedResumeRef.current = data;
+            void saveResumePosition(videoId, data);
+          }
+        } else if (name === 'duration' && typeof data === 'number') {
+          setDuration(data);
+        }
+      })
+      .then((fn) => {
+        unlisten = fn;
+      });
+
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [activeVideo?.id, saveResumePosition, useNativeMpv]);
+
+  // Toggle transparent html.cinema-active & sync libmpv margins on layout changes
   useEffect(() => {
     if (!useNativeMpv || !activeVideo) {
       document.documentElement.classList.remove('cinema-active');
       return;
     }
     document.documentElement.classList.add('cinema-active');
-    let unlisten: (() => void) | null = null;
 
     const syncMpvMargins = () => {
       if (isVideoFullscreen || isPipWindow) {
@@ -564,63 +634,46 @@ export const DesktopCinemaView: React.FC = () => {
     if (vlcBoxRef.current) ro.observe(vlcBoxRef.current);
     window.addEventListener('resize', syncMpvMargins);
 
-    void mpvClient
-      .observe((name, data) => {
-        if (name === 'pause') setIsPlaying(!data);
-        else if (name === 'time-pos' && typeof data === 'number') {
-          setCurrentTime(data);
-          if (Math.abs(data - lastSavedResumeRef.current) >= 5) {
-            lastSavedResumeRef.current = data;
-            void saveResumePosition(activeVideo.id, data);
-          }
-        } else if (name === 'duration' && typeof data === 'number') {
-          setDuration(data);
-        }
-      })
-      .then((fn) => {
-        unlisten = fn;
-      });
-
     return () => {
       document.documentElement.classList.remove('cinema-active');
       ro.disconnect();
       window.removeEventListener('resize', syncMpvMargins);
-      if (unlisten) unlisten();
     };
-  }, [activeVideo, isPipWindow, isVideoFullscreen, saveResumePosition, useNativeMpv]);
+  }, [activeVideo, isPipWindow, isVideoFullscreen, useNativeMpv]);
 
-  // Sync native libVLC Win32 child HWND bounds + poll libVLC state
+  // Poll native libVLC state & forward Win32 child HWND pointer/keyboard events
   useEffect(() => {
     if (!useNativeVlc || !activeVideo) {
       if (platformAdapter.isDesktop) {
-        void platformAdapter.invokeDesktop('vlc_set_viewport', { x: 0, y: 0, w: 0, h: 0 }).catch(() => {});
+        void platformAdapter.invokeDesktop('vlc_hide_viewport').catch(() => {});
       }
       return;
     }
+    const videoId = activeVideo.id;
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
 
-    const syncBounds = () => {
-      const el = vlcBoxRef.current;
-      if (!el) {
-        void platformAdapter.invokeDesktop('vlc_set_viewport', { x: 0, y: 0, w: 0, h: 0 }).catch(() => {});
-        return;
-      }
-      const rect = el.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      void platformAdapter
-        .invokeDesktop('vlc_set_viewport', {
-          x: Math.max(0, Math.round(rect.left * dpr)),
-          y: Math.max(0, Math.round(rect.top * dpr)),
-          w: Math.max(0, Math.round(rect.width * dpr)),
-          h: Math.max(0, Math.round(rect.height * dpr)),
-        })
-        .catch(() => {});
-    };
-
-    syncBounds();
-    const ro = new ResizeObserver(syncBounds);
-    if (vlcBoxRef.current) ro.observe(vlcBoxRef.current);
-    window.addEventListener('resize', syncBounds);
-    window.addEventListener('scroll', syncBounds, true);
+    if (platformAdapter.isDesktop) {
+      void Promise.all([
+        listen('vlc:pointer-move', () => bumpControlsVisibility()),
+        listen('vlc:click', () => {
+          if (!lockedRef.current) togglePlayPauseRef.current();
+          bumpControlsVisibility();
+        }),
+        listen('vlc:dblclick', () => {
+          if (!lockedRef.current) void toggleFullscreenRef.current();
+        }),
+        listen('vlc:escape', () => {
+          if (isVideoFullscreenRef.current) void toggleFullscreenRef.current();
+        }),
+      ]).then((fns) => {
+        if (disposed) {
+          fns.forEach((fn) => fn());
+        } else {
+          unlisteners.push(...fns);
+        }
+      });
+    }
 
     const timer = window.setInterval(async () => {
       try {
@@ -635,7 +688,7 @@ export const DesktopCinemaView: React.FC = () => {
         setVlcSpuTrack(st.spu_track ?? -1);
         if (Math.abs(t - lastSavedResumeRef.current) >= 5) {
           lastSavedResumeRef.current = t;
-          void saveResumePosition(activeVideo.id, t);
+          void saveResumePosition(videoId, t);
         }
       } catch {
         // ignore poll error
@@ -643,13 +696,66 @@ export const DesktopCinemaView: React.FC = () => {
     }, 400);
 
     return () => {
+      disposed = true;
+      unlisteners.forEach((fn) => fn());
+      window.clearInterval(timer);
+      void platformAdapter.invokeDesktop('vlc_hide_viewport').catch(() => {});
+    };
+  }, [activeVideo?.id, bumpControlsVisibility, saveResumePosition, useNativeVlc]);
+
+  // Sync native libVLC Win32 child HWND bounds (full-bleed idle fullscreen vs framed HUD)
+  useEffect(() => {
+    if (!useNativeVlc || !activeVideo) return;
+    let rafId = 0;
+
+    const syncBounds = () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        const dpr = window.devicePixelRatio || 1;
+        if (isVideoFullscreen && !controlsVisible && openPanel === 'none') {
+          void platformAdapter
+            .invokeDesktop('vlc_set_viewport', {
+              x: 0,
+              y: 0,
+              w: Math.max(32, Math.round(window.innerWidth * dpr)),
+              h: Math.max(32, Math.round(window.innerHeight * dpr)),
+            })
+            .catch(() => {});
+          return;
+        }
+        const el = vlcBoxRef.current;
+        if (!el) {
+          void platformAdapter.invokeDesktop('vlc_hide_viewport').catch(() => {});
+          return;
+        }
+        const rect = el.getBoundingClientRect();
+        const w = Math.round(rect.width * dpr);
+        const h = Math.round(rect.height * dpr);
+        if (w < 32 || h < 32) return;
+        void platformAdapter
+          .invokeDesktop('vlc_set_viewport', {
+            x: Math.max(0, Math.round(rect.left * dpr)),
+            y: Math.max(0, Math.round(rect.top * dpr)),
+            w,
+            h,
+          })
+          .catch(() => {});
+      });
+    };
+
+    syncBounds();
+    const ro = new ResizeObserver(syncBounds);
+    if (vlcBoxRef.current) ro.observe(vlcBoxRef.current);
+    window.addEventListener('resize', syncBounds);
+    window.addEventListener('scroll', syncBounds, true);
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
       ro.disconnect();
       window.removeEventListener('resize', syncBounds);
       window.removeEventListener('scroll', syncBounds, true);
-      window.clearInterval(timer);
-      void platformAdapter.invokeDesktop('vlc_set_viewport', { x: 0, y: 0, w: 0, h: 0 }).catch(() => {});
     };
-  }, [useNativeVlc, activeVideo, openPanel, saveResumePosition]);
+  }, [activeVideo, controlsVisible, isVideoFullscreen, openPanel, useNativeVlc]);
 
   const togglePlayPause = useCallback(() => {
     if (useNativeMpv) {
@@ -721,32 +827,42 @@ export const DesktopCinemaView: React.FC = () => {
     }
   }, [isVideoFullscreen, setIsVideoFullscreen]);
 
+  const togglePlayPauseRef = useRef(togglePlayPause);
+  const toggleFullscreenRef = useRef(toggleFullscreen);
+  togglePlayPauseRef.current = togglePlayPause;
+  toggleFullscreenRef.current = toggleFullscreen;
+
   const stopCinemaVideo = useCallback(() => {
-    if (!activeVideo) return;
-    if (useNativeMpv) {
-      void saveResumePosition(activeVideo.id, currentTime);
+    const video = activeVideoRef.current;
+    if (!video) return;
+    const t = currentTimeRef.current;
+    if (useNativeMpvRef.current) {
+      void saveResumePosition(video.id, t);
       void mpvClient.stop();
-    } else if (useNativeVlc) {
-      void saveResumePosition(activeVideo.id, currentTime);
+    } else if (useNativeVlcRef.current) {
+      void saveResumePosition(video.id, t);
       void platformAdapter.invokeDesktop('vlc_command', { cmd: 'stop' }).catch(() => {});
+      void platformAdapter.invokeDesktop('vlc_hide_viewport').catch(() => {});
     } else if (videoRef.current) {
-      void saveResumePosition(activeVideo.id, videoRef.current.currentTime);
+      void saveResumePosition(video.id, videoRef.current.currentTime);
     }
-    if (isPipWindow) {
+    if (isPipWindowRef.current) {
       void platformAdapter.invokeDesktop('window_set_pip', { enabled: false }).catch(() => {});
       setIsPipWindow(false);
     }
-    if (isVideoFullscreen) {
+    if (isVideoFullscreenRef.current) {
       void platformAdapter.invokeDesktop('window_set_video_fullscreen', { fullscreen: false }).catch(() => {});
       setIsVideoFullscreen(false);
       setIsFullscreen(false);
     }
     document.documentElement.classList.remove('cinema-active');
+    useNativeMpvRef.current = false;
+    useNativeVlcRef.current = false;
     setUseNativeMpv(false);
     setUseNativeVlc(false);
     setActiveVideo(null);
     setActiveStreamUrl(null);
-  }, [activeVideo, currentTime, isPipWindow, isVideoFullscreen, saveResumePosition, setIsVideoFullscreen, useNativeMpv, useNativeVlc]);
+  }, [saveResumePosition, setIsVideoFullscreen]);
 
   const togglePiP = useCallback(async () => {
     if (useNativeMpv) {
