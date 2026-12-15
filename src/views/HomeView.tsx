@@ -35,14 +35,74 @@ const MICA_PILLS = [
   { id: 'Home', label: 'Home', query: '', icon: Home },
   { id: 'Top Hits', label: 'Top Hits', query: '__top_hits__', icon: Flame },
   { id: 'Playlists', label: 'Playlists', query: '__playlists__', icon: ListMusic },
-  { id: 'For You', label: 'For You', query: 'Latest Tamil Kollywood hits', icon: Sparkles },
-  { id: 'Feel Good', label: 'Feel Good', query: 'Tamil feel good melody hits', icon: Smile },
-  { id: 'Workout', label: 'Workout', query: 'Anirudh Tamil mass energetic hits', icon: Dumbbell },
-  { id: 'Relax', label: 'Relax', query: 'AR Rahman Tamil calm melody', icon: Waves },
-  { id: 'Sleep', label: 'Sleep', query: 'Ilaiyaraaja soothing Tamil night melody', icon: Moon },
-  { id: 'Focus', label: 'Focus', query: 'Tamil instrumental movie BGM OST', icon: Target },
-  { id: '#trending', label: '#trending', query: 'Tamil viral trending songs 2025', icon: TrendingUp },
+  { id: 'For You', label: 'For You', query: 'Anirudh AR Rahman Tamil', icon: Sparkles },
+  { id: 'Feel Good', label: 'Feel Good', query: 'Harris Jayaraj Tamil', icon: Smile },
+  { id: 'Workout', label: 'Workout', query: 'Anirudh mass Tamil', icon: Dumbbell },
+  { id: 'Relax', label: 'Relax', query: 'AR Rahman Tamil melody', icon: Waves },
+  { id: 'Sleep', label: 'Sleep', query: 'Ilaiyaraaja Tamil', icon: Moon },
+  { id: 'Focus', label: 'Focus', query: 'Tamil BGM instrumental', icon: Target },
+  { id: '#trending', label: '#trending', query: 'Tamil hits 2025', icon: TrendingUp },
 ] as const;
+
+function buildCuratedFallbackPlaylists(chart: Track[]): OnlinePlaylist[] {
+  const art = (idx: number) => chart[idx]?.artworkUrl || '';
+  return [
+    {
+      id: 'curated:anirudh',
+      key: 'curated:anirudh',
+      title: 'Anirudh Mass & Melodies',
+      subtitle: 'Curated Tamil Hits',
+      coverUrl: art(0),
+      searchQuery: 'Anirudh Tamil',
+      songCount: 25,
+    },
+    {
+      id: 'curated:arr',
+      key: 'curated:arr',
+      title: 'A.R. Rahman Evergreen',
+      subtitle: 'Timeless Tamil Classics',
+      coverUrl: art(1),
+      searchQuery: 'AR Rahman Tamil',
+      songCount: 25,
+    },
+    {
+      id: 'curated:harris',
+      key: 'curated:harris',
+      title: 'Harris Jayaraj Feel Good',
+      subtitle: 'Breezy Tamil Melodies',
+      coverUrl: art(2),
+      searchQuery: 'Harris Jayaraj Tamil',
+      songCount: 25,
+    },
+    {
+      id: 'curated:yuvan',
+      key: 'curated:yuvan',
+      title: 'Yuvan Shankar Raja Vibes',
+      subtitle: 'Soulful Tamil Hits',
+      coverUrl: art(3),
+      searchQuery: 'Yuvan Tamil',
+      songCount: 25,
+    },
+    {
+      id: 'curated:ilaiyaraaja',
+      key: 'curated:ilaiyaraaja',
+      title: 'Ilaiyaraaja Night & Sleep',
+      subtitle: 'Soothing 80s & 90s Gold',
+      coverUrl: art(4),
+      searchQuery: 'Ilaiyaraaja Tamil',
+      songCount: 25,
+    },
+    {
+      id: 'curated:top50',
+      key: 'curated:top50',
+      title: 'Tamil Top 50 Chart',
+      subtitle: 'Trending Kollywood Mix',
+      coverUrl: art(5),
+      searchQuery: 'Tamil hits 2025',
+      songCount: 50,
+    },
+  ];
+}
 
 interface HomeViewProps {
   onQuickSearch?: (query: string) => void;
@@ -104,15 +164,18 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
         const pool = [...affinityTracks, ...moodTracks, ...rawQuick, ...strictChart, ...rawTamil];
         const top10 = rankTamilTop10(pool, profile);
 
-        setTamilChart(strictChart.length > 0 ? strictChart : rawChart.length > 0 ? rawChart : rawTamil);
+        const resolvedChart = strictChart.length > 0 ? strictChart : rawChart.length > 0 ? rawChart : rawTamil;
+        setTamilChart(resolvedChart);
         const homeTop10 = top10.length > 0 ? top10 : rawTamil.slice(0, 10);
         chipCacheRef.current['Home'] = homeTop10;
         if (activePill === 'Home') {
           setQuickPicks(homeTop10);
         }
-        const rawPlaylists = Array.isArray(homeData.featuredPlaylists)
+        const apiPlaylists = Array.isArray(homeData.featuredPlaylists)
           ? (homeData.featuredPlaylists as OnlinePlaylist[])
           : [];
+        const rawPlaylists =
+          apiPlaylists.length > 0 ? apiPlaylists : buildCuratedFallbackPlaylists(resolvedChart);
         const sortedPlaylists = [...rawPlaylists].sort((a, b) => {
           const aMatch = topAffinities.some((art) =>
             `${a.title} ${a.subtitle}`.toLowerCase().includes(art.toLowerCase())
@@ -182,7 +245,11 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
             : basePool.filter((t) => !chartIds.has(t.id));
         const finalPool = deduped.length >= 6 ? deduped : basePool;
         const ranked = rankTamilTop10(finalPool, profile);
-        const picks = (ranked.length > 0 ? ranked : finalPool).slice(0, 15);
+        let picks = (ranked.length > 0 ? ranked : finalPool).slice(0, 15);
+        if (picks.length === 0 && tamilChart.length > 0) {
+          const offset = Math.abs(id.split('').reduce((a, c) => a + c.charCodeAt(0), 0)) % Math.max(1, tamilChart.length - 10);
+          picks = tamilChart.slice(offset, offset + 12);
+        }
         chipCacheRef.current[id] = picks;
         setQuickPicks(picks);
       } finally {
@@ -199,10 +266,9 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
     }
   }, [activePill, loadChipRecommendations]);
 
-  const handleSelectPill = async (id: string, query: string) => {
+  const handleSelectPill = (id: string) => {
     setActivePill(id);
     setSelectedOnlinePlaylist(null);
-    await loadChipRecommendations(id, query);
   };
 
   const handleOpenPlaylist = async (pl: OnlinePlaylist) => {
@@ -255,13 +321,13 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
 
       {/* 2. Monochrome-Icon Category Pills */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {MICA_PILLS.map(({ id, label, query, icon: Icon }) => {
+        {MICA_PILLS.map(({ id, label, icon: Icon }) => {
           const active = activePill === id;
           return (
             <button
               key={id}
               type="button"
-              onClick={() => void handleSelectPill(id, query)}
+              onClick={() => handleSelectPill(id)}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
                 active
                   ? 'bg-[var(--mica-accent-soft)] border-[var(--mica-accent)] text-[var(--mica-text)] font-semibold'

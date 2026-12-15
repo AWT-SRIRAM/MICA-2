@@ -37,14 +37,14 @@ const DOCK_TABS: Array<{
   target: ActiveView;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
+  { id: 'music', label: 'Music', target: 'home', icon: MicaMusicDockIcon },
+  { id: 'search', label: 'Search', target: 'search', icon: MicaSearchDockIcon },
   {
     id: 'video',
     label: 'Video',
     target: platformAdapter.isDesktop ? 'local-cinema' : 'shield',
     icon: MicaVideoDockIcon,
   },
-  { id: 'music', label: 'Music', target: 'home', icon: MicaMusicDockIcon },
-  { id: 'search', label: 'Search', target: 'search', icon: MicaSearchDockIcon },
   { id: 'library', label: 'Library', target: 'library', icon: MicaLibraryDockIcon },
 ];
 
