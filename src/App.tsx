@@ -94,7 +94,6 @@ const MicaShell: React.FC = () => {
   } = useMica();
 
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
-  const topSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
 
   useTouchScrollDismissKeypad(mainScrollRef);
@@ -164,7 +163,7 @@ const MicaShell: React.FC = () => {
         goBack();
       } else if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing) {
         e.preventDefault();
-        topSearchInputRef.current?.focus();
+        setActiveView('search');
       } else if (e.key === ' ' && !typing && currentTrack && activeView !== 'local-cinema') {
         e.preventDefault();
         togglePlay();
@@ -224,9 +223,9 @@ const MicaShell: React.FC = () => {
 
   return (
     <div className="h-[100dvh] w-screen overflow-hidden mica-canvas-bg flex flex-col">
-      {/* Single-Row MICA Header (Hidden in True Borderless Video Fullscreen) */}
+      {/* Mobile-Only Header (Desktop uses Sidebar alone so there is only 1 logo & 56px more vertical space) */}
       {!isVideoFullscreen ? (
-        <header className="h-14 shrink-0 px-4 sm:px-6 border-b border-[var(--mica-border)] flex items-center justify-between gap-3 z-20">
+        <header className="md:hidden h-14 shrink-0 px-4 border-b border-[var(--mica-border)] flex items-center justify-between gap-3 z-20">
           <div className="flex items-center gap-2.5 min-w-0">
             {canGoBack ? (
               <button
@@ -257,37 +256,13 @@ const MicaShell: React.FC = () => {
             </span>
           </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              dismissMobileKeypad();
-              if (quickSearchQuery.trim()) setActiveView('search');
-            }}
-            className="relative flex-1 max-w-md hidden md:block"
-          >
-            <MicaSearchIcon className="w-4 h-4 text-[var(--mica-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              ref={topSearchInputRef}
-              type="text"
-              enterKeyHint="search"
-              value={quickSearchQuery}
-              onChange={(e) => {
-                const val = e.target.value;
-                setQuickSearchQuery(val);
-                if (val.trim()) setActiveView('search');
-              }}
-              placeholder="Search songs, videos or paste URL… (/)"
-              className="w-full pl-10 pr-4 py-1.5 rounded-full mica-surface text-xs text-[var(--mica-text)] placeholder:text-[var(--mica-text-muted)] focus:outline-none focus:border-[var(--mica-accent)]"
-            />
-          </form>
-
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setActiveView('settings')}
               aria-label="Open Settings"
               title="Settings & App Updates"
-              className={`md:hidden w-9 h-9 flex items-center justify-center rounded-full mica-surface cursor-pointer transition-colors ${
+              className={`w-9 h-9 flex items-center justify-center rounded-full mica-surface cursor-pointer transition-colors ${
                 activeView === 'settings'
                   ? 'text-[var(--mica-accent)] border-[var(--mica-accent)]'
                   : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
@@ -295,21 +270,6 @@ const MicaShell: React.FC = () => {
             >
               <MicaSettingsIcon className="w-4 h-4" />
             </button>
-            {currentTrack ? (
-              <button
-                type="button"
-                onClick={() => setRightPanelOpen(!rightPanelOpen)}
-                aria-label="Toggle Now Playing side panel"
-                title="Toggle Now Playing Panel"
-                className={`hidden md:flex w-9 h-9 items-center justify-center rounded-full mica-surface cursor-pointer transition-colors ${
-                  rightPanelOpen
-                    ? 'text-[var(--mica-accent)] border-[var(--mica-accent)]'
-                    : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
-                }`}
-              >
-                <PanelRight className="w-4 h-4" />
-              </button>
-            ) : null}
           </div>
         </header>
       ) : null}
@@ -379,8 +339,24 @@ const MicaShell: React.FC = () => {
               </nav>
             </div>
 
-            <div className="pt-3 border-t border-[var(--mica-border)]">
-              <CreatorCrest variant="sidebar" />
+            <div className="space-y-2">
+              {currentTrack ? (
+                <button
+                  type="button"
+                  onClick={() => setRightPanelOpen(!rightPanelOpen)}
+                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                    rightPanelOpen
+                      ? 'mica-selected-glass text-[var(--mica-accent)]'
+                      : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
+                  }`}
+                >
+                  <PanelRight className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Now Playing</span>
+                </button>
+              ) : null}
+              <div className="pt-2 border-t border-[var(--mica-border)]">
+                <CreatorCrest variant="sidebar" />
+              </div>
             </div>
           </aside>
         ) : null}
