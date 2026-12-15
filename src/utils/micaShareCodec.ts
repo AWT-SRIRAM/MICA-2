@@ -26,12 +26,19 @@ function base64UrlToBytes(b64url: string): Uint8Array {
 async function deflateRawBase64Url(text: string): Promise<string> {
   const input = new TextEncoder().encode(text);
   if (typeof CompressionStream !== 'undefined') {
-    const cs = new CompressionStream('deflate-raw');
-    const writer = cs.writable.getWriter();
-    await writer.write(input);
-    await writer.close();
-    const buf = await new Response(cs.readable).arrayBuffer();
-    return bytesToBase64Url(new Uint8Array(buf));
+    try {
+      const cs = new CompressionStream('deflate-raw');
+      const bufPromise = new Response(cs.readable).arrayBuffer();
+      const writer = cs.writable.getWriter();
+      void writer.write(input).then(() => writer.close());
+      const buf = await Promise.race([
+        bufPromise,
+        new Promise<ArrayBuffer>((_, rej) => setTimeout(() => rej(new Error('timeout')), 1500)),
+      ]);
+      return bytesToBase64Url(new Uint8Array(buf));
+    } catch {
+      // fallback to uncompressed base64url
+    }
   }
   return bytesToBase64Url(input);
 }
@@ -42,10 +49,13 @@ async function inflateRawText(b64url: string): Promise<string> {
     for (const fmt of ['deflate-raw', 'deflate'] as const) {
       try {
         const ds = new DecompressionStream(fmt);
+        const bufPromise = new Response(ds.readable).arrayBuffer();
         const writer = ds.writable.getWriter();
-        await writer.write(bytes as unknown as BufferSource);
-        await writer.close();
-        const buf = await new Response(ds.readable).arrayBuffer();
+        void writer.write(bytes as unknown as BufferSource).then(() => writer.close());
+        const buf = await Promise.race([
+          bufPromise,
+          new Promise<ArrayBuffer>((_, rej) => setTimeout(() => rej(new Error('timeout')), 1500)),
+        ]);
         return new TextDecoder().decode(buf);
       } catch {
         // try next format
