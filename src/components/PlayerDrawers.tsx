@@ -120,13 +120,13 @@ export const PlayerDrawers: React.FC = () => {
       }}
       className="fixed right-0 top-0 bottom-0 sm:bottom-20 z-[105] w-full sm:w-[400px] mica-surface-elevated border-l border-[var(--mica-border)] flex flex-col select-none"
     >
-      {/* Mobile Swipe-Down Pill Handle */}
-      <div className="sm:hidden pt-2.5 flex justify-center shrink-0">
-        <div className="w-10 h-1 rounded-full bg-white/25" />
-      </div>
+      {/* Mobile Swipe-Down Pill Handle + Header (touch-none for buttery-smooth swipe) */}
+      <div className="touch-none shrink-0">
+        <div className="sm:hidden pt-2.5 flex justify-center">
+          <div className="w-10 h-1 rounded-full bg-white/30" />
+        </div>
 
-      {/* Header */}
-      <div className="h-14 sm:h-16 px-5 border-b border-[var(--mica-border)] flex items-center justify-between gap-4 shrink-0">
+        <div className="h-14 sm:h-16 px-5 border-b border-[var(--mica-border)] flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
           {activeDrawer === 'lyrics' && <MicaLyricsIcon className="w-4 h-4 text-[var(--mica-accent)]" />}
           {activeDrawer === 'queue' && <MicaQueueIcon className="w-4 h-4 text-[var(--mica-accent)]" />}
@@ -143,6 +143,7 @@ export const PlayerDrawers: React.FC = () => {
         >
           <X className="w-4 h-4" />
         </button>
+        </div>
       </div>
 
       {/* Body */}

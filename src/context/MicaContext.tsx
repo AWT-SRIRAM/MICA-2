@@ -1395,10 +1395,13 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           shareUrl = tokenMatch ? `${origin}/#s=${tokenMatch[1]}` : undefined;
         }
         const copied = await copyShareText(fullShareText, track.title, shareUrl);
+        notify(
+          copied ? `Shared "${track.title}" (link copied).` : `Share link ready for "${track.title}".`,
+          'accent'
+        );
         if (!copied && typeof window !== 'undefined') {
           window.prompt('Copy MICA song share link:', shareUrl || fullShareText);
         }
-        notify(`Shared "${track.title}".`, 'accent');
       } catch {
         notify('Unable to copy song share code.', 'error');
       }

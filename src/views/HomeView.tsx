@@ -112,6 +112,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
   const {
     activeHomePill,
     setActiveHomePill,
+    rightPanelOpen,
+    currentTrack,
     playTrack,
     playRandomTamilSong,
     likedOnlinePlaylistKeys,
@@ -562,7 +564,11 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
         onClick={() => void playRandomTamilSong()}
         aria-label="Play random Tamil song"
         title="Random Tamil Song"
-        className="fixed bottom-32 md:bottom-24 right-5 z-20 w-12 h-12 rounded-full mica-surface-elevated border border-[var(--mica-border-strong)] flex items-center justify-center text-[var(--mica-accent)] shadow-xl hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+        className={`fixed bottom-32 md:bottom-6 z-20 w-12 h-12 rounded-full mica-surface-elevated border border-[var(--mica-border-strong)] flex items-center justify-center text-[var(--mica-accent)] shadow-xl hover:scale-105 active:scale-95 transition-all cursor-pointer ${
+          rightPanelOpen && currentTrack
+            ? 'right-5 md:right-[364px] xl:right-[384px]'
+            : 'right-5'
+        }`}
       >
         <MicaDiceShuffleIcon className="w-5 h-5" />
       </button>
