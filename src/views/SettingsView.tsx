@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Cpu, Download, KeyRound, Lock, Monitor, Palette, Unlock, Upload } from 'lucide-react';
+import { ChevronDown, Cpu, Download, KeyRound, Lock, Palette, RefreshCw, Unlock, Upload } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import { platformAdapter } from '../platform/adapter';
 import type { MicaThemeId } from '../shared/types';
 import { CreatorCrest } from '../components/CreatorCrest';
-import { PWAInstallButton } from '../components/PWAInstallButton';
 import { dismissMobileKeypad } from '../utils/keypad';
 
 interface MicaEnginesStatus {
@@ -63,6 +62,16 @@ export const SettingsView: React.FC = () => {
   const { theme, setTheme, exportLibraryBackup, importLibraryBackup, notify } = useMica();
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [engines, setEngines] = useState<MicaEnginesStatus | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<{
+    current_version: string;
+    latest_version: string;
+    has_update: boolean;
+    download_url: string;
+    asset_name: string;
+  } | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updatingApp, setUpdatingApp] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState(0);
 
   useEffect(() => {
     if (!platformAdapter.isDesktop) return;
@@ -70,7 +79,62 @@ export const SettingsView: React.FC = () => {
       .invokeDesktop<MicaEnginesStatus>('get_mica_engines_status')
       .then((res) => setEngines(res))
       .catch(() => {});
+
+    let unlisten: (() => void) | undefined;
+    void import('@tauri-apps/api/event')
+      .then(({ listen }) =>
+        listen<{ percent: number }>('update:progress', (ev) => {
+          if (typeof ev.payload?.percent === 'number') {
+            setUpdateProgress(ev.payload.percent);
+          }
+        })
+      )
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      unlisten?.();
+    };
   }, []);
+
+  const handleCheckUpdate = async () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const res = await platformAdapter.invokeDesktop<{
+        current_version: string;
+        latest_version: string;
+        has_update: boolean;
+        download_url: string;
+        asset_name: string;
+      }>('app_check_update');
+      setUpdateInfo(res);
+      if (!res.has_update) {
+        notify(`MICA v${res.current_version} is up to date.`, 'accent');
+      }
+    } catch {
+      notify('Unable to check for updates.', 'error');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleDownloadAndInstall = async () => {
+    if (!updateInfo?.download_url || updatingApp) return;
+    setUpdatingApp(true);
+    setUpdateProgress(0);
+    try {
+      await platformAdapter.invokeDesktop('app_download_and_install_update', {
+        downloadUrl: updateInfo.download_url,
+        assetName: updateInfo.asset_name,
+      });
+    } catch {
+      notify('Update download failed.', 'error');
+      setUpdatingApp(false);
+    }
+  };
 
   const [aiUnlocked, setAiUnlocked] = useState(false);
   const [aiCode, setAiCode] = useState('');
@@ -369,16 +433,64 @@ export const SettingsView: React.FC = () => {
         </div>
       </section>
 
-      {/* 4. Install App */}
-      <section className="rounded-2xl mica-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-2.5">
-          <Monitor className="w-4 h-4 text-[var(--mica-accent)]" />
-          <h2 className="font-display text-base font-semibold text-[var(--mica-text)]">
-            Install App
-          </h2>
-        </div>
-        <PWAInstallButton />
-      </section>
+      {/* App Updates (PC Only) */}
+      {platformAdapter.isDesktop ? (
+        <section className="rounded-2xl mica-surface p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <RefreshCw className="w-4 h-4 text-[var(--mica-accent)] shrink-0" />
+              <div>
+                <h2 className="font-display text-base font-semibold text-[var(--mica-text)]">
+                  App Updates
+                </h2>
+                <p className="text-xs text-[var(--mica-text-secondary)] font-tabular">
+                  Current version v{updateInfo?.current_version || '1.2.2'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {updateInfo?.has_update && updateInfo.download_url ? (
+                <button
+                  type="button"
+                  disabled={updatingApp}
+                  onClick={() => void handleDownloadAndInstall()}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] cursor-pointer disabled:opacity-60"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {updatingApp
+                    ? `Downloading ${updateProgress}%`
+                    : `Download & Install v${updateInfo.latest_version}`}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={checkingUpdate}
+                  onClick={() => void handleCheckUpdate()}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold hover:bg-[var(--mica-accent-hover)] cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                  {checkingUpdate ? 'Checking…' : 'Check for Updates'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {updatingApp ? (
+            <div className="space-y-1.5">
+              <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full bg-[var(--mica-accent)] transition-all duration-150"
+                  style={{ width: `${updateProgress}%` }}
+                />
+              </div>
+              <div className="text-right text-[11px] font-tabular text-[var(--mica-text-secondary)]">
+                {updateProgress}%
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       {/* 5. About MICA */}
       <section className="rounded-2xl mica-surface p-5 space-y-2 text-center">

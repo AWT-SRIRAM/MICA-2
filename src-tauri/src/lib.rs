@@ -1,4 +1,5 @@
 mod shield_engine;
+mod thumbs;
 mod vlc_engine;
 
 use rusqlite::{params, Connection};
@@ -17,6 +18,7 @@ use vlc_engine::{VlcController, VlcStateSnapshot};
 use walkdir::WalkDir;
 
 const VIDEO_EXTENSIONS: &[&str] = &["mkv", "mp4", "webm", "mov", "avi", "m4v", "ts", "hevc"];
+const AUDIO_EXTENSIONS: &[&str] = &["flac", "mp3", "wav", "m4a", "opus", "aac", "ogg"];
 const AD_HOST_BLOCKLIST: &[&str] = &[
     "doubleclick.net",
     "googlesyndication.com",
@@ -35,6 +37,8 @@ pub struct LocalVideoItem {
     pub folder: String,
     pub size_bytes: u64,
     pub resume_sec: f64,
+    pub thumb_path: Option<String>,
+    pub duration_sec: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -50,7 +54,7 @@ pub struct MpvPlaybackConfig {
 impl Default for MpvPlaybackConfig {
     fn default() -> Self {
         Self {
-            hwdec: "d3d11va".to_string(),
+            hwdec: "d3d11va,dxva2-copy,vulkan,auto-safe".to_string(),
             vo: "gpu-next".to_string(),
             hdr_compute_peak: true,
             sub_ass: true,
@@ -209,30 +213,103 @@ fn init_sqlite_library(app_data_dir: &Path) -> Result<Connection, String> {
             folder TEXT NOT NULL,
             size_bytes INTEGER NOT NULL DEFAULT 0,
             resume_sec REAL NOT NULL DEFAULT 0.0,
-            indexed_at INTEGER NOT NULL
+            indexed_at INTEGER NOT NULL,
+            thumb_path TEXT,
+            duration_sec REAL NOT NULL DEFAULT 0.0
+        );
+        CREATE TABLE IF NOT EXISTS authorized_folders (
+            path TEXT PRIMARY KEY,
+            granted_at INTEGER NOT NULL
         );",
     )
     .map_err(|e| e.to_string())?;
+    let _ = conn.execute("ALTER TABLE local_videos ADD COLUMN thumb_path TEXT", []);
+    let _ = conn.execute(
+        "ALTER TABLE local_videos ADD COLUMN duration_sec REAL NOT NULL DEFAULT 0.0",
+        [],
+    );
     Ok(conn)
 }
 
-#[tauri::command]
-fn library_scan_folder(
-    folder_path: String,
-    state: State<'_, DesktopState>,
-) -> Result<usize, String> {
-    let root = PathBuf::from(&folder_path);
+fn decode_percent_uri(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn clean_input_path(raw: &str) -> PathBuf {
+    let mut s = raw.trim();
+    if (s.starts_with('"') && s.ends_with('"') && s.len() >= 2)
+        || (s.starts_with('\'') && s.ends_with('\'') && s.len() >= 2)
+    {
+        s = &s[1..s.len() - 1];
+    }
+    let decoded = if s.to_ascii_lowercase().starts_with("file:///") {
+        let stripped = &s[8..];
+        let unescaped = decode_percent_uri(stripped);
+        #[cfg(windows)]
+        {
+            unescaped.replace('/', "\\")
+        }
+        #[cfg(not(windows))]
+        {
+            format!("/{unescaped}")
+        }
+    } else {
+        s.to_string()
+    };
+    PathBuf::from(decoded.trim())
+}
+
+fn is_supported_media_arg(raw: &str) -> Option<String> {
+    if raw.trim().starts_with('-') {
+        return None;
+    }
+    let path = clean_input_path(raw);
+    if !path.is_file() {
+        return None;
+    }
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if VIDEO_EXTENSIONS.contains(&ext.as_str()) || AUDIO_EXTENSIONS.contains(&ext.as_str()) {
+        Some(path.to_string_lossy().to_string())
+    } else {
+        None
+    }
+}
+
+fn scan_folder_inner(conn: &Connection, folder_path: &str) -> Result<usize, String> {
+    let root = PathBuf::from(folder_path);
     if !root.exists() || !root.is_dir() {
         return Err("Selected folder does not exist.".to_string());
     }
-
-    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-    let mut inserted = 0usize;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-
+    let _ = conn.execute(
+        "INSERT INTO authorized_folders (path, granted_at) VALUES (?1, ?2)
+         ON CONFLICT(path) DO UPDATE SET granted_at = excluded.granted_at",
+        params![folder_path, now],
+    );
+    let mut inserted = 0usize;
     for entry in WalkDir::new(&root).max_depth(6).into_iter().flatten() {
         if !entry.file_type().is_file() {
             continue;
@@ -262,8 +339,16 @@ fn library_scan_folder(
         );
         inserted += 1;
     }
-
     Ok(inserted)
+}
+
+#[tauri::command]
+fn library_scan_folder(
+    folder_path: String,
+    state: State<'_, DesktopState>,
+) -> Result<usize, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    scan_folder_inner(&conn, &folder_path)
 }
 
 #[tauri::command]
@@ -271,7 +356,7 @@ fn library_list_videos(state: State<'_, DesktopState>) -> Result<Vec<LocalVideoI
     let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
     let mut stmt = conn
         .prepare(
-            "SELECT id, path, title, folder, size_bytes, resume_sec
+            "SELECT id, path, title, folder, size_bytes, resume_sec, thumb_path, duration_sec
              FROM local_videos ORDER BY title ASC",
         )
         .map_err(|e| e.to_string())?;
@@ -285,11 +370,201 @@ fn library_list_videos(state: State<'_, DesktopState>) -> Result<Vec<LocalVideoI
                 folder: row.get(3)?,
                 size_bytes: row.get::<_, i64>(4)? as u64,
                 resume_sec: row.get(5)?,
+                thumb_path: row.get(6)?,
+                duration_sec: row.get(7)?,
             })
         })
         .map_err(|e| e.to_string())?;
 
     Ok(rows.flatten().collect())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PermissionState {
+    pub default_videos_dir: Option<String>,
+    pub authorized_folders: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GrantVideosResponse {
+    pub folder_path: String,
+    pub count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedLocalPath {
+    pub kind: String,
+    pub video: Option<LocalVideoItem>,
+    pub path: Option<String>,
+    pub title: Option<String>,
+    pub folder_path: Option<String>,
+    pub count: Option<usize>,
+}
+
+#[tauri::command]
+fn library_get_permission_state(state: State<'_, DesktopState>) -> Result<PermissionState, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    let mut stmt = conn
+        .prepare("SELECT path FROM authorized_folders ORDER BY granted_at DESC")
+        .map_err(|e| e.to_string())?;
+    let folders: Vec<String> = stmt
+        .query_map([], |row| row.get(0))
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .collect();
+    let default_videos_dir = dirs::video_dir().map(|p| p.to_string_lossy().to_string());
+    Ok(PermissionState {
+        default_videos_dir,
+        authorized_folders: folders,
+    })
+}
+
+#[tauri::command]
+fn library_grant_default_videos_folder(
+    state: State<'_, DesktopState>,
+) -> Result<GrantVideosResponse, String> {
+    let videos_dir = dirs::video_dir()
+        .filter(|p| p.is_dir())
+        .ok_or_else(|| "Default Videos folder not found on this PC.".to_string())?;
+    let folder_path = videos_dir.to_string_lossy().to_string();
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    let count = scan_folder_inner(&conn, &folder_path)?;
+    Ok(GrantVideosResponse { folder_path, count })
+}
+
+#[tauri::command]
+async fn library_get_video_thumbnail(
+    app: AppHandle,
+    video_id: i64,
+    video_path: String,
+    state: State<'_, DesktopState>,
+) -> Result<Option<String>, String> {
+    let thumb_dir = app
+        .path()
+        .app_local_data_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join("thumbs");
+    let vpath_clone = video_path.clone();
+    let extracted = tokio::task::spawn_blocking(move || {
+        thumbs::extract_video_thumbnail(&vpath_clone, &thumb_dir)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if let Some(ref tp) = extracted {
+        if let Ok(conn) = state.db.lock() {
+            let _ = conn.execute(
+                "UPDATE local_videos SET thumb_path = ?1 WHERE id = ?2",
+                params![tp, video_id],
+            );
+        }
+    }
+    Ok(extracted)
+}
+
+#[tauri::command]
+fn resolve_local_path(
+    app: AppHandle,
+    raw_path: String,
+    state: State<'_, DesktopState>,
+) -> Result<ResolvedLocalPath, String> {
+    let path = clean_input_path(&raw_path);
+    if !path.exists() {
+        return Err("Path not found on this PC.".to_string());
+    }
+    let full_path = path.to_string_lossy().to_string();
+    if path.is_dir() {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let count = scan_folder_inner(&conn, &full_path)?;
+        return Ok(ResolvedLocalPath {
+            kind: "folder".to_string(),
+            video: None,
+            path: None,
+            title: None,
+            folder_path: Some(full_path),
+            count: Some(count),
+        });
+    }
+
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let title = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Untitled")
+        .to_string();
+
+    if AUDIO_EXTENSIONS.contains(&ext.as_str()) {
+        return Ok(ResolvedLocalPath {
+            kind: "audio".to_string(),
+            video: None,
+            path: Some(full_path),
+            title: Some(title),
+            folder_path: None,
+            count: None,
+        });
+    }
+
+    if !VIDEO_EXTENSIONS.contains(&ext.as_str()) {
+        return Err("Unsupported file format.".to_string());
+    }
+
+    let folder = path
+        .parent()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let size_bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let thumb_dir = app
+        .path()
+        .app_local_data_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join("thumbs");
+    let thumb_path = thumbs::extract_video_thumbnail(&full_path, &thumb_dir);
+
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    conn.execute(
+        "INSERT INTO local_videos (path, title, folder, size_bytes, indexed_at, thumb_path)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(path) DO UPDATE SET size_bytes = excluded.size_bytes, indexed_at = excluded.indexed_at, thumb_path = COALESCE(excluded.thumb_path, local_videos.thumb_path)",
+        params![full_path, title, folder, size_bytes as i64, now, thumb_path],
+    )
+    .map_err(|e| e.to_string())?;
+
+    let video = conn
+        .query_row(
+            "SELECT id, path, title, folder, size_bytes, resume_sec, thumb_path, duration_sec
+             FROM local_videos WHERE path = ?1",
+            params![full_path],
+            |row| {
+                Ok(LocalVideoItem {
+                    id: row.get(0)?,
+                    path: row.get(1)?,
+                    title: row.get(2)?,
+                    folder: row.get(3)?,
+                    size_bytes: row.get::<_, i64>(4)? as u64,
+                    resume_sec: row.get(5)?,
+                    thumb_path: row.get(6)?,
+                    duration_sec: row.get(7)?,
+                })
+            },
+        )
+        .map_err(|e| e.to_string())?;
+
+    Ok(ResolvedLocalPath {
+        kind: "video".to_string(),
+        video: Some(video),
+        path: None,
+        title: None,
+        folder_path: None,
+        count: None,
+    })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -645,7 +920,7 @@ fn clamp_window_to_work_area(win: &tauri::WebviewWindow) {
         let work_y = (wa.position.y as f64) / scale;
         let work_w = (wa.size.width as f64) / scale;
         let work_h = (wa.size.height as f64) / scale;
-        let target_w = (1240.0_f64).min((work_w - 32.0).max(900.0));
+        let target_w = (1280.0_f64).min((work_w - 32.0).max(900.0));
         let target_h = (740.0_f64).min((work_h - 32.0).max(580.0));
         let target_x = work_x + ((work_w - target_w) / 2.0).max(0.0);
         let target_y = work_y + ((work_h - target_h) / 2.0).max(0.0);
@@ -718,7 +993,7 @@ fn get_mica_engines_status(app: AppHandle, state: State<'_, DesktopState>) -> Mi
     MicaEnginesStatus {
         mpv: MpvEngineStatus {
             active: mpv_path.is_some(),
-            hwdec: "D3D11VA".to_string(),
+            hwdec: "Auto (D3D11VA)".to_string(),
             lib_path: mpv_path.map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
         },
         vlc: VlcEngineStatus {
@@ -791,9 +1066,191 @@ fn open_shield_pip_window(app: AppHandle, target_url: String) -> Result<(), Stri
     Ok(())
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateCheckResult {
+    pub current_version: String,
+    pub latest_version: String,
+    pub has_update: bool,
+    pub download_url: String,
+    pub asset_name: String,
+    pub release_notes: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateProgressPayload {
+    pub percent: u8,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+}
+
+fn parse_semver_tuple(v: &str) -> (u64, u64, u64) {
+    let clean = v.trim().trim_start_matches(['v', 'V']);
+    let mut parts = clean.split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
+#[tauri::command]
+async fn app_check_update() -> Result<UpdateCheckResult, String> {
+    let current_version = env!("CARGO_PKG_VERSION").to_string();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client
+        .get("https://api.github.com/repos/AWT-SRIRAM/MICA-2/releases/latest")
+        .header("User-Agent", "MICA-Desktop")
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("Update check failed: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("GitHub API returned status {}", resp.status()));
+    }
+
+    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    let tag_name = json["tag_name"].as_str().unwrap_or(&current_version);
+    let latest_version = tag_name.trim_start_matches(['v', 'V']).to_string();
+    let has_update = parse_semver_tuple(&latest_version) > parse_semver_tuple(&current_version);
+    let release_notes = json["body"].as_str().unwrap_or("").to_string();
+
+    let assets = json["assets"].as_array().cloned().unwrap_or_default();
+    let picked = assets
+        .iter()
+        .find(|a| {
+            a["name"]
+                .as_str()
+                .map(|n| n.to_ascii_lowercase().ends_with(".exe"))
+                .unwrap_or(false)
+        })
+        .or_else(|| {
+            assets.iter().find(|a| {
+                a["name"]
+                    .as_str()
+                    .map(|n| n.to_ascii_lowercase().ends_with(".msi"))
+                    .unwrap_or(false)
+            })
+        });
+
+    let asset_name = picked
+        .and_then(|a| a["name"].as_str())
+        .unwrap_or("")
+        .to_string();
+    let download_url = picked
+        .and_then(|a| a["browser_download_url"].as_str())
+        .unwrap_or("")
+        .to_string();
+
+    Ok(UpdateCheckResult {
+        current_version,
+        latest_version,
+        has_update,
+        download_url,
+        asset_name,
+        release_notes,
+    })
+}
+
+#[tauri::command]
+async fn app_download_and_install_update(
+    app: AppHandle,
+    download_url: String,
+    asset_name: String,
+) -> Result<(), String> {
+    use futures_util::StreamExt;
+
+    if !download_url.starts_with("https://github.com/AWT-SRIRAM/MICA-2/releases/download/") {
+        return Err("Invalid update download origin.".to_string());
+    }
+    let safe_name = Path::new(&asset_name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| n.ends_with(".exe") || n.ends_with(".msi"))
+        .ok_or_else(|| "Invalid installer filename.".to_string())?;
+
+    let dest_path = std::env::temp_dir().join(safe_name);
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(300))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client
+        .get(&download_url)
+        .header("User-Agent", "MICA-Desktop")
+        .send()
+        .await
+        .map_err(|e| format!("Download failed: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Download returned HTTP {}", resp.status()));
+    }
+
+    let total_bytes = resp.content_length().unwrap_or(0);
+    let mut file = std::fs::File::create(&dest_path).map_err(|e| e.to_string())?;
+    let mut stream = resp.bytes_stream();
+    let mut downloaded_bytes: u64 = 0;
+    let mut last_emit = std::time::Instant::now();
+
+    while let Some(chunk_res) = stream.next().await {
+        let chunk = chunk_res.map_err(|e| format!("Stream error: {e}"))?;
+        file.write_all(&chunk).map_err(|e| e.to_string())?;
+        downloaded_bytes += chunk.len() as u64;
+
+        if last_emit.elapsed() >= std::time::Duration::from_millis(100) {
+            let percent = if total_bytes > 0 {
+                ((downloaded_bytes.saturating_mul(100)) / total_bytes).min(100) as u8
+            } else {
+                0
+            };
+            let _ = app.emit(
+                "update:progress",
+                UpdateProgressPayload {
+                    percent,
+                    downloaded_bytes,
+                    total_bytes,
+                },
+            );
+            last_emit = std::time::Instant::now();
+        }
+    }
+    file.flush().map_err(|e| e.to_string())?;
+    drop(file);
+
+    if downloaded_bytes == 0 {
+        return Err("Downloaded installer is empty.".to_string());
+    }
+
+    let _ = app.emit(
+        "update:progress",
+        UpdateProgressPayload {
+            percent: 100,
+            downloaded_bytes,
+            total_bytes: total_bytes.max(downloaded_bytes),
+        },
+    );
+
+    std::process::Command::new(&dest_path)
+        .spawn()
+        .map_err(|e| format!("Failed to launch installer: {e}"))?;
+    app.exit(0);
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+            if let Some(media_path) = argv.iter().skip(1).find_map(|a| is_supported_media_arg(a)) {
+                let _ = app.emit("desktop:open-file", media_path);
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_deep_link::init())
@@ -808,7 +1265,7 @@ pub fn run() {
             let stream_port = start_local_video_server(Arc::clone(&active_video_path));
             let launch_file = std::env::args()
                 .skip(1)
-                .find(|arg| !arg.starts_with('-') && PathBuf::from(arg).is_file());
+                .find_map(|arg| is_supported_media_arg(&arg));
 
             #[cfg(windows)]
             let smtc_controls = {
@@ -903,6 +1360,12 @@ pub fn run() {
             library_save_resume,
             library_find_subtitles,
             library_read_subtitle,
+            library_get_permission_state,
+            library_grant_default_videos_folder,
+            library_get_video_thumbnail,
+            resolve_local_path,
+            app_check_update,
+            app_download_and_install_update,
             mpv_open_media,
             mpv_select_tracks,
             vlc_open,

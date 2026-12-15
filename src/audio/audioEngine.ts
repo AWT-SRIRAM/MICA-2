@@ -29,6 +29,7 @@ export class MicaAudioEngine {
   private userGestureUnlocked = false;
   private autoplayMuted = false;
   private shouldBePlaying = false;
+  private loadGen = 0;
   private activeTrack: Track | null = null;
   private unmuteCleanup: (() => void) | null = null;
   private visibilityCleanup: (() => void) | null = null;
@@ -257,6 +258,7 @@ export class MicaAudioEngine {
   }
 
   public async loadTrack(track: Track, autoPlay = true, startSec = 0): Promise<void> {
+    const gen = ++this.loadGen;
     this.activeTrack = track;
     this.shouldBePlaying = autoPlay;
     this.callbacks.onBufferingChange(true);
@@ -274,6 +276,7 @@ export class MicaAudioEngine {
       let triedProxyFallback = false;
 
       const attachHls = (hlsSrc: string) => {
+        if (gen !== this.loadGen) return;
         if (this.hls) this.hls.destroy();
         this.hls = new Hls({
           enableWorker: true,
@@ -289,6 +292,7 @@ export class MicaAudioEngine {
           levelLoadingMaxRetry: 4,
         });
         this.hls.once(Hls.Events.MANIFEST_PARSED, () => {
+          if (gen !== this.loadGen || !this.shouldBePlaying) return;
           if (startSec > 0) {
             this.audio.currentTime = startSec;
           }
@@ -299,10 +303,11 @@ export class MicaAudioEngine {
           }
         });
         this.hls.on(Hls.Events.FRAG_BUFFERED, () => {
+          if (gen !== this.loadGen) return;
           this.callbacks.onBufferingChange(false);
         });
         this.hls.on(Hls.Events.ERROR, (_ev, data) => {
-          if (!data.fatal) return;
+          if (!data.fatal || gen !== this.loadGen) return;
           if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !triedProxyFallback && hlsSrc.startsWith('https://')) {
             triedProxyFallback = true;
             attachHls(resolveGatewayUrl(`/api/music/stream?url=${encodeURIComponent(hlsSrc)}`));
@@ -329,7 +334,7 @@ export class MicaAudioEngine {
       this.audio.currentTime = startSec;
     }
 
-    if (autoPlay) {
+    if (autoPlay && gen === this.loadGen) {
       await this.startPlaybackWithAutoplayFallback();
     } else {
       this.callbacks.onBufferingChange(false);
@@ -367,6 +372,20 @@ export class MicaAudioEngine {
   public pause(): void {
     this.shouldBePlaying = false;
     this.audio.pause();
+  }
+
+  public stop(): void {
+    this.loadGen++;
+    this.shouldBePlaying = false;
+    if (this.hls) {
+      this.hls.destroy();
+      this.hls = null;
+    }
+    this.audio.pause();
+    this.audio.removeAttribute('src');
+    this.audio.load();
+    this.callbacks.onBufferingChange(false);
+    this.callbacks.onPlayStateChange(false);
   }
 
   public seek(seconds: number): void {

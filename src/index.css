@@ -391,7 +391,11 @@ input[type="range"].mica-range:hover::-webkit-slider-thumb {
 html.cinema-active,
 html.cinema-active body,
 html.cinema-active #root,
-html.cinema-active .mica-canvas-bg {
+html.cinema-active .mica-canvas-bg,
+html.mica-cinema-transparent,
+html.mica-cinema-transparent body,
+html.mica-cinema-transparent #root,
+html.mica-cinema-transparent .mica-canvas-bg {
   background: transparent !important;
   background-color: transparent !important;
 }

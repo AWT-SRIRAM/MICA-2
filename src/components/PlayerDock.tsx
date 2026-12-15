@@ -276,294 +276,85 @@ export const PlayerDock: React.FC = () => {
         )}
       </div>
 
-      {/* Desktop 3-Column Sticky Bottom Dock (hidden on mobile < md) */}
-      <footer
-        aria-label="Audio player"
-        className="hidden md:flex mica-dock h-20 shrink-0 px-4 lg:px-6 items-center justify-between gap-4 z-30"
-      >
-      {/* Left: Now Playing Track Info */}
-      <div className="flex items-center gap-3 min-w-0 w-[30%] max-w-[340px]">
-        {currentTrack ? (
-          <>
-            <button
-              type="button"
-              onClick={() => setNowPlayingOpen(true)}
-              title="Open Now Playing"
-              className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer group"
-            >
-              <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-[var(--mica-border)]">
-                <TrackArtwork
-                  src={currentTrack.artworkUrl}
-                  alt={currentTrack.title}
-                  className="w-full h-full"
-                />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 min-w-0">
-                  <PlayingAudioWaveBars isPlaying={isPlaying} height={13} />
-                  <div className="text-sm font-medium text-[var(--mica-text)] truncate group-hover:text-[var(--mica-accent)] transition-colors">
-                    {currentTrack.title}
-                  </div>
-                </div>
-                <div className="text-xs text-[var(--mica-text-secondary)] truncate">
-                  {currentTrack.artist}
-                </div>
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => void toggleFavorite(currentTrack)}
-              aria-label={isFav ? 'Remove from favorites' : 'Save to favorites'}
-              className={`w-8 h-8 shrink-0 hidden sm:flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
-                isFav
-                  ? 'text-[var(--mica-accent)]'
-                  : 'text-[var(--mica-text-muted)] hover:text-[var(--mica-text)]'
-              }`}
-            >
-              <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
-            </button>
-            <button
-              type="button"
-              onClick={() => void shareTrack(currentTrack)}
-              aria-label="Share MICA song code"
-              title="Copy MICA:SONG share code"
-              className="w-8 h-8 shrink-0 hidden xl:flex items-center justify-center rounded-lg text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] transition-colors cursor-pointer"
-            >
-              <MicaShareIcon className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void toggleOfflineTrack(currentTrack)}
-              aria-label="Save track offline"
-              title={
-                offlineTrackIds.has(currentTrack.id)
-                  ? 'Saved offline (click to remove)'
-                  : 'Save offline for Library → Downloaded'
-              }
-              className={`w-8 h-8 shrink-0 hidden xl:flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
-                offlineTrackIds.has(currentTrack.id)
-                  ? 'text-[var(--mica-accent)] bg-[var(--mica-accent-soft)]'
-                  : 'text-[var(--mica-text-muted)] hover:text-[var(--mica-text)]'
-              }`}
-            >
-              <MicaDownloadIcon className="w-4 h-4" />
-            </button>
-          </>
-        ) : (
-          <div className="text-xs text-[var(--mica-text-muted)] truncate">
-            Select a track to play
-          </div>
-        )}
-      </div>
-
-      {/* Center: Transport + Interactive Timeline Scrubber */}
-      <div className="flex-1 max-w-xl flex flex-col items-center gap-1">
-        <div className="flex items-center justify-center gap-2 sm:gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              if (!currentTrack) {
-                void playRandomTamilSong();
-              } else {
-                toggleShuffle();
-              }
-            }}
-            disabled={listenerLocked}
-            aria-label={!currentTrack ? 'Play random Tamil song' : shuffle ? 'Disable random shuffle' : 'Enable random shuffle'}
-            aria-pressed={shuffle}
-            title={!currentTrack ? 'Play random Tamil song' : shuffle ? 'Random / Shuffle ON' : 'Random / Shuffle OFF'}
-            className={`flex w-8 h-8 items-center justify-center rounded-lg transition-colors cursor-pointer disabled:opacity-40 ${
-              shuffle
-                ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)]'
-                : 'text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
-            }`}
-          >
-            <MicaShuffleIcon className="w-4 h-4 shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={playPrev}
-            disabled={!currentTrack || listenerLocked}
-            aria-label="Previous track"
-            title="Previous track"
-            className="w-9 h-9 flex items-center justify-center rounded-lg text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] disabled:opacity-40 transition-colors cursor-pointer"
-          >
-            <MicaPrevIcon className="w-4 h-4 shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={togglePlay}
-            disabled={!currentTrack || listenerLocked}
-            aria-label={autoplayMuted ? 'Tap to Unmute' : isPlaying ? 'Pause' : 'Play'}
-            className="w-10 h-10 flex items-center justify-center rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] hover:bg-[var(--mica-accent-hover)] disabled:opacity-40 transition-transform active:scale-95 cursor-pointer shadow-md"
-          >
-            {isBuffering ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : isPlaying && !autoplayMuted ? (
-              <Pause className="w-4 h-4 fill-current" />
-            ) : (
-              <Play className="w-4 h-4 fill-current ml-0.5" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={stopPlayback}
-            disabled={!currentTrack || listenerLocked}
-            aria-label="Stop playback"
-            title="Stop playback (S)"
-            className="w-8 h-8 flex items-center justify-center rounded-lg text-[var(--mica-text-muted)] hover:text-rose-400 hover:bg-[var(--mica-surface-hover)] disabled:opacity-40 transition-colors cursor-pointer"
-          >
-            <Square className="w-3.5 h-3.5 fill-current" />
-          </button>
-
-          <button
-            type="button"
-            onClick={playNext}
-            disabled={!currentTrack || listenerLocked}
-            aria-label="Next track"
-            title="Next track"
-            className="w-9 h-9 flex items-center justify-center rounded-lg text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)] disabled:opacity-40 transition-colors cursor-pointer"
-          >
-            <MicaNextIcon className="w-4 h-4 shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={cycleRepeat}
-            disabled={listenerLocked}
-            aria-label={`Repeat mode: ${repeat}`}
-            title={`Repeat: ${repeat}`}
-            className={`hidden sm:flex w-8 h-8 items-center justify-center rounded-lg transition-colors cursor-pointer disabled:opacity-40 ${
-              repeat !== 'off'
-                ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)]'
-                : 'text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
-            }`}
-          >
-            {repeat === 'one' ? (
-              <Repeat1 className="w-4 h-4 shrink-0" />
-            ) : (
-              <MicaLoopIcon className="w-4 h-4 shrink-0" />
-            )}
-          </button>
-        </div>
-
-        {/* Exact MICA Android SeekBar */}
-        <div className="w-full">
-          <MicaSeekBar
-            currentTime={currentTime}
-            duration={effectiveDuration}
-            isLive={isLive}
-            onSeek={(sec) => seekTo(sec)}
-            compact
-          />
-        </div>
-      </div>
-
-      {/* Right: Lyrics, Queue, Side Panel & Interactive Volume */}
-      <div className="flex items-center justify-end gap-1.5 w-[28%] max-w-[300px]">
-        {sleepTimerSec !== null ? (
-          <span className="hidden xl:inline-flex items-center gap-1 font-tabular text-[11px] text-[var(--mica-accent)] mr-1 whitespace-nowrap">
-            <MicaSleepMoonIcon className="w-3.5 h-3.5" />
-            {formatDuration(sleepTimerSec)}
-          </span>
-        ) : null}
-
-        <button
-          type="button"
-          onClick={() => toggleDrawer('lyrics')}
-          aria-label="Toggle synced lyrics"
-          title="Synced Lyrics"
-          className={`w-9 h-9 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
-            activeDrawer === 'lyrics'
-              ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)]'
-              : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
-          }`}
+      {/* Desktop Ultra-Slim 56px Bottom Strip — ONLY shown when a track is playing AND Right Panel is collapsed */}
+      {currentTrack && !rightPanelOpen ? (
+        <footer
+          aria-label="Audio player"
+          className="hidden md:flex mica-dock h-14 shrink-0 px-4 lg:px-6 items-center justify-between gap-4 z-30 border-t border-[var(--mica-border)]"
         >
-          <MicaLyricsIcon className="w-4 h-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => toggleDrawer('queue')}
-          aria-label="Toggle playback queue"
-          title="Queue"
-          className={`w-9 h-9 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
-            activeDrawer === 'queue'
-              ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)]'
-              : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
-          }`}
-        >
-          <MicaQueueIcon className="w-4 h-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setRightPanelOpen(!rightPanelOpen)}
-          aria-label="Toggle Now Playing side panel"
-          title="Now Playing Side Panel"
-          className={`hidden lg:flex w-9 h-9 items-center justify-center rounded-lg transition-colors cursor-pointer ${
-            rightPanelOpen
-              ? 'bg-[var(--mica-accent-soft)] text-[var(--mica-accent)]'
-              : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
-          }`}
-        >
-          <PanelRight className="w-4 h-4" />
-        </button>
-
-        <div className="hidden md:flex items-center gap-2 ml-2 pl-2 border-l border-[var(--mica-border)]">
           <button
             type="button"
-            onClick={toggleMute}
-            aria-label={muted ? 'Unmute' : 'Mute'}
-            className="w-8 h-8 flex items-center justify-center rounded-lg text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] transition-colors cursor-pointer"
+            onClick={() => setRightPanelOpen(true)}
+            title="Open Now Playing panel"
+            className="flex items-center gap-2.5 min-w-0 w-[260px] shrink-0 text-left cursor-pointer group"
           >
-            {muted || volume === 0 ? (
-              <VolumeX className="w-4 h-4" />
-            ) : (
-              <Volume2 className="w-4 h-4" />
-            )}
-          </button>
-          <div
-            ref={volumeRef}
-            role="slider"
-            tabIndex={0}
-            aria-label="Volume"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(volumePct)}
-            onPointerDown={handleVolumePointerDown}
-            onPointerMove={handleVolumePointerMove}
-            onPointerUp={handleVolumePointerUp}
-            onPointerCancel={() => setIsDraggingVolume(false)}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
-                e.preventDefault();
-                setVolume(Math.min(1, effectiveVolume + 0.05));
-              } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
-                e.preventDefault();
-                setVolume(Math.max(0, effectiveVolume - 0.05));
-              }
-            }}
-            style={{ '--mica-progress-pct': `${volumePct}%` } as React.CSSProperties}
-            className="group relative w-20 h-6 flex items-center touch-none cursor-pointer focus:outline-none"
-          >
-            <div className="mica-timeline-track relative w-full h-1.5 group-hover:h-2 rounded-full overflow-hidden transition-all duration-150">
-              <div className="mica-timeline-fill absolute inset-y-0 left-0 rounded-full pointer-events-none" />
+            <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0 border border-[var(--mica-border)]">
+              <TrackArtwork
+                src={currentTrack.artworkUrl}
+                alt={currentTrack.title}
+                className="w-full h-full"
+                size="sm"
+              />
             </div>
-            <div
-              className={`mica-timeline-thumb pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-full transition-transform duration-150 ${
-                isDraggingVolume
-                  ? 'scale-115 mica-timeline-thumb-active'
-                  : 'scale-0 group-hover:scale-100 group-focus-visible:scale-100'
-              }`}
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold text-[var(--mica-text)] truncate group-hover:text-[var(--mica-accent)] transition-colors">
+                {currentTrack.title}
+              </div>
+              <div className="text-[11px] text-[var(--mica-text-secondary)] truncate">
+                {isLive ? 'Akashvani 100.5 FM · LIVE' : currentTrack.artist}
+              </div>
+            </div>
+          </button>
+
+          <div className="flex-1 max-w-xl">
+            <MicaSeekBar
+              currentTime={currentTime}
+              duration={effectiveDuration}
+              isLive={isLive}
+              onSeek={(sec) => seekTo(sec)}
+              compact
             />
           </div>
-        </div>
-      </div>
-    </footer>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={togglePlay}
+              disabled={listenerLocked}
+              aria-label={autoplayMuted ? 'Tap to Unmute' : isPlaying ? 'Pause' : 'Play'}
+              className="w-9 h-9 flex items-center justify-center rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] hover:bg-[var(--mica-accent-hover)] disabled:opacity-40 cursor-pointer"
+            >
+              {isBuffering ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : isPlaying && !autoplayMuted ? (
+                <Pause className="w-4 h-4 fill-current" />
+              ) : (
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={stopPlayback}
+              disabled={listenerLocked}
+              aria-label="Stop playback"
+              title="Stop playback (S)"
+              className="w-8 h-8 flex items-center justify-center rounded-lg text-[var(--mica-text-muted)] hover:text-rose-400 hover:bg-[var(--mica-surface-hover)] disabled:opacity-40 cursor-pointer"
+            >
+              <Square className="w-3.5 h-3.5 fill-current" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightPanelOpen(true)}
+              aria-label="Open Now Playing panel"
+              title="Open Right Panel"
+              className="px-2.5 h-8 rounded-lg mica-surface text-xs font-medium text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] flex items-center gap-1.5 cursor-pointer"
+            >
+              <PanelRight className="w-3.5 h-3.5" />
+              <span>Now Playing</span>
+            </button>
+          </div>
+        </footer>
+      ) : null}
     </>
   );
 };

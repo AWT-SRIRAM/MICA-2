@@ -26,6 +26,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { convertFileSrc } from '@tauri-apps/api/core';
 import { useMica } from '../context/MicaContext';
 import { MicaSeekBar } from '../components/MicaSeekBar';
 import { platformAdapter } from '../platform/adapter';
@@ -46,6 +47,8 @@ interface LocalVideoItem {
   folder: string;
   size_bytes: number;
   resume_sec: number;
+  thumb_path?: string | null;
+  duration_sec?: number;
 }
 
 interface LocalSubtitleItem {
@@ -106,16 +109,27 @@ function formatTime(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+const AUTO_HWDEC = 'd3d11va,dxva2-copy,vulkan,auto-safe';
+
 export const DesktopCinemaView: React.FC = () => {
-  const { notify, pauseAudio, isVideoFullscreen, setIsVideoFullscreen } = useMica();
+  const {
+    notify,
+    acquireVideoFocus,
+    registerVideoStopper,
+    pendingLocalMediaPath,
+    clearPendingLocalMediaPath,
+    isVideoFullscreen,
+    setIsVideoFullscreen,
+  } = useMica();
   const [folderInput, setFolderInput] = useState('');
   const [videos, setVideos] = useState<LocalVideoItem[]>([]);
+  const [authorizedFolders, setAuthorizedFolders] = useState<string[]>([]);
+  const [defaultVideosDir, setDefaultVideosDir] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
 
   const [activeVideo, setActiveVideo] = useState<LocalVideoItem | null>(null);
   const [activeStreamUrl, setActiveStreamUrl] = useState<string | null>(null);
-  const [hwdec, setHwdec] = useState<'d3d11va' | 'dxva2' | 'vulkan' | 'auto-safe'>('d3d11va');
   const [useNativeMpv, setUseNativeMpv] = useState(false);
   const [isPipWindow, setIsPipWindow] = useState(false);
   const [useNativeVlc, setUseNativeVlc] = useState(false);
@@ -201,8 +215,37 @@ export const DesktopCinemaView: React.FC = () => {
     if (!platformAdapter.isDesktop) return;
     setLoading(true);
     try {
-      const rows = await platformAdapter.invokeDesktop<LocalVideoItem[]>('library_list_videos');
-      setVideos(Array.isArray(rows) ? rows : []);
+      const [rows, perm] = await Promise.all([
+        platformAdapter.invokeDesktop<LocalVideoItem[]>('library_list_videos'),
+        platformAdapter
+          .invokeDesktop<{ default_videos_dir: string | null; authorized_folders: string[] }>(
+            'library_get_permission_state'
+          )
+          .catch(() => null),
+      ]);
+      const list = Array.isArray(rows) ? rows : [];
+      setVideos(list);
+      if (perm) {
+        setDefaultVideosDir(perm.default_videos_dir);
+        setAuthorizedFolders(Array.isArray(perm.authorized_folders) ? perm.authorized_folders : []);
+      }
+
+      // Extract native Windows frame thumbnails in background for any uncached videos
+      const missing = list.filter((v) => !v.thumb_path).slice(0, 24);
+      for (const item of missing) {
+        void platformAdapter
+          .invokeDesktop<string | null>('library_get_video_thumbnail', {
+            videoId: item.id,
+            videoPath: item.path,
+          })
+          .then((tp) => {
+            if (!tp) return;
+            setVideos((prev) =>
+              prev.map((v) => (v.id === item.id ? { ...v, thumb_path: tp } : v))
+            );
+          })
+          .catch(() => {});
+      }
     } catch {
       notify('Unable to list local desktop videos.', 'error');
     } finally {
@@ -213,6 +256,42 @@ export const DesktopCinemaView: React.FC = () => {
   useEffect(() => {
     void refreshVideos();
   }, [refreshVideos]);
+
+  const handleGrantDefaultVideos = async () => {
+    if (scanning) return;
+    setScanning(true);
+    try {
+      const res = await platformAdapter.invokeDesktop<{ folder_path: string; count: number }>(
+        'library_grant_default_videos_folder'
+      );
+      notify(`Allowed Videos folder (${res.count} videos).`, 'accent');
+      await refreshVideos();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Unable to access Videos folder.', 'error');
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const handleBrowseFolder = async () => {
+    try {
+      const selected = await platformAdapter.invokeDesktop<string | null>('plugin:dialog|open', {
+        options: { directory: true, multiple: false, title: 'Select Video Folder' },
+      });
+      if (typeof selected === 'string' && selected.trim()) {
+        setScanning(true);
+        const count = await platformAdapter.invokeDesktop<number>('library_scan_folder', {
+          folderPath: selected,
+        });
+        notify(`Indexed ${count} local videos.`, 'accent');
+        await refreshVideos();
+      }
+    } catch {
+      notify('Unable to open folder picker.', 'error');
+    } finally {
+      setScanning(false);
+    }
+  };
 
   const saveResumePosition = useCallback(
     async (videoId: number, sec: number) => {
@@ -284,14 +363,31 @@ export const DesktopCinemaView: React.FC = () => {
     if (!target || scanning) return;
     setScanning(true);
     try {
-      const count = await platformAdapter.invokeDesktop<number>('library_scan_folder', {
-        folderPath: target,
-      });
-      notify(`Indexed ${count} local videos from ${target}.`, 'accent');
+      const res = await platformAdapter.invokeDesktop<{
+        kind: 'video' | 'audio' | 'folder';
+        video?: LocalVideoItem;
+        path?: string;
+        title?: string;
+        folder_path?: string;
+        count?: number;
+      }>('resolve_local_path', { rawPath: target });
       setFolderInput('');
-      await refreshVideos();
-    } catch {
-      notify('Folder not found or inaccessible.', 'error');
+      if (res.kind === 'video' && res.video) {
+        await refreshVideos();
+        await handleOpenVideo(res.video);
+      } else if (res.kind === 'audio' && res.path) {
+        acquireVideoFocus();
+        const ok = await mpvClient.ensureInit('audio');
+        if (ok) {
+          await mpvClient.loadFile(res.path, 0);
+          notify(`Playing "${res.title || 'Local Audio'}"`, 'accent');
+        }
+      } else if (res.kind === 'folder') {
+        notify(`Indexed ${res.count ?? 0} local videos.`, 'accent');
+        await refreshVideos();
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Path not found on this PC.', 'error');
     } finally {
       setScanning(false);
     }
@@ -299,7 +395,7 @@ export const DesktopCinemaView: React.FC = () => {
 
   const handleOpenVideo = async (video: LocalVideoItem) => {
     try {
-      pauseAudio();
+      acquireVideoFocus();
       // 1. Try transparent libmpv first (renders behind WebView2 — zero Z-order overlap!)
       let mpvOpened = false;
       try {
@@ -337,7 +433,7 @@ export const DesktopCinemaView: React.FC = () => {
         try {
           const vlcRes = await platformAdapter.invokeDesktop<VlcStateSnapshot>('vlc_open', {
             pathOrUrl: video.path,
-            hwdec,
+            hwdec: AUTO_HWDEC,
             resumeSec: video.resume_sec > 5 ? video.resume_sec : 0,
           });
           if (vlcRes?.available) {
@@ -356,7 +452,7 @@ export const DesktopCinemaView: React.FC = () => {
       const res = await platformAdapter.invokeDesktop<{ stream_url?: string }>('mpv_open_media', {
         filePath: video.path,
         config: {
-          hwdec,
+          hwdec: AUTO_HWDEC,
           vo: 'gpu-next',
           hdr_compute_peak: true,
           sub_ass: true,
@@ -397,9 +493,7 @@ export const DesktopCinemaView: React.FC = () => {
       }
 
       notify(
-        `Playing "${video.title}" in ${
-          mpvOpened ? 'Native libmpv Cinema' : nativeOpened ? 'Native libVLC Cinema' : 'MICA Desktop Cinema'
-        } (${hwdec}).`,
+        `Playing "${video.title}"`,
         'accent'
       );
     } catch {
@@ -647,6 +741,52 @@ export const DesktopCinemaView: React.FC = () => {
   }, [isPipWindow, notify, showFeedback, useNativeMpv]);
 
   useEffect(() => {
+    if (activeVideo && isVideoFullscreen) {
+      document.documentElement.classList.add('mica-cinema-transparent');
+    } else {
+      document.documentElement.classList.remove('mica-cinema-transparent');
+    }
+    return () => {
+      document.documentElement.classList.remove('mica-cinema-transparent');
+    };
+  }, [activeVideo, isVideoFullscreen]);
+
+  useEffect(() => {
+    registerVideoStopper(stopCinemaVideo);
+    return () => registerVideoStopper(null);
+  }, [registerVideoStopper, stopCinemaVideo]);
+
+  useEffect(() => {
+    if (!pendingLocalMediaPath || !platformAdapter.isDesktop) return;
+    const incoming = pendingLocalMediaPath;
+    clearPendingLocalMediaPath();
+    void (async () => {
+      try {
+        const res = await platformAdapter.invokeDesktop<{
+          kind: 'video' | 'audio' | 'folder';
+          video?: LocalVideoItem;
+          path?: string;
+          title?: string;
+        }>('resolve_local_path', { rawPath: incoming });
+        if (res.kind === 'video' && res.video) {
+          await refreshVideos();
+          await handleOpenVideo(res.video);
+        } else if (res.kind === 'audio' && res.path) {
+          acquireVideoFocus();
+          const ok = await mpvClient.ensureInit('audio');
+          if (ok) {
+            await mpvClient.loadFile(res.path, 0);
+            notify(`Playing "${res.title || 'Local Audio'}"`, 'accent');
+          }
+        }
+      } catch {
+        notify('Unable to open local file.', 'error');
+      }
+    })();
+  }, [acquireVideoFocus, clearPendingLocalMediaPath, notify, pendingLocalMediaPath, refreshVideos]);
+
+  useEffect(() => {
+    if (platformAdapter.isDesktop) return;
     const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onFs);
     return () => document.removeEventListener('fullscreenchange', onFs);
@@ -749,28 +889,31 @@ export const DesktopCinemaView: React.FC = () => {
       {!activeVideo ? (
         <>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">
-                Local Cinema (PC)
-              </h1>
-              <p className="text-xs text-[var(--mica-text-secondary)] mt-0.5">
-                Bundled VideoLAN libVLC · D3D11VA · SRT/VTT/ASS Subtitles · {videos.length} indexed
-              </p>
-            </div>
+            <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">
+              Local Videos ({videos.length})
+            </h1>
 
             <div className="flex items-center gap-2">
-              <select
-                value={hwdec}
-                onChange={(e) =>
-                  setHwdec(e.target.value as 'd3d11va' | 'dxva2' | 'vulkan' | 'auto-safe')
-                }
-                className="px-3 py-2 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-xs text-[var(--mica-text)]"
+              {defaultVideosDir && !authorizedFolders.includes(defaultVideosDir) ? (
+                <button
+                  type="button"
+                  onClick={() => void handleGrantDefaultVideos()}
+                  disabled={scanning}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                  Allow Videos Folder
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => void handleBrowseFolder()}
+                disabled={scanning}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl mica-surface border border-[var(--mica-border)] text-xs font-semibold text-[var(--mica-text)] hover:border-[var(--mica-accent)] cursor-pointer disabled:opacity-50"
               >
-                <option value="d3d11va">D3D11VA (Recommended)</option>
-                <option value="vulkan">Vulkan</option>
-                <option value="dxva2">DXVA2</option>
-                <option value="auto-safe">Auto Safe</option>
-              </select>
+                <FolderPlus className="w-3.5 h-3.5" />
+                Add Folder
+              </button>
               <button
                 type="button"
                 onClick={() => void refreshVideos()}
@@ -784,7 +927,7 @@ export const DesktopCinemaView: React.FC = () => {
 
           <form
             onSubmit={handleScanFolder}
-            className="rounded-2xl mica-surface p-4 flex flex-col sm:flex-row gap-3"
+            className="rounded-2xl mica-surface p-3.5 flex flex-col sm:flex-row gap-3"
           >
             <div className="relative flex-1">
               <HardDrive className="w-4 h-4 text-[var(--mica-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -792,7 +935,7 @@ export const DesktopCinemaView: React.FC = () => {
                 type="text"
                 value={folderInput}
                 onChange={(e) => setFolderInput(e.target.value)}
-                placeholder="Paste local folder path (e.g. D:\Movies or C:\Users\You\Videos)"
+                placeholder="Paste video file or folder path…"
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-xs text-[var(--mica-text)] focus:outline-none focus:border-[var(--mica-accent)]"
               />
             </div>
@@ -806,7 +949,7 @@ export const DesktopCinemaView: React.FC = () => {
               ) : (
                 <FolderPlus className="w-3.5 h-3.5" />
               )}
-              {scanning ? 'Scanning…' : 'Scan Folder'}
+              {scanning ? 'Opening…' : 'Open / Scan'}
             </button>
           </form>
         </>
@@ -834,23 +977,21 @@ export const DesktopCinemaView: React.FC = () => {
           onMouseMove={bumpControlsVisibility}
           className={`flex-1 min-h-0 flex flex-col overflow-hidden ${
             useNativeMpv ? 'bg-transparent' : 'bg-black'
-          } border border-[var(--mica-accent)]/40 select-none ${
-            isFullscreen ? 'w-screen h-screen rounded-none border-0' : 'rounded-2xl'
+          } select-none ${
+            isVideoFullscreen || isFullscreen
+              ? 'fixed inset-0 z-50 w-screen h-screen rounded-none border-0'
+              : 'rounded-2xl border border-[var(--mica-accent)]/40'
           }`}
         >
           {/* Band 1: Non-Overlapping Cinema Top Bar */}
-          {!locked ? (
+          {!locked && (!(isVideoFullscreen || isFullscreen) || controlsVisible) ? (
             <div className="h-12 shrink-0 px-3.5 bg-[#10090D]/85 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <Film className="w-4 h-4 text-[var(--mica-accent)] shrink-0" />
                 <div className="min-w-0 flex items-center gap-2">
                   <span className="text-sm font-semibold text-white truncate">{activeVideo.title}</span>
                   <span className="px-2 py-0.5 rounded-full bg-[var(--mica-accent)]/15 border border-[var(--mica-accent)]/35 text-[10px] font-semibold text-[var(--mica-accent)] shrink-0">
-                    {useNativeMpv
-                      ? `libmpv · ${hwdec.toUpperCase()}`
-                      : useNativeVlc
-                        ? `libVLC ${vlcVersion || '3.0.21'} · ${hwdec.toUpperCase()}`
-                        : `Inline · ${hwdec.toUpperCase()}`}
+                    {useNativeMpv ? 'libmpv' : useNativeVlc ? 'libVLC' : 'Inline'}
                   </span>
                 </div>
               </div>
@@ -1481,8 +1622,8 @@ export const DesktopCinemaView: React.FC = () => {
                     <span>{formatBytes(activeVideo.size_bytes)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-white/60">Decoder</span>
-                    <span>{hwdec.toUpperCase()}</span>
+                    <span className="text-white/60">Engine</span>
+                    <span>{useNativeMpv ? 'libmpv' : useNativeVlc ? 'libVLC' : 'Inline'}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-white/60">Subtitle</span>
@@ -1496,7 +1637,7 @@ export const DesktopCinemaView: React.FC = () => {
           </div>
 
           {/* Band 3: Non-Overlapping Bottom Cinema Control Deck */}
-          {!locked ? (
+          {!locked && (!(isVideoFullscreen || isFullscreen) || controlsVisible) ? (
             <div className="shrink-0 p-3 bg-[#10090D]/85 backdrop-blur-md border-t border-white/10 space-y-2">
               <MicaSeekBar
                 currentTime={currentTime}
@@ -1698,26 +1839,57 @@ export const DesktopCinemaView: React.FC = () => {
       ) : null}
 
       {!activeVideo ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {videos.map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              onClick={() => void handleOpenVideo(v)}
-              className="rounded-2xl mica-surface p-4 text-left hover:border-[var(--mica-border-strong)] transition-all flex items-center justify-between gap-3 cursor-pointer"
-            >
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-[var(--mica-text)] truncate">{v.title}</div>
-                <div className="text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
-                  {v.folder} · {formatBytes(v.size_bytes)}
-                  {v.resume_sec > 5 ? ` · Resume ${formatTime(v.resume_sec)}` : ''}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {videos.map((v) => {
+            const thumbUrl = v.thumb_path ? convertFileSrc(v.thumb_path) : '';
+            const resumePct =
+              v.duration_sec && v.duration_sec > 0 && v.resume_sec > 5
+                ? Math.min(100, (v.resume_sec / v.duration_sec) * 100)
+                : v.resume_sec > 5
+                  ? 35
+                  : 0;
+            return (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => void handleOpenVideo(v)}
+                className="group rounded-2xl mica-surface overflow-hidden text-left hover:border-[var(--mica-accent)]/60 transition-all flex flex-col cursor-pointer"
+              >
+                <div className="relative aspect-video w-full bg-black/60 overflow-hidden">
+                  {thumbUrl ? (
+                    <img
+                      src={thumbUrl}
+                      alt={v.title}
+                      loading="lazy"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#1B0E15] to-[#0C0609]">
+                      <Film className="w-8 h-8 text-[var(--mica-accent)]/60" />
+                    </div>
+                  )}
+                  <span className="absolute bottom-2.5 right-2.5 w-9 h-9 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] flex items-center justify-center shadow-lg opacity-90 group-hover:scale-105 transition-transform">
+                    <Play className="w-4 h-4 fill-current ml-0.5" />
+                  </span>
+                  {resumePct > 0 ? (
+                    <div className="absolute bottom-0 inset-x-0 h-1 bg-white/20">
+                      <div
+                        className="h-full bg-[var(--mica-accent)]"
+                        style={{ width: `${resumePct}%` }}
+                      />
+                    </div>
+                  ) : null}
                 </div>
-              </div>
-              <span className="w-9 h-9 rounded-xl bg-[var(--mica-accent-soft)] text-[var(--mica-accent)] flex items-center justify-center shrink-0">
-                <Play className="w-4 h-4 fill-current ml-0.5" />
-              </span>
-            </button>
-          ))}
+                <div className="p-3.5 min-w-0">
+                  <div className="text-sm font-semibold text-[var(--mica-text)] truncate">{v.title}</div>
+                  <div className="text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
+                    {formatBytes(v.size_bytes)}
+                    {v.resume_sec > 5 ? ` · Resume ${formatTime(v.resume_sec)}` : ''}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
         </div>
       ) : null}
     </div>

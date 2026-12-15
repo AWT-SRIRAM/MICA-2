@@ -77,6 +77,11 @@ interface MicaContextValue {
   setIsVideoFullscreen: (fs: boolean) => void;
   rightPanelOpen: boolean;
   setRightPanelOpen: (open: boolean) => void;
+  pendingLocalMediaPath: string | null;
+  setPendingLocalMediaPath: (path: string | null) => void;
+  clearPendingLocalMediaPath: () => void;
+  registerVideoStopper: (fn: (() => void) | null) => void;
+  acquireVideoFocus: () => void;
   autoplayBlocked: boolean;
   clearAutoplayBlocked: () => void;
   autoplayMuted: boolean;
@@ -249,6 +254,21 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const [isVideoFullscreen, setIsVideoFullscreen] = useState(false);
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
+  const [pendingLocalMediaPath, setPendingLocalMediaPath] = useState<string | null>(null);
+  const clearPendingLocalMediaPath = useCallback(() => setPendingLocalMediaPath(null), []);
+  const playbackGenRef = useRef(0);
+  const videoStopperRef = useRef<(() => void) | null>(null);
+  const registerVideoStopper = useCallback((fn: (() => void) | null) => {
+    videoStopperRef.current = fn;
+  }, []);
+  const acquireVideoFocus = useCallback(() => {
+    playbackGenRef.current += 1;
+    engineRef.current?.stop();
+    setIsPlaying(false);
+    setIsBuffering(false);
+    setRightPanelOpen(false);
+    setNowPlayingOpen(false);
+  }, []);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const clearAutoplayBlocked = useCallback(() => setAutoplayBlocked(false), []);
   const [autoplayMuted, setAutoplayMuted] = useState(false);
@@ -739,16 +759,25 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCurrentTime(0);
       currentTimeRef.current = 0;
       durationRef.current = track.durationSec || 0;
-      setAutoplayBlocked(false);
-      setRightPanelOpen(true);
-      if (typeof window !== 'undefined' && window.innerWidth < 768) {
-        setNowPlayingOpen(true);
-      }
-      recordArtistPlay(track);
+      const gen = ++playbackGenRef.current;
+      videoStopperRef.current?.();
+      setIsVideoFullscreen(false);
       if (platformAdapter.isDesktop) {
+        void platformAdapter
+          .invokeDesktop('window_set_video_fullscreen', { fullscreen: false })
+          .catch(() => {});
         void mpvClient.stop();
         void platformAdapter.invokeDesktop('vlc_command', { cmd: 'stop' }).catch(() => {});
       }
+
+      setAutoplayBlocked(false);
+      if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+        setRightPanelOpen(true);
+      } else {
+        setNowPlayingOpen(true);
+      }
+      recordArtistPlay(track);
+      if (gen !== playbackGenRef.current) return;
       void engineRef.current?.loadTrack(track, true, 0);
       void appendHistoryTrack(track)
         .then(() => loadHistory())
@@ -1695,6 +1724,11 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsVideoFullscreen,
     rightPanelOpen,
     setRightPanelOpen,
+    pendingLocalMediaPath,
+    setPendingLocalMediaPath,
+    clearPendingLocalMediaPath,
+    registerVideoStopper,
+    acquireVideoFocus,
     autoplayBlocked,
     clearAutoplayBlocked,
     autoplayMuted,

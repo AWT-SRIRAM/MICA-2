@@ -9,7 +9,6 @@ import { platformAdapter } from './platform/adapter';
 import {
   MicaLibraryDockIcon,
   MicaMusicDockIcon,
-  MicaRadioIcon,
   MicaSearchDockIcon,
   MicaSearchIcon,
   MicaSettingsIcon,
@@ -88,6 +87,7 @@ const MicaShell: React.FC = () => {
     nowPlayingOpen,
     setNowPlayingOpen,
     isVideoFullscreen,
+    setPendingLocalMediaPath,
     autoplayMuted,
     unmuteAutoplay,
     toast,
@@ -98,6 +98,41 @@ const MicaShell: React.FC = () => {
   const mainScrollRef = useRef<HTMLElement | null>(null);
 
   useTouchScrollDismissKeypad(mainScrollRef);
+
+  // Cold + Warm "Open With MICA" single-instance file routing
+  useEffect(() => {
+    if (!platformAdapter.isDesktop) return;
+    let unlisten: (() => void) | undefined;
+
+    const routeIncomingFile = (filePath: string) => {
+      const clean = (filePath || '').trim();
+      if (!clean) return;
+      setPendingLocalMediaPath(clean);
+      setActiveView('local-cinema');
+    };
+
+    void platformAdapter
+      .invokeDesktop<string | null>('take_launch_file')
+      .then((path) => {
+        if (path) routeIncomingFile(path);
+      })
+      .catch(() => {});
+
+    void import('@tauri-apps/api/event')
+      .then(({ listen }) =>
+        listen<string>('desktop:open-file', (ev) => {
+          if (ev.payload) routeIncomingFile(ev.payload);
+        })
+      )
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      unlisten?.();
+    };
+  }, [setActiveView, setPendingLocalMediaPath]);
 
   const handleDockSelect = (tab: (typeof DOCK_TABS)[number]) => {
     dismissMobileKeypad();
@@ -248,36 +283,10 @@ const MicaShell: React.FC = () => {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setActiveView('radio')}
-              aria-label="Open Live Radio"
-              title="Kodai 100.5 FM & Live Radio"
-              className={`w-9 h-9 flex items-center justify-center rounded-full mica-surface cursor-pointer transition-colors ${
-                activeView === 'radio'
-                  ? 'text-[var(--mica-accent)] border-[var(--mica-accent)]'
-                  : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
-              }`}
-            >
-              <MicaRadioIcon className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('shield')}
-              aria-label="Open MICA Shield Browser"
-              title="MICA Shield Browser (Brave Adblock)"
-              className={`w-9 h-9 flex items-center justify-center rounded-full mica-surface cursor-pointer transition-colors ${
-                activeView === 'shield'
-                  ? 'text-[var(--mica-accent)] border-[var(--mica-accent)]'
-                  : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
-              }`}
-            >
-              <Shield className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
               onClick={() => setActiveView('settings')}
               aria-label="Open Settings"
-              title="Settings & Active Engines"
-              className={`w-9 h-9 flex items-center justify-center rounded-full mica-surface cursor-pointer transition-colors ${
+              title="Settings & App Updates"
+              className={`md:hidden w-9 h-9 flex items-center justify-center rounded-full mica-surface cursor-pointer transition-colors ${
                 activeView === 'settings'
                   ? 'text-[var(--mica-accent)] border-[var(--mica-accent)]'
                   : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
@@ -291,7 +300,7 @@ const MicaShell: React.FC = () => {
                 onClick={() => setRightPanelOpen(!rightPanelOpen)}
                 aria-label="Toggle Now Playing side panel"
                 title="Toggle Now Playing Panel"
-                className={`hidden lg:flex w-9 h-9 items-center justify-center rounded-full mica-surface cursor-pointer transition-colors ${
+                className={`hidden md:flex w-9 h-9 items-center justify-center rounded-full mica-surface cursor-pointer transition-colors ${
                   rightPanelOpen
                     ? 'text-[var(--mica-accent)] border-[var(--mica-accent)]'
                     : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
@@ -304,8 +313,79 @@ const MicaShell: React.FC = () => {
         </header>
       ) : null}
 
-      {/* Main Content Stage */}
+      {/* Main 3-Column Spotify Web/PC Workspace */}
       <div className="flex-1 min-h-0 flex">
+        {/* Left Navigation Sidebar (Desktop >= md) */}
+        {!isVideoFullscreen ? (
+          <aside
+            aria-label="Primary MICA navigation"
+            className="hidden md:flex w-[224px] shrink-0 mica-sidebar border-r border-[var(--mica-border)] flex-col justify-between p-3 z-20"
+          >
+            <div className="space-y-4">
+              <button
+                type="button"
+                onClick={() => setActiveView('home')}
+                className="flex items-center gap-2.5 px-2 py-1.5 text-left cursor-pointer group w-full"
+              >
+                <div className="w-8 h-8 rounded-xl overflow-hidden bg-black border border-[var(--mica-border-strong)] group-hover:border-[var(--mica-accent)] transition-colors shrink-0">
+                  <img src="/mica-logo.png" alt="MICA" className="w-full h-full object-cover" />
+                </div>
+                <span className="font-display text-base font-bold tracking-tight text-[var(--mica-text)]">
+                  MICA
+                </span>
+              </button>
+
+              <nav className="space-y-1">
+                {(
+                  [
+                    { id: 'home', label: 'Home', icon: MicaMusicDockIcon },
+                    { id: 'search', label: 'Search', icon: MicaSearchDockIcon },
+                    ...(platformAdapter.isDesktop
+                      ? [{ id: 'local-cinema' as ActiveView, label: 'Local Videos', icon: MicaVideoDockIcon }]
+                      : []),
+                    { id: 'shield', label: 'Shield Browser', icon: Shield },
+                    { id: 'library', label: 'Library', icon: MicaLibraryDockIcon },
+                    { id: 'settings', label: 'Settings', icon: MicaSettingsIcon },
+                  ] as Array<{ id: ActiveView; label: string; icon: React.ComponentType<{ className?: string }> }>
+                ).map((item) => {
+                  const Icon = item.icon;
+                  const active =
+                    item.id === 'library'
+                      ? activeView === 'library' || activeView === 'jam'
+                      : item.id === 'home'
+                        ? activeView === 'home' || activeView === 'radio'
+                        : activeView === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        dismissMobileKeypad();
+                        if (item.id === 'library' && libraryTab === 'playlists' && !selectedPlaylistId) {
+                          setLibraryTab('favorites');
+                        }
+                        setActiveView(item.id);
+                      }}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
+                        active
+                          ? 'mica-selected-glass text-[var(--mica-accent)] shadow-sm'
+                          : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+
+            <div className="pt-3 border-t border-[var(--mica-border)]">
+              <CreatorCrest variant="sidebar" />
+            </div>
+          </aside>
+        ) : null}
+
         <main
           ref={mainScrollRef}
           className={`flex-1 min-w-0 ${
@@ -353,9 +433,9 @@ const MicaShell: React.FC = () => {
       {/* Persistent Music Mini-Player + Seek + Stop (Hidden in True Video Fullscreen) */}
       {!isVideoFullscreen ? <PlayerDock /> : null}
 
-      {/* Authentic 4-Tab Floating Liquid Glass Pill Dock (Video · Music · Search · Library) */}
+      {/* Mobile-Only 4-Tab Floating Liquid Glass Pill Dock (Video · Music · Search · Library) */}
       {!isVideoFullscreen ? (
-        <div className="shrink-0 px-3 pb-2.5 pt-1.5 z-30 flex justify-center">
+        <div className="md:hidden shrink-0 px-3 pb-2.5 pt-1.5 z-30 flex justify-center">
           <nav
             aria-label="Primary MICA navigation"
             className="w-full max-w-lg h-14 rounded-full mica-dock border border-[var(--mica-border-strong)] shadow-xl grid grid-cols-4 items-center px-1.5"
