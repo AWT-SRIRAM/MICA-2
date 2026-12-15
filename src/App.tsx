@@ -438,8 +438,18 @@ const MicaShell: React.FC = () => {
         <div className="md:hidden shrink-0 px-3 pb-2.5 pt-1.5 z-30 flex justify-center">
           <nav
             aria-label="Primary MICA navigation"
-            className="w-full max-w-lg h-14 rounded-full mica-dock border border-[var(--mica-border-strong)] shadow-xl grid grid-cols-4 items-center px-1.5"
+            className="relative w-full max-w-lg h-14 rounded-full mica-dock mica-liquid-dock border border-[var(--mica-border-strong)] shadow-xl grid grid-cols-4 items-center px-1.5 overflow-hidden"
           >
+            {/* Fluid Gliding Liquid Glass Pill */}
+            <div
+              aria-hidden="true"
+              style={{
+                width: 'calc((100% - 12px) / 4)',
+                transform: `translateX(${Math.max(0, DOCK_TABS.findIndex((t) => isDockActive(t))) * 100}%)`,
+                transition: 'transform 380ms cubic-bezier(0.22, 1.25, 0.36, 1)',
+              }}
+              className="mica-liquid-pill pointer-events-none absolute left-1.5 top-1.5 bottom-1.5 rounded-full"
+            />
             {DOCK_TABS.map((tab) => {
               const Icon = tab.icon;
               const active = isDockActive(tab);
@@ -448,13 +458,17 @@ const MicaShell: React.FC = () => {
                   key={tab.id}
                   type="button"
                   onClick={() => handleDockSelect(tab)}
-                  className={`h-11 rounded-full flex items-center justify-center gap-2 text-xs font-semibold transition-all cursor-pointer ${
+                  className={`relative z-10 h-11 rounded-full flex items-center justify-center gap-2 text-xs font-semibold transition-all duration-200 active:scale-95 cursor-pointer ${
                     active
-                      ? 'mica-selected-glass text-[var(--mica-accent)] shadow-sm'
+                      ? 'text-[var(--mica-accent)]'
                       : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
+                  <Icon
+                    className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
+                      active ? 'scale-110' : 'scale-100'
+                    }`}
+                  />
                   <span>{tab.label}</span>
                 </button>
               );

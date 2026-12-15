@@ -76,9 +76,15 @@ export async function encodeMicaSongShareClient(track: {
       ? cleanTabField(track.id.split(':')[1] || '')
       : '';
   const payload = `${title}\t${artist}\t${thumb}\t${videoId}`;
-  const code = `MICA:SONG:${await deflateRawBase64Url(payload)}`;
+  const token = await deflateRawBase64Url(payload);
+  const code = `MICA:SONG:${token}`;
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+      ? window.location.origin
+      : 'https://mica-gateway.tgbsri2006.workers.dev';
+  const shareUrl = `${origin}/#s=${token}`;
   const caption = `Now playing: ${title} - ${artist}`;
-  return { code, caption, fullShareText: `${caption}\n${code}` };
+  return { code, caption, fullShareText: `${caption}\n${shareUrl}\n${code}` };
 }
 
 export async function encodeMicaPlaylistShareClient(playlist: {

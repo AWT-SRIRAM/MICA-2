@@ -1325,7 +1325,20 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [notify]);
 
   // Exact MICA Android raw-deflate Share Codec (MICA:SONG: & MICA:PLAYLIST:)
-  const copyShareText = useCallback(async (text: string, title: string) => {
+  const copyShareText = useCallback(async (text: string, title: string, shareUrl?: string) => {
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof window !== 'undefined' &&
+      window.innerWidth < 768
+    ) {
+      try {
+        await navigator.share({ title, text, ...(shareUrl ? { url: shareUrl } : {}) });
+        return true;
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return false;
+      }
+    }
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       try {
         await navigator.clipboard.writeText(text);
@@ -1341,6 +1354,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ta.style.position = 'fixed';
         ta.style.opacity = '0';
         document.body.appendChild(ta);
+        ta.focus();
         ta.select();
         const ok = document.execCommand('copy');
         document.body.removeChild(ta);
@@ -1351,7 +1365,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
-        await navigator.share({ title, text });
+        await navigator.share({ title, text, ...(shareUrl ? { url: shareUrl } : {}) });
         return true;
       } catch {
         // ignore
@@ -1365,11 +1379,17 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const encoded = await encodeMicaSongShareClient(track);
         const fullShareText = encoded.fullShareText;
-        const copied = await copyShareText(fullShareText, track.title);
+        const tokenMatch = /#s=([A-Za-z0-9_-]+)/.exec(fullShareText);
+        const origin =
+          typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+            ? window.location.origin
+            : 'https://mica-gateway.tgbsri2006.workers.dev';
+        const shareUrl = tokenMatch ? `${origin}/#s=${tokenMatch[1]}` : undefined;
+        const copied = await copyShareText(fullShareText, track.title, shareUrl);
         if (!copied && typeof window !== 'undefined') {
-          window.prompt('Copy MICA song share code:', fullShareText);
+          window.prompt('Copy MICA song share link:', shareUrl || fullShareText);
         }
-        notify(`Copied MICA song share code for "${track.title}".`, 'accent');
+        notify(`Shared "${track.title}".`, 'accent');
       } catch {
         notify('Unable to copy song share code.', 'error');
       }

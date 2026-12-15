@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import { MicaLyricsIcon, MicaQueueIcon } from './MicaIcons';
@@ -23,6 +23,13 @@ export const PlayerDrawers: React.FC = () => {
   } = useMica();
 
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
+  const swipeStartYRef = useRef<number | null>(null);
+  const swipeStartXRef = useRef<number | null>(null);
+  const [drawerDragY, setDrawerDragY] = useState(0);
+  const [swipingItemId, setSwipingItemId] = useState<string | null>(null);
+  const [itemSwipeX, setItemSwipeX] = useState(0);
+  const itemStartXRef = useRef<number | null>(null);
 
   const activeLyricIndex = useMemo(() => {
     if (!lyrics?.synced || lyrics.lines.length === 0) return -1;
@@ -45,13 +52,55 @@ export const PlayerDrawers: React.FC = () => {
 
   if (activeDrawer === 'none' || activeDrawer === 'eq') return null;
 
+  const handleDrawerTouchStart = (e: React.TouchEvent) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    swipeStartYRef.current = touch.clientY;
+    swipeStartXRef.current = touch.clientX;
+  };
+
+  const handleDrawerTouchMove = (e: React.TouchEvent) => {
+    if (swipeStartYRef.current === null || swipeStartXRef.current === null) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    const dy = touch.clientY - swipeStartYRef.current;
+    const dx = touch.clientX - swipeStartXRef.current;
+    const atTop = (bodyScrollRef.current?.scrollTop ?? 0) <= 2;
+    if (dy > 0 && dy > Math.abs(dx) && atTop) {
+      setDrawerDragY(Math.min(280, dy));
+    }
+  };
+
+  const handleDrawerTouchEnd = () => {
+    if (drawerDragY > 90) {
+      setDrawerDragY(0);
+      closeDrawer();
+    } else {
+      setDrawerDragY(0);
+    }
+    swipeStartYRef.current = null;
+    swipeStartXRef.current = null;
+  };
+
   return (
     <aside
       aria-label="Audio utility drawer"
-      className="fixed right-0 top-0 bottom-20 z-40 w-full sm:w-[400px] mica-surface-elevated border-l border-[var(--mica-border)] flex flex-col"
+      onTouchStart={handleDrawerTouchStart}
+      onTouchMove={handleDrawerTouchMove}
+      onTouchEnd={handleDrawerTouchEnd}
+      style={{
+        transform: drawerDragY > 0 ? `translateY(${drawerDragY}px)` : undefined,
+        transition: drawerDragY > 0 ? 'none' : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+      }}
+      className="fixed right-0 top-0 bottom-0 sm:bottom-20 z-[105] w-full sm:w-[400px] mica-surface-elevated border-l border-[var(--mica-border)] flex flex-col"
     >
+      {/* Mobile Swipe-Down Pill Handle */}
+      <div className="sm:hidden pt-2.5 flex justify-center shrink-0">
+        <div className="w-10 h-1 rounded-full bg-white/25" />
+      </div>
+
       {/* Header */}
-      <div className="h-16 px-5 border-b border-[var(--mica-border)] flex items-center justify-between gap-4 shrink-0">
+      <div className="h-14 sm:h-16 px-5 border-b border-[var(--mica-border)] flex items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-2.5">
           {activeDrawer === 'lyrics' && <MicaLyricsIcon className="w-4 h-4 text-[var(--mica-accent)]" />}
           {activeDrawer === 'queue' && <MicaQueueIcon className="w-4 h-4 text-[var(--mica-accent)]" />}
@@ -71,7 +120,7 @@ export const PlayerDrawers: React.FC = () => {
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto p-5">
+      <div ref={bodyScrollRef} className="flex-1 overflow-y-auto p-5 overscroll-contain">
         {activeDrawer === 'lyrics' && (
           <div>
             {!currentTrack ? (
@@ -166,9 +215,34 @@ export const PlayerDrawers: React.FC = () => {
               <div className="space-y-1">
                 {queue.map((track) => {
                   const active = currentTrack?.id === track.id;
+                  const isSwiping = swipingItemId === track.id;
                   return (
                     <div
                       key={track.id}
+                      onTouchStart={(e) => {
+                        if (active) return;
+                        itemStartXRef.current = e.touches[0]?.clientX ?? null;
+                        setSwipingItemId(track.id);
+                        setItemSwipeX(0);
+                      }}
+                      onTouchMove={(e) => {
+                        if (active || itemStartXRef.current === null || !isSwiping) return;
+                        const dx = (e.touches[0]?.clientX ?? itemStartXRef.current) - itemStartXRef.current;
+                        if (dx < 0) setItemSwipeX(Math.max(-120, dx));
+                      }}
+                      onTouchEnd={() => {
+                        if (isSwiping && itemSwipeX < -72 && !active) {
+                          removeFromQueue(track.id);
+                        }
+                        itemStartXRef.current = null;
+                        setSwipingItemId(null);
+                        setItemSwipeX(0);
+                      }}
+                      style={{
+                        transform: isSwiping && itemSwipeX < 0 ? `translateX(${itemSwipeX}px)` : undefined,
+                        opacity: isSwiping && itemSwipeX < 0 ? Math.max(0.35, 1 + itemSwipeX / 140) : 1,
+                        transition: isSwiping ? 'none' : 'transform 220ms ease, opacity 220ms ease',
+                      }}
                       className={`flex items-center gap-3 px-2.5 py-2 rounded-xl transition-colors ${
                         active
                           ? 'mica-selected-glass'
