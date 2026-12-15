@@ -368,15 +368,6 @@ export const NowPlayingModal: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={stopPlayback}
-                aria-label="Stop playback"
-                title="Stop (S)"
-                className="w-10 h-10 rounded-full flex items-center justify-center text-white/75 hover:text-rose-400 hover:bg-white/10 cursor-pointer"
-              >
-                <Square className="w-4 h-4 fill-current" />
-              </button>
-              <button
-                type="button"
                 onClick={playNext}
                 aria-label="Next track"
                 className="w-11 h-11 rounded-full flex items-center justify-center text-white hover:bg-white/10 cursor-pointer"

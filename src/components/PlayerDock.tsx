@@ -230,20 +230,6 @@ export const PlayerDock: React.FC = () => {
                 onClick={(e) => {
                   e.stopPropagation();
                   e.preventDefault();
-                  stopPlayback();
-                }}
-                disabled={listenerLocked}
-                aria-label="Stop"
-                title="Stop playback"
-                className="w-9 h-9 flex items-center justify-center rounded-full text-[var(--mica-text-muted)] hover:text-[var(--mica-text)] active:scale-95 cursor-pointer disabled:opacity-40"
-              >
-                <Square className="w-4 h-4 fill-current" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  e.preventDefault();
                   togglePlay();
                 }}
                 disabled={listenerLocked}
@@ -332,16 +318,6 @@ export const PlayerDock: React.FC = () => {
               ) : (
                 <Play className="w-4 h-4 fill-current ml-0.5" />
               )}
-            </button>
-            <button
-              type="button"
-              onClick={stopPlayback}
-              disabled={listenerLocked}
-              aria-label="Stop playback"
-              title="Stop playback (S)"
-              className="w-8 h-8 flex items-center justify-center rounded-lg text-[var(--mica-text-muted)] hover:text-rose-400 hover:bg-[var(--mica-surface-hover)] disabled:opacity-40 cursor-pointer"
-            >
-              <Square className="w-3.5 h-3.5 fill-current" />
             </button>
             <button
               type="button"

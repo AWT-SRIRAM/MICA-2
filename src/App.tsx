@@ -467,7 +467,7 @@ const MicaShell: React.FC = () => {
       {toast ? (
         <div
           role="status"
-          className={`fixed bottom-24 right-5 z-50 px-4 py-2.5 rounded-xl text-xs font-medium shadow-lg border ${
+          className={`fixed bottom-24 right-5 z-[120] px-4 py-2.5 rounded-xl text-xs font-medium shadow-lg border ${
             toast.tone === 'error'
               ? 'bg-rose-950/90 border-rose-500/40 text-rose-100'
               : toast.tone === 'accent'

@@ -1363,29 +1363,12 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const shareTrack = useCallback(
     async (track: Track) => {
       try {
-        let fullShareText = '';
-        try {
-          const res = await fetch('/api/share/encode', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Requested-With': 'MICA',
-            },
-            body: JSON.stringify({ kind: 'song', track }),
-          });
-          if (res.ok) {
-            const data = (await res.json()) as { fullShareText?: string };
-            if (data.fullShareText) fullShareText = data.fullShareText;
-          }
-        } catch {
-          // use client-side codec
-        }
-        if (!fullShareText) {
-          const encoded = await encodeMicaSongShareClient(track);
-          fullShareText = encoded.fullShareText;
-        }
+        const encoded = await encodeMicaSongShareClient(track);
+        const fullShareText = encoded.fullShareText;
         const copied = await copyShareText(fullShareText, track.title);
-        if (!copied) throw new Error('Clipboard unavailable');
+        if (!copied && typeof window !== 'undefined') {
+          window.prompt('Copy MICA song share code:', fullShareText);
+        }
         notify(`Copied MICA song share code for "${track.title}".`, 'accent');
       } catch {
         notify('Unable to copy song share code.', 'error');
@@ -1397,29 +1380,12 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const sharePlaylist = useCallback(
     async (playlist: Playlist) => {
       try {
-        let fullShareText = '';
-        try {
-          const res = await fetch('/api/share/encode', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Requested-With': 'MICA',
-            },
-            body: JSON.stringify({ kind: 'playlist', playlist }),
-          });
-          if (res.ok) {
-            const data = (await res.json()) as { fullShareText?: string };
-            if (data.fullShareText) fullShareText = data.fullShareText;
-          }
-        } catch {
-          // use client-side codec
-        }
-        if (!fullShareText) {
-          const encoded = await encodeMicaPlaylistShareClient(playlist);
-          fullShareText = encoded.fullShareText;
-        }
+        const encoded = await encodeMicaPlaylistShareClient(playlist);
+        const fullShareText = encoded.fullShareText;
         const copied = await copyShareText(fullShareText, playlist.name);
-        if (!copied) throw new Error('Clipboard unavailable');
+        if (!copied && typeof window !== 'undefined') {
+          window.prompt('Copy MICA playlist share code:', fullShareText);
+        }
         notify(`Copied MICA playlist code for "${playlist.name}".`, 'accent');
       } catch {
         notify('Unable to copy playlist share code.', 'error');

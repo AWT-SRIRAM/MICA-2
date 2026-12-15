@@ -281,17 +281,6 @@ export const RightNowPlayingPanel: React.FC = () => {
               <MicaLoopIcon className="w-4 h-4" />
             )}
           </button>
-
-          <button
-            type="button"
-            onClick={stopPlayback}
-            disabled={listenerLocked}
-            aria-label="Stop playback"
-            title="Stop (S)"
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--mica-text-secondary)] hover:text-rose-400 hover:bg-[var(--mica-surface-hover)] cursor-pointer disabled:opacity-40"
-          >
-            <Square className="w-3.5 h-3.5 fill-current" />
-          </button>
         </div>
 
         {/* Compact Volume Slider */}
