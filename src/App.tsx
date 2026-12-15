@@ -287,10 +287,19 @@ const MicaShell: React.FC = () => {
                 type="button"
                 onClick={() => setActiveView('home')}
                 title="MICA"
-                className="flex items-center justify-center py-1 cursor-pointer group w-full"
+                className="flex items-center gap-2 px-1.5 py-1 text-left cursor-pointer group w-full"
               >
                 <div className="w-8 h-8 rounded-xl overflow-hidden bg-black border border-[var(--mica-border-strong)] group-hover:border-[var(--mica-accent)] transition-colors shrink-0">
                   <img src="/mica-logo.png" alt="MICA" className="w-full h-full object-cover" />
+                </div>
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="font-display text-sm font-bold tracking-tight text-[var(--mica-text)]">
+                    MICA
+                  </span>
+                  <span className="text-[var(--mica-text-muted)] text-xs">·</span>
+                  <span className="text-xs font-semibold text-[var(--mica-text-secondary)] truncate">
+                    Music
+                  </span>
                 </div>
               </button>
 
