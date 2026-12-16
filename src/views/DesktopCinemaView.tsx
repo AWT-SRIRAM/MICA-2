@@ -1377,13 +1377,17 @@ export const DesktopCinemaView: React.FC = () => {
           {!locked ? (
             <div
               data-mica-overlay={controlsVisible || activePopover !== 'none' ? 'true' : undefined}
-              className={`absolute top-0 inset-x-0 z-30 h-12 px-3 bg-gradient-to-b from-black/80 to-transparent flex items-center justify-between gap-3 transition-opacity duration-200 ${
+              className={`absolute top-3 left-3 z-30 h-10 px-3 rounded-full border border-white/25 flex items-center gap-2 transition-opacity duration-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-2xl ${
                 !controlsVisible && isPlaying && activePopover === 'none'
                   ? 'opacity-0 pointer-events-none'
                   : 'opacity-100'
               }`}
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.06) 50%, rgba(18,20,28,0.72) 100%)',
+              }}
             >
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -1391,15 +1395,14 @@ export const DesktopCinemaView: React.FC = () => {
                     stopCinemaVideo();
                   }}
                   title="Back to Local Videos"
-                  className="mica-no-touch-mark w-8 h-8 rounded-lg flex items-center justify-center text-white/90 hover:bg-white/15 cursor-pointer"
+                  className="mica-no-touch-mark w-7 h-7 rounded-full flex items-center justify-center text-white/95 hover:bg-white/15 cursor-pointer"
                 >
-                  <MicaArrowBackIcon size={17} />
+                  <MicaArrowBackIcon size={16} />
                 </button>
-                <div className="flex items-center text-white/90">
+                <div className="flex items-center text-white/95 pr-1">
                   <span className="text-xs font-semibold tracking-wide">MICA</span>
                 </div>
               </div>
-              <div className="w-8" />
             </div>
           ) : null}
 
@@ -1557,7 +1560,11 @@ export const DesktopCinemaView: React.FC = () => {
             <div
               data-mica-overlay={controlsVisible || activePopover !== 'none' ? 'true' : undefined}
               onClick={(e) => e.stopPropagation()}
-              className={`absolute bottom-3 inset-x-3 z-30 px-4 py-2.5 rounded-2xl bg-[#141418]/65 backdrop-blur-2xl border border-white/15 shadow-[0_16px_48px_rgba(0,0,0,0.65)] space-y-2 transition-opacity duration-200 ${
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.05) 38%, rgba(16,18,26,0.78) 100%)',
+              }}
+              className={`absolute bottom-3 inset-x-3 z-30 px-4 py-2.5 rounded-2xl backdrop-blur-2xl border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-1px_0_rgba(255,255,255,0.08),0_18px_48px_rgba(0,0,0,0.65)] space-y-2 transition-opacity duration-200 ${
                 !controlsVisible && isPlaying && activePopover === 'none'
                   ? 'opacity-0 pointer-events-none'
                   : 'opacity-100'
@@ -1567,7 +1574,11 @@ export const DesktopCinemaView: React.FC = () => {
               {activePopover === 'subtitles-audio' ? (
                 <div
                   data-mica-popover="true"
-                  className="absolute bottom-[calc(100%+8px)] right-16 z-40 w-72 max-h-[62vh] overflow-y-auto rounded-2xl bg-[#18181c]/80 backdrop-blur-2xl border border-white/15 shadow-[0_16px_48px_rgba(0,0,0,0.65)] p-2 text-xs text-white"
+                  style={{
+                    background:
+                      'linear-gradient(180deg, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0.05) 30%, rgba(18,20,28,0.88) 100%)',
+                  }}
+                  className="absolute bottom-[calc(100%+10px)] right-16 z-40 w-72 max-h-[62vh] overflow-y-auto rounded-2xl backdrop-blur-2xl border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_20px_56px_rgba(0,0,0,0.75)] p-2 text-xs text-white"
                 >
                   {subPopoverView === 'main' ? (
                     <div className="space-y-1">
@@ -2048,7 +2059,11 @@ export const DesktopCinemaView: React.FC = () => {
                 return (
                   <div
                     data-mica-popover="true"
-                    className="absolute bottom-[calc(100%+8px)] right-10 z-40 flex items-center gap-3 px-3.5 py-2.5 rounded-2xl bg-[#18181c]/80 backdrop-blur-2xl border border-white/15 shadow-[0_16px_48px_rgba(0,0,0,0.65)] text-xs text-white"
+                    style={{
+                      background:
+                        'linear-gradient(180deg, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0.05) 35%, rgba(18,20,28,0.88) 100%)',
+                    }}
+                    className="absolute bottom-[calc(100%+10px)] right-10 z-40 flex items-center gap-3 px-3.5 py-2.5 rounded-2xl backdrop-blur-2xl border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_20px_56px_rgba(0,0,0,0.75)] text-xs text-white"
                   >
                     <button
                       type="button"
@@ -2113,7 +2128,11 @@ export const DesktopCinemaView: React.FC = () => {
               {activePopover === 'more' ? (
                 <div
                   data-mica-popover="true"
-                  className="absolute bottom-[calc(100%+8px)] right-2 z-40 w-64 max-h-[62vh] overflow-y-auto rounded-2xl bg-[#18181c]/80 backdrop-blur-2xl border border-white/15 shadow-[0_16px_48px_rgba(0,0,0,0.65)] p-2 text-xs text-white"
+                  style={{
+                    background:
+                      'linear-gradient(180deg, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0.05) 30%, rgba(18,20,28,0.88) 100%)',
+                  }}
+                  className="absolute bottom-[calc(100%+10px)] right-2 z-40 w-64 max-h-[62vh] overflow-y-auto rounded-2xl backdrop-blur-2xl border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_20px_56px_rgba(0,0,0,0.75)] p-2 text-xs text-white"
                 >
                   {morePopoverView === 'main' ? (
                     <div className="space-y-0.5">
@@ -2536,10 +2555,10 @@ export const DesktopCinemaView: React.FC = () => {
                       setActivePopover((p) => (p === 'subtitles-audio' ? 'none' : 'subtitles-audio'));
                     }}
                     title="Subtitles & Audio"
-                    className={`mica-no-touch-mark w-8 h-8 rounded-xl backdrop-blur-md border flex items-center justify-center cursor-pointer transition-colors ${
+                    className={`mica-no-touch-mark w-8 h-8 rounded-xl backdrop-blur-md border shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] flex items-center justify-center cursor-pointer transition-colors ${
                       activePopover === 'subtitles-audio'
-                        ? 'bg-white/25 border-white/35 text-white'
-                        : 'bg-white/10 border-white/15 text-white/85 hover:bg-white/20'
+                        ? 'bg-white/25 border-white/45 text-white'
+                        : 'bg-white/[0.12] border-white/20 text-white/90 hover:bg-white/20'
                     }`}
                   >
                     <MicaSubtitlesIcon size={17} />
@@ -2551,10 +2570,10 @@ export const DesktopCinemaView: React.FC = () => {
                       setActivePopover((p) => (p === 'volume' ? 'none' : 'volume'));
                     }}
                     title="Volume (Scroll Up/Down)"
-                    className={`mica-no-touch-mark w-8 h-8 rounded-xl backdrop-blur-md border flex items-center justify-center cursor-pointer transition-colors ${
+                    className={`mica-no-touch-mark w-8 h-8 rounded-xl backdrop-blur-md border shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] flex items-center justify-center cursor-pointer transition-colors ${
                       activePopover === 'volume'
-                        ? 'bg-white/25 border-white/35 text-white'
-                        : 'bg-white/10 border-white/15 text-white/85 hover:bg-white/20'
+                        ? 'bg-white/25 border-white/45 text-white'
+                        : 'bg-white/[0.12] border-white/20 text-white/90 hover:bg-white/20'
                     }`}
                   >
                     {muted || volume === 0 ? <MicaVolumeMuteIcon size={17} /> : <MicaVolumeUpIcon size={17} />}
@@ -2566,7 +2585,7 @@ export const DesktopCinemaView: React.FC = () => {
                       void toggleFullscreen();
                     }}
                     title="Fullscreen (F)"
-                    className="mica-no-touch-mark w-8 h-8 rounded-xl bg-white/10 border border-white/15 backdrop-blur-md flex items-center justify-center text-white/85 hover:bg-white/20 cursor-pointer transition-colors"
+                    className="mica-no-touch-mark w-8 h-8 rounded-xl bg-white/[0.12] border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] backdrop-blur-md flex items-center justify-center text-white/90 hover:bg-white/20 cursor-pointer transition-colors"
                   >
                     {isFullscreen ? <MicaFullscreenExitIcon size={17} /> : <MicaFullscreenIcon size={17} />}
                   </button>
@@ -2577,7 +2596,7 @@ export const DesktopCinemaView: React.FC = () => {
                       void togglePiP();
                     }}
                     title="Mini View / PiP (P)"
-                    className="mica-no-touch-mark w-8 h-8 rounded-xl bg-white/10 border border-white/15 backdrop-blur-md flex items-center justify-center text-white/85 hover:bg-white/20 cursor-pointer transition-colors"
+                    className="mica-no-touch-mark w-8 h-8 rounded-xl bg-white/[0.12] border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] backdrop-blur-md flex items-center justify-center text-white/90 hover:bg-white/20 cursor-pointer transition-colors"
                   >
                     <MicaPipIcon size={17} />
                   </button>
@@ -2589,10 +2608,10 @@ export const DesktopCinemaView: React.FC = () => {
                       setActivePopover((p) => (p === 'more' ? 'none' : 'more'));
                     }}
                     title="More"
-                    className={`mica-no-touch-mark w-8 h-8 rounded-xl backdrop-blur-md border flex items-center justify-center cursor-pointer transition-colors ${
+                    className={`mica-no-touch-mark w-8 h-8 rounded-xl backdrop-blur-md border shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] flex items-center justify-center cursor-pointer transition-colors ${
                       activePopover === 'more'
-                        ? 'bg-white/25 border-white/35 text-white'
-                        : 'bg-white/10 border-white/15 text-white/85 hover:bg-white/20'
+                        ? 'bg-white/25 border-white/45 text-white'
+                        : 'bg-white/[0.12] border-white/20 text-white/90 hover:bg-white/20'
                     }`}
                   >
                     <MicaMoreHorizIcon size={17} />
