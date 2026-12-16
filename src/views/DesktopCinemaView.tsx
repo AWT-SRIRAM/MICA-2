@@ -775,6 +775,7 @@ export const DesktopCinemaView: React.FC = () => {
       if (rafId) window.cancelAnimationFrame(rafId);
       rafId = window.requestAnimationFrame(() => {
         const dpr = window.devicePixelRatio || 1;
+        const topTrimCss = controlsVisible && !locked ? 48 : 0;
         const bottomTrimCss =
           activePopover === 'subtitles-audio' || activePopover === 'more'
             ? 290
@@ -783,11 +784,13 @@ export const DesktopCinemaView: React.FC = () => {
               : controlsVisible && !locked
                 ? 92
                 : 0;
+        const maxW = Math.max(32, Math.round(window.innerWidth * dpr));
+        const maxH = Math.max(32, Math.round(window.innerHeight * dpr));
         if (isVideoFullscreen) {
-          const w = Math.max(32, Math.round(window.innerWidth * dpr));
-          const h = Math.max(32, Math.round((window.innerHeight - bottomTrimCss) * dpr));
+          const y = Math.round(topTrimCss * dpr);
+          const h = Math.max(32, maxH - y - Math.round(bottomTrimCss * dpr));
           void platformAdapter
-            .invokeDesktop('vlc_set_viewport', { x: 0, y: 0, w, h })
+            .invokeDesktop('vlc_set_viewport', { x: 0, y, w: maxW, h })
             .catch(() => {});
           return;
         }
@@ -797,16 +800,16 @@ export const DesktopCinemaView: React.FC = () => {
           return;
         }
         const rect = el.getBoundingClientRect();
-        const w = Math.round(rect.width * dpr);
-        const h = Math.round(Math.max(32, rect.height - bottomTrimCss) * dpr);
+        const x = Math.max(0, Math.round(rect.left * dpr));
+        const y = Math.max(0, Math.round((rect.top + topTrimCss) * dpr));
+        const w = Math.min(Math.round(rect.width * dpr), Math.max(32, maxW - x));
+        const h = Math.min(
+          Math.round(Math.max(32, rect.height - topTrimCss - bottomTrimCss) * dpr),
+          Math.max(32, maxH - y - Math.round(bottomTrimCss * dpr))
+        );
         if (w < 32 || h < 32) return;
         void platformAdapter
-          .invokeDesktop('vlc_set_viewport', {
-            x: Math.max(0, Math.round(rect.left * dpr)),
-            y: Math.max(0, Math.round(rect.top * dpr)),
-            w,
-            h,
-          })
+          .invokeDesktop('vlc_set_viewport', { x, y, w, h })
           .catch(() => {});
       });
     };
