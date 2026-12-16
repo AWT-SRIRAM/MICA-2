@@ -1558,17 +1558,17 @@ export const DesktopCinemaView: React.FC = () => {
             <div
               data-mica-overlay={controlsVisible || activePopover !== 'none' ? 'true' : undefined}
               onClick={(e) => e.stopPropagation()}
-              className={`absolute bottom-0 inset-x-0 z-30 px-4 pt-6 pb-3 bg-gradient-to-t from-black/90 via-black/55 to-transparent space-y-2 transition-opacity duration-200 ${
+              className={`absolute bottom-0 inset-x-0 z-30 px-4 pt-6 pb-3 bg-gradient-to-t from-black/85 via-black/50 to-transparent backdrop-blur-[2px] space-y-2 transition-opacity duration-200 ${
                 !controlsVisible && isPlaying && activePopover === 'none'
                   ? 'opacity-0 pointer-events-none'
                   : 'opacity-100'
               }`}
             >
-              {/* Floating Popover 1: Unified Subtitles & Audio (Frame 00:02) */}
+              {/* Floating Popover 1: Unified Subtitles & Audio (Liquid Glass) */}
               {activePopover === 'subtitles-audio' ? (
                 <div
                   data-mica-popover="true"
-                  className="absolute bottom-[calc(100%+8px)] right-16 z-40 w-72 max-h-[62vh] overflow-y-auto rounded-xl bg-[#18181B]/95 backdrop-blur-xl border border-white/15 shadow-2xl p-2 text-xs text-white"
+                  className="absolute bottom-[calc(100%+8px)] right-16 z-40 w-72 max-h-[62vh] overflow-y-auto rounded-2xl bg-[#18181c]/80 backdrop-blur-2xl border border-white/15 shadow-[0_16px_48px_rgba(0,0,0,0.65)] p-2 text-xs text-white"
                 >
                   {subPopoverView === 'main' ? (
                     <div className="space-y-1">
@@ -2049,7 +2049,7 @@ export const DesktopCinemaView: React.FC = () => {
                 return (
                   <div
                     data-mica-popover="true"
-                    className="absolute bottom-[calc(100%+8px)] right-10 z-40 flex items-center gap-3 px-3.5 py-2.5 rounded-2xl bg-[#141418]/95 backdrop-blur-xl border border-white/15 shadow-2xl text-xs text-white"
+                    className="absolute bottom-[calc(100%+8px)] right-10 z-40 flex items-center gap-3 px-3.5 py-2.5 rounded-2xl bg-[#18181c]/80 backdrop-blur-2xl border border-white/15 shadow-[0_16px_48px_rgba(0,0,0,0.65)] text-xs text-white"
                   >
                     <button
                       type="button"
@@ -2110,11 +2110,11 @@ export const DesktopCinemaView: React.FC = () => {
                 );
               })() : null}
 
-              {/* Floating Popover 3: More Menu (All Extra MICA Android Icons Retained) */}
+              {/* Floating Popover 3: More Menu (Liquid Glass) */}
               {activePopover === 'more' ? (
                 <div
                   data-mica-popover="true"
-                  className="absolute bottom-[calc(100%+8px)] right-2 z-40 w-64 max-h-[62vh] overflow-y-auto rounded-xl bg-[#18181B]/95 backdrop-blur-xl border border-white/15 shadow-2xl p-2 text-xs text-white"
+                  className="absolute bottom-[calc(100%+8px)] right-2 z-40 w-64 max-h-[62vh] overflow-y-auto rounded-2xl bg-[#18181c]/80 backdrop-blur-2xl border border-white/15 shadow-[0_16px_48px_rgba(0,0,0,0.65)] p-2 text-xs text-white"
                 >
                   {morePopoverView === 'main' ? (
                     <div className="space-y-0.5">
@@ -2494,9 +2494,14 @@ export const DesktopCinemaView: React.FC = () => {
                       togglePlayPause();
                     }}
                     title="Play / Pause (Space)"
-                    className="mica-no-touch-mark w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 border border-white/60 text-white flex items-center justify-center cursor-pointer transition-transform active:scale-95 shadow-lg"
+                    style={{
+                      background: 'linear-gradient(135deg, #f97316 0%, #ec4899 55%, #8b5cf6 100%)',
+                    }}
+                    className="mica-no-touch-mark w-10 h-10 rounded-full p-[2.5px] flex items-center justify-center cursor-pointer transition-transform active:scale-95 shadow-[0_0_18px_rgba(236,72,153,0.35)]"
                   >
-                    {isPlaying ? <MicaPauseIcon size={18} /> : <MicaPlayIcon size={18} className="ml-0.5" />}
+                    <span className="w-full h-full rounded-full bg-[#18181c]/90 hover:bg-[#232329]/90 backdrop-blur-xl text-white flex items-center justify-center transition-colors">
+                      {isPlaying ? <MicaPauseIcon size={18} /> : <MicaPlayIcon size={18} className="ml-0.5" />}
+                    </span>
                   </button>
                   <button
                     type="button"

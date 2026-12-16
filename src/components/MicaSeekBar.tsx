@@ -189,7 +189,7 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
         </div>
       )}
 
-      <div className="relative w-full h-[4px] rounded-full bg-[var(--mica-seek-rail)] overflow-visible">
+      <div className={`relative w-full h-[4px] rounded-full overflow-visible ${cinemaAccent ? 'bg-white/25' : 'bg-[var(--mica-seek-rail)]'}`}>
         {aPct !== null && bPct !== null && bPct > aPct ? (
           <div
             style={{ left: `${aPct}%`, width: `${bPct - aPct}%` }}
@@ -197,8 +197,11 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
           />
         ) : null}
         <div
-          style={{ width: `${progressPct}%` }}
-          className={`h-full rounded-full ${cinemaAccent ? 'bg-[var(--mica-accent)]' : 'bg-[var(--mica-seek-fill)]'}`}
+          style={{
+            width: `${progressPct}%`,
+            background: cinemaAccent ? 'linear-gradient(90deg, #f97316 0%, #fb7185 100%)' : undefined,
+          }}
+          className={`h-full rounded-full ${cinemaAccent ? '' : 'bg-[var(--mica-seek-fill)]'}`}
         />
         {aPct !== null ? (
           <span
@@ -214,7 +217,11 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
         ) : null}
         <div
           style={{ left: `${progressPct}%` }}
-          className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[13px] h-[13px] rounded-full bg-white border-[1.5px] border-[var(--mica-accent)] shadow-sm pointer-events-none"
+          className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[13px] h-[13px] rounded-full pointer-events-none ${
+            cinemaAccent
+              ? 'bg-[#f97316] ring-2 ring-white/85 shadow-[0_0_10px_rgba(249,115,22,0.75)]'
+              : 'bg-white border-[1.5px] border-[var(--mica-accent)] shadow-sm'
+          }`}
         />
       </div>
     </div>
