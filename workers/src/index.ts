@@ -540,7 +540,7 @@ export default {
     }
 
     // 2b. Cross-Device Library Sync -> SQLite-backed Durable Object (100k writes/day free tier)
-    const syncMatch = url.pathname.match(/^\/sync\/([^/]+?)(?:\/(merge))?\/?$/);
+    const syncMatch = url.pathname.match(/^\/sync\/([^/]+?)(?:\/(merge|ws))?\/?$/);
     if (syncMatch) {
       const rawUser = decodeURIComponent(syncMatch[1] || '').trim().replace(/^@+/, '');
       if (!/^[a-zA-Z0-9._-]{3,32}$/.test(rawUser)) {
@@ -550,8 +550,9 @@ export default {
       const stub = env.USER_SYNC.get(id);
       const doUrl = new URL(request.url);
       doUrl.searchParams.set('username', rawUser);
-      doUrl.pathname = syncMatch[2] === 'merge' ? '/merge' : '/';
+      doUrl.pathname = syncMatch[2] === 'merge' ? '/merge' : syncMatch[2] === 'ws' ? '/ws' : '/';
       const res = await stub.fetch(new Request(doUrl.toString(), request));
+      if (syncMatch[2] === 'ws') return res;
       return applyShieldHeaders(res);
     }
 
@@ -1268,6 +1269,7 @@ interface SyncSnap {
 
 export class UserSyncStore {
   private ctx: DurableObjectState;
+  private sessions = new Set<WebSocket>();
 
   constructor(ctx: DurableObjectState) {
     this.ctx = ctx;
@@ -1355,6 +1357,17 @@ export class UserSyncStore {
     const url = new URL(request.url);
     const username = url.searchParams.get('username') || 'user';
 
+    if (url.pathname === '/ws' && request.headers.get('Upgrade') === 'websocket') {
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      server.accept();
+      this.sessions.add(server);
+      server.addEventListener('close', () => {
+        this.sessions.delete(server);
+      });
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
     if (request.method === 'GET') {
       const { snap, etag } = this.readState(username);
       const inm = request.headers.get('If-None-Match');
@@ -1431,6 +1444,15 @@ export class UserSyncStore {
         etag,
         now
       );
+
+      const notice = JSON.stringify({ type: 'sync-updated', etag, updatedAt: now });
+      for (const ws of this.sessions) {
+        try {
+          ws.send(notice);
+        } catch {
+          this.sessions.delete(ws);
+        }
+      }
 
       return Response.json(merged, { headers: { ETag: etag, 'Cache-Control': 'no-store' } });
     }

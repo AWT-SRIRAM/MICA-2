@@ -2036,18 +2036,21 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setSyncStatusText(`Synced @${user} · ${activeLiked} Liked · ${activePls} Playlists`);
         })
         .catch(() => {});
-    }, 400);
+    }, 150);
     return () => window.clearTimeout(t);
   }, [favorites, history, playlists, syncUsername]);
 
   useEffect(() => {
     const user = normalizeSyncUsername(syncUsername);
     if (!user) return;
-    void syncLibraryNow();
+    let disposed = false;
+    let ws: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+
     const pullIfChanged = async () => {
       try {
         const { snapshot, etag, notModified } = await fetchCloudSync(user, syncEtagRef.current);
-        if (!notModified && snapshot) {
+        if (!disposed && !notModified && snapshot) {
           syncEtagRef.current = etag;
           await applyCloudSnapshot(snapshot);
         }
@@ -2055,15 +2058,46 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // ignore background poll errors
       }
     };
-    void pullIfChanged();
-    const id = window.setInterval(() => void pullIfChanged(), 15_000);
+
+    const connectWs = () => {
+      if (disposed || typeof WebSocket === 'undefined') return;
+      try {
+        ws = new WebSocket(`wss://mica-gateway.tgbsri2006.workers.dev/sync/${encodeURIComponent(user)}/ws`);
+        ws.onmessage = () => {
+          void pullIfChanged();
+        };
+        ws.onclose = () => {
+          if (!disposed) {
+            reconnectTimer = window.setTimeout(connectWs, 3000);
+          }
+        };
+      } catch {
+        // ignore ws errors; fallback poll remains active
+      }
+    };
+
+    void syncLibraryNow();
+    connectWs();
+    const id = window.setInterval(() => void pullIfChanged(), 4_000);
     const onFocus = () => void pullIfChanged();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void pullIfChanged();
+    };
     window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      disposed = true;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      try {
+        ws?.close();
+      } catch {
+        // ignore
+      }
       window.clearInterval(id);
       window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [applyCloudSnapshot, syncUsername]);
+  }, [applyCloudSnapshot, syncLibraryNow, syncUsername]);
 
   const value: MicaContextValue = {
     activeView,
