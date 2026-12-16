@@ -414,8 +414,8 @@ const MicaShell: React.FC = () => {
       <NowPlayingModal />
       <PlayerDrawers />
 
-      {/* Persistent Music Mini-Player + Seek + Stop (Hidden in True Video Fullscreen) */}
-      {!isVideoFullscreen ? <PlayerDock /> : null}
+      {/* Persistent Music Mini-Player + Seek + Stop (Hidden in True Video Fullscreen & Local Videos) */}
+      {!isVideoFullscreen && !isCinemaView ? <PlayerDock /> : null}
 
       {/* Mobile-Only 4-Tab Floating Liquid Glass Pill Dock (Video · Music · Search · Library) */}
       {!isVideoFullscreen ? (

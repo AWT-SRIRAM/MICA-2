@@ -98,8 +98,8 @@ export interface UsernameSyncSnapshot {
 }
 
 export function normalizeSyncUsername(raw: string): string | null {
-  const clean = String(raw || '').trim().replace(/^@+/, '').toLowerCase();
-  return /^[a-z0-9._-]{3,32}$/.test(clean) ? clean : null;
+  const clean = String(raw || '').trim().replace(/^@+/, '');
+  return /^[a-zA-Z0-9._-]{3,32}$/.test(clean) ? clean : null;
 }
 
 export function getStoredSyncUsername(): string {

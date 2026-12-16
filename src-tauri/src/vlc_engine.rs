@@ -18,9 +18,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, LoadCursorW, RegisterClassW, SetWindowPos,
-    ShowWindow, CS_DBLCLKS, HWND_TOP, IDC_ARROW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
-    SW_SHOW, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEMOVE, WNDCLASSW, WS_CHILD,
-    WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_DISABLED, WS_VISIBLE,
+    ShowWindow, CS_DBLCLKS, HWND_BOTTOM, IDC_ARROW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
+    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEMOVE, WNDCLASSW, WS_CHILD,
+    WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_DISABLED,
 };
 
 static VLC_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
@@ -358,6 +358,10 @@ struct VlcInner {
     instance: *mut c_void,
     player: *mut c_void,
     child_hwnd: isize,
+    #[allow(dead_code)]
+    last_viewport: Option<(i32, i32, i32, i32)>,
+    #[allow(dead_code)]
+    viewport_visible: bool,
 }
 
 unsafe impl Send for VlcInner {}
@@ -383,6 +387,8 @@ impl VlcController {
                 instance: ptr::null_mut(),
                 player: ptr::null_mut(),
                 child_hwnd: 0,
+                last_viewport: None,
+                viewport_visible: false,
             }),
         }
     }
@@ -419,7 +425,7 @@ impl VlcController {
                 Default::default(),
                 class_name,
                 w!("MICA Cinema"),
-                WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_DISABLED,
+                WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_DISABLED,
                 0,
                 0,
                 0,
@@ -430,7 +436,12 @@ impl VlcController {
                 None,
             )
             .unwrap_or_default();
+            if hwnd.0 as isize != 0 {
+                let _ = SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOACTIVATE);
+            }
             inner.child_hwnd = hwnd.0 as isize;
+            inner.last_viewport = None;
+            inner.viewport_visible = false;
             inner.child_hwnd
         }
     }
@@ -453,10 +464,11 @@ impl VlcController {
         }
 
         unsafe {
-            // Clean up previous player
+            // Clean up previous player safely (detach HWND before release)
             if !inner.player.is_null() {
                 if let Some(api) = &inner.api {
                     (api.libvlc_media_player_stop)(inner.player);
+                    (api.libvlc_media_player_set_hwnd)(inner.player, ptr::null_mut());
                     (api.libvlc_media_player_release)(inner.player);
                 }
                 inner.player = ptr::null_mut();
@@ -552,37 +564,48 @@ impl VlcController {
 
     pub fn hide_viewport(&self) {
         #[cfg(windows)]
-        if let Ok(inner) = self.inner.lock() {
-            if inner.child_hwnd != 0 {
+        if let Ok(mut inner) = self.inner.lock() {
+            if inner.child_hwnd != 0 && inner.viewport_visible {
                 let hwnd = HWND(inner.child_hwnd as *mut c_void);
                 unsafe {
                     let _ = ShowWindow(hwnd, SW_HIDE);
                 }
+                inner.viewport_visible = false;
+                inner.last_viewport = None;
             }
         }
     }
 
     pub fn set_viewport(&self, x: i32, y: i32, w: i32, h: i32) {
         #[cfg(windows)]
-        if let Ok(inner) = self.inner.lock() {
+        if let Ok(mut inner) = self.inner.lock() {
             if inner.child_hwnd != 0 {
                 let hwnd = HWND(inner.child_hwnd as *mut c_void);
                 unsafe {
                     if w <= 0 || h <= 0 {
-                        let _ = ShowWindow(hwnd, SW_HIDE);
+                        if inner.viewport_visible {
+                            let _ = ShowWindow(hwnd, SW_HIDE);
+                            inner.viewport_visible = false;
+                            inner.last_viewport = None;
+                        }
                     } else if w < 32 || h < 32 {
                         return;
                     } else {
+                        let next = (x, y, w, h);
+                        if inner.viewport_visible && inner.last_viewport == Some(next) {
+                            return;
+                        }
                         let _ = SetWindowPos(
                             hwnd,
-                            HWND_TOP,
+                            HWND_BOTTOM,
                             x,
                             y,
                             w,
                             h,
                             SWP_NOACTIVATE | SWP_SHOWWINDOW,
                         );
-                        let _ = ShowWindow(hwnd, SW_SHOW);
+                        inner.last_viewport = Some(next);
+                        inner.viewport_visible = true;
                     }
                 }
             }
@@ -595,16 +618,19 @@ impl VlcController {
                 if !inner.player.is_null() {
                     if let Some(api) = &inner.api {
                         (api.libvlc_media_player_stop)(inner.player);
+                        (api.libvlc_media_player_set_hwnd)(inner.player, ptr::null_mut());
                         (api.libvlc_media_player_release)(inner.player);
                     }
                     inner.player = ptr::null_mut();
                 }
             }
             #[cfg(windows)]
-            if inner.child_hwnd != 0 {
+            if inner.child_hwnd != 0 && inner.viewport_visible {
                 unsafe {
                     let _ = ShowWindow(HWND(inner.child_hwnd as *mut c_void), SW_HIDE);
                 }
+                inner.viewport_visible = false;
+                inner.last_viewport = None;
             }
         }
     }
@@ -902,15 +928,9 @@ unsafe extern "system" fn vlc_wnd_proc(
         WM_LBUTTONUP => {
             let now = now_ms();
             if now.saturating_sub(LAST_DBLCLICK_MS.load(Ordering::SeqCst)) >= 350 {
-                let seq = CLICK_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(220));
-                    if CLICK_SEQ.load(Ordering::SeqCst) == seq {
-                        if let Some(app) = VLC_APP_HANDLE.get() {
-                            let _ = app.emit("vlc:click", ());
-                        }
-                    }
-                });
+                if let Some(app) = VLC_APP_HANDLE.get() {
+                    let _ = app.emit("vlc:click", ());
+                }
             }
         }
         WM_KEYDOWN => {

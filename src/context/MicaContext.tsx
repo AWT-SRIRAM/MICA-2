@@ -1940,7 +1940,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (raw: string): Promise<boolean> => {
       const clean = normalizeSyncUsername(raw);
       if (!clean) {
-        notify('Username must be 3-32 characters (a-z, 0-9, ., _, -).', 'error');
+        notify('Username must be 3-32 characters (a-z, A-Z, 0-9, ., _, -).', 'error');
         return false;
       }
       setStoredSyncUsername(clean);
