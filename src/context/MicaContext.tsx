@@ -1978,9 +1978,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setFavorites(nextFavs);
         setPlaylists(nextPls);
         setHistory(nextHist);
-        setSyncStatusText(
-          `Synced @${snap.username || syncUsername} · ${nextFavs.length} Liked · ${nextPls.length} Playlists`
-        );
+        setSyncStatusText(`Synced as @${snap.username || syncUsername}`);
       } finally {
         applyingCloudRef.current = false;
       }
@@ -2045,11 +2043,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!user || applyingCloudRef.current) return;
     const t = window.setTimeout(() => {
       void mergeCloudSync(user, buildSyncPayload(favorites, playlists, history))
-        .then(({ snapshot, etag }) => {
+        .then(({ snapshot: _snapshot, etag }) => {
           syncEtagRef.current = etag;
-          const activeLiked = Object.values(snapshot.liked || {}).filter((e) => e?.active).length;
-          const activePls = Object.values(snapshot.playlists || {}).filter((p) => p && !p.deletedAt).length;
-          setSyncStatusText(`Synced @${user} · ${activeLiked} Liked · ${activePls} Playlists`);
+          setSyncStatusText(`Synced as @${user}`);
         })
         .catch(() => {});
     }, 150);
