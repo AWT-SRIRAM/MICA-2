@@ -10,6 +10,8 @@ use windows::core::w;
 #[cfg(windows)]
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 #[cfg(windows)]
+use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_DIFF};
+#[cfg(windows)]
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, SetDllDirectoryW};
 #[cfg(windows)]
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -69,6 +71,14 @@ pub struct VlcStateSnapshot {
     pub version: String,
     pub hwdec: String,
     pub tracks: Vec<VlcTrack>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct VlcCutoutRect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
 }
 
 impl Default for VlcStateSnapshot {
@@ -359,7 +369,7 @@ struct VlcInner {
     player: *mut c_void,
     child_hwnd: isize,
     #[allow(dead_code)]
-    last_viewport: Option<(i32, i32, i32, i32)>,
+    last_viewport: Option<(i32, i32, i32, i32, Vec<(i32, i32, i32, i32)>)>,
     #[allow(dead_code)]
     viewport_visible: bool,
 }
@@ -576,7 +586,7 @@ impl VlcController {
         }
     }
 
-    pub fn set_viewport(&self, x: i32, y: i32, w: i32, h: i32) {
+    pub fn set_viewport(&self, x: i32, y: i32, w: i32, h: i32, cutouts: Vec<VlcCutoutRect>) {
         #[cfg(windows)]
         if let Ok(mut inner) = self.inner.lock() {
             if inner.child_hwnd != 0 {
@@ -591,8 +601,13 @@ impl VlcController {
                     } else if w < 32 || h < 32 {
                         return;
                     } else {
-                        let next = (x, y, w, h);
-                        if inner.viewport_visible && inner.last_viewport == Some(next) {
+                        let cut_tuples: Vec<(i32, i32, i32, i32)> = cutouts
+                            .iter()
+                            .filter(|c| c.w > 0 && c.h > 0)
+                            .map(|c| (c.x, c.y, c.w, c.h))
+                            .collect();
+                        let next = (x, y, w, h, cut_tuples.clone());
+                        if inner.viewport_visible && inner.last_viewport.as_ref() == Some(&next) {
                             return;
                         }
                         let _ = SetWindowPos(
@@ -604,12 +619,27 @@ impl VlcController {
                             h,
                             SWP_NOACTIVATE | SWP_SHOWWINDOW,
                         );
+                        let rgn = CreateRectRgn(0, 0, w, h);
+                        if !rgn.is_invalid() {
+                            for (cx, cy, cw, ch) in &cut_tuples {
+                                let cut = CreateRectRgn(*cx, *cy, cx + cw, cy + ch);
+                                if !cut.is_invalid() {
+                                    let _ = CombineRgn(Some(rgn), Some(rgn), Some(cut), RGN_DIFF);
+                                    let _ = DeleteObject(cut.into());
+                                }
+                            }
+                            if SetWindowRgn(hwnd, Some(rgn), true) == 0 {
+                                let _ = DeleteObject(rgn.into());
+                            }
+                        }
                         inner.last_viewport = Some(next);
                         inner.viewport_visible = true;
                     }
                 }
             }
         }
+        #[cfg(not(windows))]
+        let _ = (x, y, w, h, cutouts);
     }
 
     pub fn stop(&self) {

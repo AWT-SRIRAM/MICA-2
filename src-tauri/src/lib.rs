@@ -754,8 +754,15 @@ fn vlc_command(
 }
 
 #[tauri::command]
-fn vlc_set_viewport(x: i32, y: i32, w: i32, h: i32, state: State<'_, DesktopState>) {
-    state.vlc.set_viewport(x, y, w, h);
+fn vlc_set_viewport(
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    cutouts: Option<Vec<vlc_engine::VlcCutoutRect>>,
+    state: State<'_, DesktopState>,
+) {
+    state.vlc.set_viewport(x, y, w, h, cutouts.unwrap_or_default());
 }
 
 #[tauri::command]
