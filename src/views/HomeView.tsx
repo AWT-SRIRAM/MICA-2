@@ -19,6 +19,7 @@ import {
   Waves,
 } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
+import { resolveGatewayUrl } from '../platform/adapter';
 import type { OnlinePlaylist, Track } from '../shared/types';
 import { MicaDiceShuffleIcon } from '../components/MicaIcons';
 import { TrackArtwork } from '../components/TrackArtwork';
@@ -134,6 +135,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
   const chipCacheRef = React.useRef<Record<string, Track[]>>({});
 
   const [featuredPlaylists, setFeaturedPlaylists] = useState<OnlinePlaylist[]>([]);
+  const [searchedPlaylists, setSearchedPlaylists] = useState<OnlinePlaylist[] | null>(null);
+  const [playlistSearchLoading, setPlaylistSearchLoading] = useState(false);
   const [selectedOnlinePlaylist, setSelectedOnlinePlaylist] = useState<OnlinePlaylist | null>(null);
   const [playlistTracks, setPlaylistTracks] = useState<Track[]>([]);
   const [playlistLoading, setPlaylistLoading] = useState(false);
@@ -285,20 +288,67 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
     setPlaylistTracks([]);
     setPlaylistLoading(true);
     try {
-      const res = await fetch(
-        `/api/music/search?q=${encodeURIComponent(pl.searchQuery)}&limit=35`
-      );
+      const isRealId = pl.id && !pl.id.startsWith('curated:');
+      const url = isRealId
+        ? resolveGatewayUrl(`/api/music/playlist?id=${encodeURIComponent(pl.id)}`)
+        : resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(pl.searchQuery || pl.title)}&limit=35`);
+      const res = await fetch(url);
       if (res.ok) {
-        const data = (await res.json()) as { tracks?: Track[] };
-        if (Array.isArray(data.tracks)) {
-          const tamilOnly = data.tracks.filter(isStrictlyTamilTrack);
-          setPlaylistTracks(tamilOnly.length > 0 ? tamilOnly : data.tracks);
+        const data = (await res.json()) as { tracks?: Track[]; songs?: Track[] };
+        const list = Array.isArray(data.tracks) ? data.tracks : Array.isArray(data.songs) ? data.songs : [];
+        if (list.length > 0) {
+          const tamilOnly = list.filter(isStrictlyTamilTrack);
+          setPlaylistTracks(tamilOnly.length > 0 ? tamilOnly : list);
         }
       }
     } finally {
       setPlaylistLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (activePill !== 'Playlists') {
+      setSearchedPlaylists(null);
+      return;
+    }
+    const q = homeQuery.trim();
+    if (!q) {
+      setSearchedPlaylists(null);
+      setPlaylistSearchLoading(false);
+      return;
+    }
+    let active = true;
+    setPlaylistSearchLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(resolveGatewayUrl(`/api/music/playlists?q=${encodeURIComponent(q)}`));
+        if (!active) return;
+        if (res.ok) {
+          const data = (await res.json()) as { playlists?: Array<{ id?: string; title?: string; subtitle?: string; coverUrl?: string; songCount?: number }> };
+          const list: OnlinePlaylist[] = (Array.isArray(data.playlists) ? data.playlists : []).map((p, idx) => ({
+            id: String(p.id || `pl-${idx}`),
+            key: `saavn:${p.id || idx}`,
+            title: p.title || 'Playlist',
+            subtitle: p.subtitle || 'Playlist',
+            coverUrl: p.coverUrl || '',
+            searchQuery: p.title || q,
+            songCount: p.songCount || 0,
+          }));
+          setSearchedPlaylists(list);
+        } else {
+          setSearchedPlaylists([]);
+        }
+      } catch {
+        if (active) setSearchedPlaylists([]);
+      } finally {
+        if (active) setPlaylistSearchLoading(false);
+      }
+    }, 320);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [activePill, homeQuery]);
 
   const showTopHitsOnly = activePill === 'Top Hits';
   const showPlaylistsOnly = activePill === 'Playlists';
@@ -319,14 +369,17 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
           (t.album || '').toLowerCase().includes(filterQ)
       )
     : quickPicks;
-  const filteredPlaylists = filterQ
-    ? featuredPlaylists.filter(
-        (pl) =>
-          pl.title.toLowerCase().includes(filterQ) ||
-          (pl.subtitle || '').toLowerCase().includes(filterQ) ||
-          (pl.searchQuery || '').toLowerCase().includes(filterQ)
-      )
-    : featuredPlaylists;
+  const filteredPlaylists =
+    showPlaylistsOnly && searchedPlaylists !== null
+      ? searchedPlaylists
+      : filterQ
+        ? featuredPlaylists.filter(
+            (pl) =>
+              pl.title.toLowerCase().includes(filterQ) ||
+              (pl.subtitle || '').toLowerCase().includes(filterQ) ||
+              (pl.searchQuery || '').toLowerCase().includes(filterQ)
+          )
+        : featuredPlaylists;
   const filteredChart = filterQ
     ? tamilChart.filter(
         (t) =>
@@ -343,6 +396,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
         onSubmit={(e) => {
           e.preventDefault();
           dismissMobileKeypad();
+          if (showPlaylistsOnly) return;
           if (homeQuery.trim() && onQuickSearch) {
             onQuickSearch(homeQuery.trim());
           }
@@ -355,8 +409,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
           enterKeyHint="search"
           value={homeQuery}
           onChange={(e) => setHomeQuery(e.target.value)}
-          placeholder="Search Songs, Artists or paste link..."
-          aria-label="Search Songs, Artists or paste link"
+          placeholder={showPlaylistsOnly ? 'Search Playlists or paste URL...' : 'Search Songs, Artists or paste link...'}
+          aria-label={showPlaylistsOnly ? 'Search Playlists or paste URL' : 'Search Songs, Artists or paste link'}
           className="w-full pl-11 pr-4 py-3 rounded-full bg-[var(--mica-surface)] border border-[var(--mica-border)] text-sm text-[var(--mica-text)] placeholder:text-[var(--mica-text-muted)] focus:outline-none focus:border-[var(--mica-accent)]"
         />
       </form>
@@ -509,12 +563,21 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
         </section>
       ) : null}
 
-      {/* 5. Featured Playlists (matching S:\mica\samples row cards) */}
-      {!showTopHitsOnly && !selectedOnlinePlaylist && filteredPlaylists.length > 0 ? (
+      {/* 5. Featured / Searched Playlists (matching S:\mica\samples row cards) */}
+      {!showTopHitsOnly && !selectedOnlinePlaylist && (playlistSearchLoading || filteredPlaylists.length > 0 || (showPlaylistsOnly && searchedPlaylists !== null)) ? (
         <section className="space-y-3">
           <h2 className="font-display text-xl font-bold text-[var(--mica-text)]">
-            Featured Playlists
+            {showPlaylistsOnly && homeQuery.trim() ? `Playlists for "${homeQuery.trim()}"` : 'Featured Playlists'}
           </h2>
+          {playlistSearchLoading ? (
+            <div className="py-8 flex items-center justify-center">
+              <Loader2 className="w-5 h-5 animate-spin text-[var(--mica-accent)]" />
+            </div>
+          ) : filteredPlaylists.length === 0 ? (
+            <div className="rounded-2xl mica-surface py-8 text-center text-xs text-[var(--mica-text-muted)]">
+              No playlists found for "{homeQuery.trim()}".
+            </div>
+          ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {filteredPlaylists.map((pl) => {
               const isLiked = likedOnlinePlaylistKeys.has(pl.key);
@@ -563,6 +626,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
               );
             })}
           </div>
+          )}
         </section>
       ) : null}
 
