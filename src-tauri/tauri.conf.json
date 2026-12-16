@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "MICA",
-  "version": "1.2.4",
+  "version": "1.2.7",
   "identifier": "dev.awtsriram.mica",
   "build": {
     "beforeDevCommand": "npm run dev",

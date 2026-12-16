@@ -45,6 +45,15 @@ import {
 } from '../storage/libraryDb';
 import { applyAdaptiveMoodFromArtwork } from '../utils/moodColor';
 import {
+  buildSyncPayload,
+  fetchCloudSync,
+  getStoredSyncUsername,
+  mergeCloudSync,
+  normalizeSyncUsername,
+  setStoredSyncUsername,
+  type UsernameSyncSnapshot,
+} from '../storage/cloudSyncAdapter';
+import {
   loadOfflineTracks,
   removeOfflineTrack,
   saveTrackOffline,
@@ -190,6 +199,14 @@ interface MicaContextValue {
   // Backup Export / Import
   exportLibraryBackup: () => string;
   importLibraryBackup: (rawJson: string) => Promise<boolean>;
+
+  // Cross-Device Username Sync
+  syncUsername: string;
+  syncBusy: boolean;
+  syncStatusText: string;
+  linkSyncUsername: (raw: string) => Promise<boolean>;
+  unlinkSyncUsername: () => void;
+  syncLibraryNow: () => Promise<void>;
 
   // Toast
   toast: ToastMessage | null;
@@ -1835,6 +1852,166 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [favoriteIds, notify]
   );
 
+  const [syncUsername, setSyncUsername] = useState<string>(() => getStoredSyncUsername());
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncStatusText, setSyncStatusText] = useState<string>(() =>
+    getStoredSyncUsername() ? `Linked as @${getStoredSyncUsername()}` : 'Not linked'
+  );
+  const syncEtagRef = useRef<string | null>(null);
+  const applyingCloudRef = useRef(false);
+
+  const applyCloudSnapshot = useCallback(
+    async (snap: UsernameSyncSnapshot) => {
+      applyingCloudRef.current = true;
+      try {
+        const curFavs = await loadFavorites();
+        const favIds = new Set(curFavs.map((t) => t.id));
+        for (const entry of Object.values(snap.liked || {})) {
+          if (entry?.active && entry.track?.id && !favIds.has(entry.track.id)) {
+            await toggleFavoriteTrack(entry.track);
+            favIds.add(entry.track.id);
+          }
+        }
+        const curPls = await loadPlaylists();
+        const byName = new Map(curPls.map((p) => [p.name.trim().toLowerCase(), p]));
+        for (const cpl of Object.values(snap.playlists || {})) {
+          if (!cpl?.name || cpl.deletedAt) continue;
+          const existing = byName.get(cpl.name.trim().toLowerCase());
+          if (!existing) {
+            await createPlaylistWithTracks(cpl.name, cpl.tracks || [], cpl.description || '', {
+              coverUrl: cpl.coverUrl,
+            });
+          } else {
+            const existingIds = new Set(existing.tracks.map((t) => t.id));
+            for (const tr of cpl.tracks || []) {
+              if (tr?.id && !existingIds.has(tr.id)) {
+                await addTrackToExistingPlaylist(existing.id, tr);
+                existingIds.add(tr.id);
+              }
+            }
+          }
+        }
+        const curHist = await loadHistory();
+        const histIds = new Set(curHist.map((h) => h.track.id));
+        const incomingHist = Object.values(snap.history || {}).sort(
+          (a, b) => (a.playedAt || 0) - (b.playedAt || 0)
+        );
+        for (const h of incomingHist) {
+          if (h?.track?.id && !histIds.has(h.track.id)) {
+            await appendHistoryTrack(h.track);
+            histIds.add(h.track.id);
+          }
+        }
+        const [nextFavs, nextPls, nextHist] = await Promise.all([
+          loadFavorites(),
+          loadPlaylists(),
+          loadHistory(),
+        ]);
+        setFavorites(nextFavs);
+        setPlaylists(nextPls);
+        setHistory(nextHist);
+        setSyncStatusText(
+          `Synced @${snap.username || syncUsername} · ${nextFavs.length} Liked · ${nextPls.length} Playlists`
+        );
+      } finally {
+        applyingCloudRef.current = false;
+      }
+    },
+    [syncUsername]
+  );
+
+  const syncLibraryNow = useCallback(async () => {
+    const user = normalizeSyncUsername(syncUsername);
+    if (!user) return;
+    setSyncBusy(true);
+    try {
+      const payload = buildSyncPayload(favorites, playlists, history);
+      const { snapshot, etag } = await mergeCloudSync(user, payload);
+      syncEtagRef.current = etag;
+      await applyCloudSnapshot(snapshot);
+    } catch {
+      setSyncStatusText(`Offline — queued for @${user}`);
+    } finally {
+      setSyncBusy(false);
+    }
+  }, [applyCloudSnapshot, favorites, history, playlists, syncUsername]);
+
+  const linkSyncUsername = useCallback(
+    async (raw: string): Promise<boolean> => {
+      const clean = normalizeSyncUsername(raw);
+      if (!clean) {
+        notify('Username must be 3-32 characters (a-z, 0-9, ., _, -).', 'error');
+        return false;
+      }
+      setStoredSyncUsername(clean);
+      setSyncUsername(clean);
+      setSyncBusy(true);
+      try {
+        const payload = buildSyncPayload(favorites, playlists, history);
+        const { snapshot, etag } = await mergeCloudSync(clean, payload);
+        syncEtagRef.current = etag;
+        await applyCloudSnapshot(snapshot);
+        notify(`Linked & synced library as @${clean}`, 'accent');
+        return true;
+      } catch {
+        setSyncStatusText(`Linked @${clean} (offline — will sync automatically)`);
+        notify(`Linked @${clean} (will sync when online)`, 'accent');
+        return true;
+      } finally {
+        setSyncBusy(false);
+      }
+    },
+    [applyCloudSnapshot, favorites, history, notify, playlists]
+  );
+
+  const unlinkSyncUsername = useCallback(() => {
+    setStoredSyncUsername(null);
+    setSyncUsername('');
+    syncEtagRef.current = null;
+    setSyncStatusText('Not linked');
+    notify('Library sync unlinked');
+  }, [notify]);
+
+  useEffect(() => {
+    const user = normalizeSyncUsername(syncUsername);
+    if (!user || applyingCloudRef.current) return;
+    const t = window.setTimeout(() => {
+      void mergeCloudSync(user, buildSyncPayload(favorites, playlists, history))
+        .then(({ snapshot, etag }) => {
+          syncEtagRef.current = etag;
+          setSyncStatusText(
+            `Synced @${user} · ${Object.keys(snapshot.liked || {}).length} Liked · ${Object.keys(snapshot.playlists || {}).length} Playlists`
+          );
+        })
+        .catch(() => {});
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [favorites, history, playlists, syncUsername]);
+
+  useEffect(() => {
+    const user = normalizeSyncUsername(syncUsername);
+    if (!user) return;
+    const pullIfChanged = async () => {
+      try {
+        const { snapshot, etag, notModified } = await fetchCloudSync(user, syncEtagRef.current);
+        if (!notModified && snapshot) {
+          syncEtagRef.current = etag;
+          await applyCloudSnapshot(snapshot);
+        }
+      } catch {
+        // ignore background poll errors
+      }
+    };
+    void pullIfChanged();
+    const id = window.setInterval(() => void pullIfChanged(), 15_000);
+    const onFocus = () => void pullIfChanged();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [applyCloudSnapshot, syncUsername]);
+
   const value: MicaContextValue = {
     activeView,
     setActiveView,
@@ -1939,6 +2116,12 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     leaveJamRoom,
     exportLibraryBackup,
     importLibraryBackup,
+    syncUsername,
+    syncBusy,
+    syncStatusText,
+    linkSyncUsername,
+    unlinkSyncUsername,
+    syncLibraryNow,
     toast,
     notify,
   };

@@ -201,7 +201,8 @@ export const DesktopCinemaView: React.FC = () => {
   // Panels & Floating Popovers inside Cinema (Windows 11 Media Player spec)
   const [openPanel, setOpenPanel] = useState<'none' | 'subtitles' | 'speed' | 'display' | 'info'>('none');
   const [activePopover, setActivePopover] = useState<'none' | 'subtitles-audio' | 'volume' | 'more'>('none');
-  const [subPopoverView, setSubPopoverView] = useState<'main' | 'styles' | 'sync' | 'transcribe'>('main');
+  const [subPopoverView, setSubPopoverView] = useState<'main' | 'styles' | 'sync' | 'transcribe' | 'online' | 'translate'>('main');
+  const [subTargetLang, setSubTargetLang] = useState('ta');
   const [morePopoverView, setMorePopoverView] = useState<'main' | 'speed' | 'display' | 'info' | 'eq' | 'sleep'>('main');
   const [shuffleVideos, setShuffleVideos] = useState(false);
   const [repeatMode, setRepeatMode] = useState<'off' | 'all' | 'one'>('off');
@@ -635,14 +636,13 @@ export const DesktopCinemaView: React.FC = () => {
     };
   }, [activeVideo?.id, saveResumePosition, useNativeMpv]);
 
-  // Toggle transparent html.cinema-active for BOTH libVLC and libmpv & sync libmpv margins
+  // Toggle transparent html.cinema-active ONLY for libmpv (libVLC uses solid bg-black + HWND_TOP so wallpaper never bleeds)
   useEffect(() => {
-    if ((!useNativeMpv && !useNativeVlc) || !activeVideo) {
+    if (!useNativeMpv || !activeVideo) {
       document.documentElement.classList.remove('cinema-active');
       return;
     }
     document.documentElement.classList.add('cinema-active');
-    if (!useNativeMpv) return;
 
     const syncMpvMargins = () => {
       if (isVideoFullscreen || isPipWindow) {
@@ -775,14 +775,19 @@ export const DesktopCinemaView: React.FC = () => {
       if (rafId) window.cancelAnimationFrame(rafId);
       rafId = window.requestAnimationFrame(() => {
         const dpr = window.devicePixelRatio || 1;
+        const bottomTrimCss =
+          activePopover === 'subtitles-audio' || activePopover === 'more'
+            ? 290
+            : activePopover === 'volume'
+              ? 148
+              : controlsVisible && !locked
+                ? 92
+                : 0;
         if (isVideoFullscreen) {
+          const w = Math.max(32, Math.round(window.innerWidth * dpr));
+          const h = Math.max(32, Math.round((window.innerHeight - bottomTrimCss) * dpr));
           void platformAdapter
-            .invokeDesktop('vlc_set_viewport', {
-              x: 0,
-              y: 0,
-              w: Math.max(32, Math.round(window.innerWidth * dpr)),
-              h: Math.max(32, Math.round(window.innerHeight * dpr)),
-            })
+            .invokeDesktop('vlc_set_viewport', { x: 0, y: 0, w, h })
             .catch(() => {});
           return;
         }
@@ -793,7 +798,7 @@ export const DesktopCinemaView: React.FC = () => {
         }
         const rect = el.getBoundingClientRect();
         const w = Math.round(rect.width * dpr);
-        const h = Math.round(rect.height * dpr);
+        const h = Math.round(Math.max(32, rect.height - bottomTrimCss) * dpr);
         if (w < 32 || h < 32) return;
         void platformAdapter
           .invokeDesktop('vlc_set_viewport', {
@@ -822,7 +827,7 @@ export const DesktopCinemaView: React.FC = () => {
       window.removeEventListener('resize', syncBounds);
       window.removeEventListener('scroll', syncBounds, true);
     };
-  }, [activeVideo, isVideoFullscreen, useNativeVlc]);
+  }, [activePopover, activeVideo, controlsVisible, isVideoFullscreen, locked, useNativeVlc]);
 
   const togglePlayPause = useCallback(() => {
     if (useNativeMpv) {
@@ -1030,7 +1035,7 @@ export const DesktopCinemaView: React.FC = () => {
   }, [saveResumePosition, setIsVideoFullscreen]);
 
   const togglePiP = useCallback(async () => {
-    if (useNativeMpv) {
+    if (useNativeMpv || useNativeVlc) {
       const nextPip = !isPipWindow;
       try {
         await platformAdapter.invokeDesktop('window_set_pip', { enabled: nextPip });
@@ -1315,7 +1320,7 @@ export const DesktopCinemaView: React.FC = () => {
             bumpControlsVisibility();
           }}
           className={`relative flex-1 min-h-0 flex flex-col overflow-hidden ${
-            useNativeMpv || useNativeVlc ? 'bg-transparent' : 'bg-black'
+            useNativeMpv ? 'bg-transparent' : 'bg-black'
           } select-none ${
             (isVideoFullscreen || isFullscreen) && !controlsVisible ? 'cursor-none' : ''
           } ${
@@ -1362,11 +1367,11 @@ export const DesktopCinemaView: React.FC = () => {
           ) : null}
 
           {/* Band 2: Full-Bleed Video Canvas */}
-          <div className={`flex-1 min-h-0 flex relative ${useNativeMpv || useNativeVlc ? 'bg-transparent' : 'bg-black'}`}>
+          <div className={`flex-1 min-h-0 flex relative ${useNativeMpv ? 'bg-transparent' : 'bg-black'}`}>
             <div
               ref={vlcBoxRef}
               className={`flex-1 min-w-0 h-full relative flex items-center justify-center overflow-hidden ${
-                useNativeMpv || useNativeVlc ? 'bg-transparent' : 'bg-black'
+                useNativeMpv ? 'bg-transparent' : 'bg-black'
               }`}
               onDoubleClick={(e) => {
                 if (locked) return;
@@ -1624,6 +1629,33 @@ export const DesktopCinemaView: React.FC = () => {
                         type="button"
                         onClick={(e) => {
                           e.currentTarget.blur();
+                          setSubPopoverView('online');
+                        }}
+                        className="mica-no-touch-mark w-full text-left px-3 py-1.5 rounded-lg hover:bg-white/10 cursor-pointer flex items-center justify-between"
+                      >
+                        <span>Online Subtitles</span>
+                        <span className="text-white/50">›</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          setSubPopoverView('translate');
+                        }}
+                        className="mica-no-touch-mark w-full text-left px-3 py-1.5 rounded-lg hover:bg-white/10 cursor-pointer flex items-center justify-between"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <MicaTranslateIcon size={13} className="text-white/70" />
+                          Translate Subtitles
+                        </span>
+                        <span className="text-white/50">›</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.currentTarget.blur();
                           setSubPopoverView('transcribe');
                         }}
                         className="mica-no-touch-mark w-full text-left px-3 py-1.5 rounded-lg hover:bg-white/10 cursor-pointer flex items-center justify-between"
@@ -1766,6 +1798,85 @@ export const DesktopCinemaView: React.FC = () => {
                         className="w-full accent-[var(--mica-accent)]"
                       />
                     </div>
+                  ) : subPopoverView === 'online' ? (
+                    <div className="space-y-2.5 p-1">
+                      <button
+                        type="button"
+                        onClick={() => setSubPopoverView('main')}
+                        className="mica-no-touch-mark flex items-center gap-1.5 text-white/75 hover:text-white cursor-pointer"
+                      >
+                        <span>‹</span>
+                        <span className="font-semibold">Online Subtitles</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!activeVideo) return;
+                          try {
+                            const res = await fetch(
+                              `https://mica-gateway.tgbsri2006.workers.dev/api/subtitles/search?q=${encodeURIComponent(activeVideo.title)}`
+                            );
+                            const data = (await res.json()) as { results?: OnlineSubResult[] };
+                            setOnlineSubs(Array.isArray(data?.results) ? data.results.slice(0, 6) : []);
+                          } catch {
+                            showFeedback('Subtitle search unavailable');
+                          }
+                        }}
+                        className="mica-no-touch-mark w-full py-1.5 rounded-lg bg-white/10 hover:bg-white/15 font-semibold cursor-pointer"
+                      >
+                        Search Subtitles
+                      </button>
+                      {onlineSubs.map((sub) => (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const r = await fetch(sub.downloadUrl);
+                              const txt = await r.text();
+                              const cues = parseSubtitleText(txt);
+                              setPrimaryCues(cues);
+                              setActiveSubName(sub.title);
+                              setSubtitlesEnabled(true);
+                              showFeedback(`Loaded ${sub.language}`);
+                            } catch {
+                              showFeedback('Failed to load subtitle');
+                            }
+                          }}
+                          className="mica-no-touch-mark w-full text-left px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 truncate cursor-pointer"
+                        >
+                          {sub.title} ({sub.language})
+                        </button>
+                      ))}
+                    </div>
+                  ) : subPopoverView === 'translate' ? (
+                    <div className="space-y-2.5 p-1">
+                      <button
+                        type="button"
+                        onClick={() => setSubPopoverView('main')}
+                        className="mica-no-touch-mark flex items-center gap-1.5 text-white/75 hover:text-white cursor-pointer"
+                      >
+                        <span>‹</span>
+                        <span className="font-semibold">Translate Subtitles</span>
+                      </button>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {['ta', 'hi', 'en', 'es'].map((lang) => (
+                          <button
+                            key={lang}
+                            type="button"
+                            onClick={() => {
+                              setSubTargetLang(lang);
+                              showFeedback(`Translate → ${lang.toUpperCase()}`);
+                            }}
+                            className={`mica-no-touch-mark py-1.5 rounded-lg font-semibold uppercase cursor-pointer ${
+                              subTargetLang === lang ? 'bg-[var(--mica-accent)] text-black' : 'bg-white/10 hover:bg-white/15'
+                            }`}
+                          >
+                            {lang}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   ) : (
                     <div className="space-y-2.5 p-1">
                       <button
@@ -1787,7 +1898,9 @@ export const DesktopCinemaView: React.FC = () => {
                               srt: string;
                               segments?: SegmentItem[];
                             }>('media_transcribe_subtitles', {
-                              path: activeVideo.path,
+                              videoPath: activeVideo.path,
+                              provider: 'groq',
+                              apiKey: '',
                             });
                             const cues = res?.segments?.length
                               ? createBalancedBlocks(res.segments)
@@ -1799,10 +1912,7 @@ export const DesktopCinemaView: React.FC = () => {
                               const srtText = serializeCuesToSrt(cues);
                               const tmpPath = await platformAdapter.invokeDesktop<string>(
                                 'library_write_temp_subtitle',
-                                {
-                                  content: srtText,
-                                  filename: `srm_${activeVideo.id}_${Date.now()}.srt`,
-                                }
+                                { content: srtText }
                               );
                               if (tmpPath) {
                                 void platformAdapter.invokeDesktop('vlc_command', {

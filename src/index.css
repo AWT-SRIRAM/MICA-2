@@ -431,6 +431,11 @@ html.mica-cinema-transparent .mica-canvas-bg {
   background-color: transparent !important;
 }
 
+html.cinema-active .mica-sidebar,
+html.cinema-active .mica-dock {
+  background-color: #090c12 !important;
+}
+
 
 @media (prefers-reduced-motion: reduce) {
   *,

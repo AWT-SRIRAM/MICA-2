@@ -65,3 +65,140 @@ export function getCloudSyncAdapter(): CloudSyncAdapter {
 export function registerCloudSyncAdapter(adapter: CloudSyncAdapter): void {
   activeSyncAdapter = adapter;
 }
+
+export const SYNC_WORKER_BASE = 'https://mica-paste.tgbsri2006.workers.dev';
+const SYNC_USER_KEY = 'mica:sync-username';
+
+export interface CanonicalSyncLikedItem {
+  track: Track;
+  active: boolean;
+  updatedAt: number;
+}
+
+export interface CanonicalSyncPlaylist {
+  name: string;
+  description?: string;
+  coverUrl?: string;
+  tracks: Track[];
+  updatedAt: number;
+  deletedAt?: number | null;
+}
+
+export interface CanonicalSyncHistoryItem {
+  track: Track;
+  playedAt: number;
+}
+
+export interface UsernameSyncSnapshot {
+  username?: string;
+  liked: Record<string, CanonicalSyncLikedItem>;
+  playlists: Record<string, CanonicalSyncPlaylist>;
+  history: Record<string, CanonicalSyncHistoryItem>;
+  updatedAt: number;
+}
+
+export function normalizeSyncUsername(raw: string): string | null {
+  const clean = String(raw || '').trim().replace(/^@+/, '').toLowerCase();
+  return /^[a-z0-9._-]{3,32}$/.test(clean) ? clean : null;
+}
+
+export function getStoredSyncUsername(): string {
+  try {
+    return localStorage.getItem(SYNC_USER_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredSyncUsername(username: string | null): void {
+  try {
+    if (!username) localStorage.removeItem(SYNC_USER_KEY);
+    else localStorage.setItem(SYNC_USER_KEY, username);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function isSyncableOnlineTrack(t: Track | null | undefined): t is Track {
+  if (!t || !t.title) return false;
+  const u = (t.streamUrl || t.id || '').toLowerCase();
+  if (
+    u.startsWith('file://') ||
+    u.startsWith('content://') ||
+    u.startsWith('blob:') ||
+    u.startsWith('/storage/') ||
+    /^[a-z]:\\/i.test(u)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function canonicalTrackKey(t: Track): string {
+  const rawId = (t.id || '').trim();
+  if (rawId && !rawId.startsWith('http') && !rawId.includes('/') && !rawId.includes('\\')) {
+    return `${t.provider || 'yt'}:${rawId}`.toLowerCase();
+  }
+  return `meta:${(t.title || '').trim().toLowerCase()}::${(t.artist || '').trim().toLowerCase()}`;
+}
+
+export function playlistSlug(name: string): string {
+  return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'playlist';
+}
+
+export function buildSyncPayload(
+  favorites: Track[],
+  playlists: Playlist[],
+  history: HistoryEntry[],
+): Omit<UsernameSyncSnapshot, 'username' | 'updatedAt'> {
+  const now = Date.now();
+  const liked: Record<string, CanonicalSyncLikedItem> = {};
+  for (const t of favorites) {
+    if (!isSyncableOnlineTrack(t)) continue;
+    liked[canonicalTrackKey(t)] = { track: t, active: true, updatedAt: now };
+  }
+  const plMap: Record<string, CanonicalSyncPlaylist> = {};
+  for (const pl of playlists) {
+    const cleanTracks = (pl.tracks || []).filter(isSyncableOnlineTrack);
+    plMap[playlistSlug(pl.name)] = {
+      name: pl.name,
+      description: pl.description,
+      coverUrl: pl.coverUrl,
+      tracks: cleanTracks,
+      updatedAt: pl.updatedAt || pl.createdAt || now,
+    };
+  }
+  const histMap: Record<string, CanonicalSyncHistoryItem> = {};
+  for (const h of history.slice(0, 200)) {
+    if (!isSyncableOnlineTrack(h.track)) continue;
+    histMap[canonicalTrackKey(h.track)] = { track: h.track, playedAt: h.playedAt || now };
+  }
+  return { liked, playlists: plMap, history: histMap };
+}
+
+export async function mergeCloudSync(
+  username: string,
+  payload: Omit<UsernameSyncSnapshot, 'username' | 'updatedAt'>,
+): Promise<{ snapshot: UsernameSyncSnapshot; etag: string | null }> {
+  const res = await fetch(`${SYNC_WORKER_BASE}/sync/${encodeURIComponent(username)}/merge`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(`Sync merge failed (${res.status})`);
+  const snapshot = (await res.json()) as UsernameSyncSnapshot;
+  return { snapshot, etag: res.headers.get('ETag') };
+}
+
+export async function fetchCloudSync(
+  username: string,
+  etag?: string | null,
+): Promise<{ snapshot: UsernameSyncSnapshot | null; etag: string | null; notModified: boolean }> {
+  const headers: Record<string, string> = {};
+  if (etag) headers['If-None-Match'] = etag;
+  const res = await fetch(`${SYNC_WORKER_BASE}/sync/${encodeURIComponent(username)}`, { headers });
+  if (res.status === 304) return { snapshot: null, etag: etag ?? null, notModified: true };
+  if (!res.ok) throw new Error(`Sync fetch failed (${res.status})`);
+  const snapshot = (await res.json()) as UsernameSyncSnapshot;
+  return { snapshot, etag: res.headers.get('ETag'), notModified: false };
+}
