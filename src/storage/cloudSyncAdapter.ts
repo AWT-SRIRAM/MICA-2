@@ -167,7 +167,7 @@ export function isSyncableOnlineTrack(t: Track | null | undefined): t is Track {
 export function canonicalTrackKey(t: Track): string {
   const rawId = (t.id || '').trim();
   if (rawId && !rawId.startsWith('http') && !rawId.includes('/') && !rawId.includes('\\')) {
-    return `${t.provider || 'yt'}:${rawId}`.toLowerCase();
+    return rawId.includes(':') ? rawId.toLowerCase() : `${t.provider || 'yt'}:${rawId}`.toLowerCase();
   }
   return `meta:${(t.title || '').trim().toLowerCase()}::${(t.artist || '').trim().toLowerCase()}`;
 }

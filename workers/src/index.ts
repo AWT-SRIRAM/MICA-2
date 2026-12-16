@@ -1282,6 +1282,46 @@ export class UserSyncStore {
     );
   }
 
+  private normalizeTitleKey(item: { track?: Record<string, unknown> }): string {
+    const t = String(item?.track?.title || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    return t;
+  }
+
+  private deduplicateLiked(
+    map: SyncSnap['liked']
+  ): SyncSnap['liked'] {
+    const byTitle = new Map<string, { key: string; val: SyncSnap['liked'][string] }>();
+    const result: SyncSnap['liked'] = {};
+    for (const [k, v] of Object.entries(map || {})) {
+      if (!v || typeof v !== 'object') continue;
+      const tk = this.normalizeTitleKey(v);
+      if (!tk) {
+        result[k] = v;
+        continue;
+      }
+      const existing = byTitle.get(tk);
+      if (!existing) {
+        byTitle.set(tk, { key: k, val: v });
+      } else {
+        const vTs = v.updatedAt || 0;
+        const eTs = existing.val.updatedAt || 0;
+        const vRich = String(v.track?.artist || '') !== 'MICA' && !k.startsWith('meta:');
+        const eRich = String(existing.val.track?.artist || '') !== 'MICA' && !existing.key.startsWith('meta:');
+        if (vTs > eTs || (vTs === eTs && vRich && !eRich)) {
+          // Preserve richer track metadata when unliking/updating
+          const mergedTrack =
+            !vRich && eRich && existing.val.track ? existing.val.track : v.track;
+          const bestKey = !vRich && eRich ? existing.key : k;
+          byTitle.set(tk, { key: bestKey, val: { ...v, track: mergedTrack } });
+        }
+      }
+    }
+    for (const { key, val } of byTitle.values()) {
+      result[key] = val;
+    }
+    return result;
+  }
+
   private readState(fallbackUser: string): { snap: SyncSnap; etag: string } {
     const rows = this.ctx.storage.sql
       .exec<{ username: string; payload: string; etag: string; updated_at: number }>(
@@ -1294,7 +1334,7 @@ export class UserSyncStore {
         return {
           snap: {
             username: rows[0].username || fallbackUser,
-            liked: parsed.liked || {},
+            liked: this.deduplicateLiked(parsed.liked || {}),
             playlists: parsed.playlists || {},
             history: parsed.history || {},
             updatedAt: rows[0].updated_at || parsed.updatedAt || 0,
@@ -1332,11 +1372,23 @@ export class UserSyncStore {
       const nextLiked: SyncSnap['liked'] = { ...cur.liked };
       for (const [k, v] of Object.entries(incoming.liked || {})) {
         if (!v || typeof v !== 'object') continue;
-        const prev = nextLiked[k];
+        const tk = this.normalizeTitleKey(v);
+        const existingKey = tk
+          ? Object.keys(nextLiked).find((ek) => this.normalizeTitleKey(nextLiked[ek]) === tk)
+          : undefined;
+        const targetKey = existingKey || k;
+        const prev = nextLiked[targetKey];
         if (!prev || (v.updatedAt || 0) >= (prev.updatedAt || 0)) {
-          nextLiked[k] = v;
+          const vRich = String(v.track?.artist || '') !== 'MICA' && !k.startsWith('meta:');
+          const prevRich = prev && String(prev.track?.artist || '') !== 'MICA' && !targetKey.startsWith('meta:');
+          const bestTrack = !vRich && prevRich ? prev.track : v.track;
+          const bestKey = !vRich && prevRich ? targetKey : k;
+          if (existingKey && bestKey !== existingKey) delete nextLiked[existingKey];
+          nextLiked[bestKey] = { ...v, track: bestTrack };
         }
       }
+
+      const dedupedLiked = this.deduplicateLiked(nextLiked);
 
       const nextPls: SyncSnap['playlists'] = { ...cur.playlists };
       for (const [k, v] of Object.entries(incoming.playlists || {})) {
@@ -1358,7 +1410,7 @@ export class UserSyncStore {
 
       const merged: SyncSnap = {
         username,
-        liked: nextLiked,
+        liked: dedupedLiked,
         playlists: nextPls,
         history: nextHist,
         updatedAt: now,
