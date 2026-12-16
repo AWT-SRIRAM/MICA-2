@@ -307,12 +307,12 @@ const MicaShell: React.FC = () => {
               <nav className="space-y-1">
                 {(
                   [
-                    { id: 'home', label: 'Music', icon: MicaMusicDockIcon },
-                    { id: 'radio', label: 'Radio', icon: MicaRadioIcon },
-                    { id: 'search', label: 'Search', icon: MicaSearchDockIcon },
                     ...(platformAdapter.isDesktop
                       ? [{ id: 'local-cinema' as ActiveView, label: 'Local Videos', icon: MicaVideoDockIcon }]
                       : []),
+                    { id: 'home', label: 'Music', icon: MicaMusicDockIcon },
+                    { id: 'radio', label: 'Radio', icon: MicaRadioIcon },
+                    { id: 'search', label: 'Search', icon: MicaSearchDockIcon },
                     { id: 'shield', label: 'Shield Browser', icon: Shield },
                     { id: 'library', label: 'Library', icon: MicaLibraryDockIcon },
                     { id: 'settings', label: 'Settings', icon: MicaSettingsIcon },

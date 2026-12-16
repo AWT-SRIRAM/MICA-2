@@ -302,6 +302,39 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
 
   const showTopHitsOnly = activePill === 'Top Hits';
   const showPlaylistsOnly = activePill === 'Playlists';
+  const filterQ = homeQuery.trim().toLowerCase();
+  const filteredPlaylistTracks = filterQ
+    ? playlistTracks.filter(
+        (t) =>
+          t.title.toLowerCase().includes(filterQ) ||
+          (t.artist || '').toLowerCase().includes(filterQ) ||
+          (t.album || '').toLowerCase().includes(filterQ)
+      )
+    : playlistTracks;
+  const filteredQuickPicks = filterQ
+    ? quickPicks.filter(
+        (t) =>
+          t.title.toLowerCase().includes(filterQ) ||
+          (t.artist || '').toLowerCase().includes(filterQ) ||
+          (t.album || '').toLowerCase().includes(filterQ)
+      )
+    : quickPicks;
+  const filteredPlaylists = filterQ
+    ? featuredPlaylists.filter(
+        (pl) =>
+          pl.title.toLowerCase().includes(filterQ) ||
+          (pl.subtitle || '').toLowerCase().includes(filterQ) ||
+          (pl.searchQuery || '').toLowerCase().includes(filterQ)
+      )
+    : featuredPlaylists;
+  const filteredChart = filterQ
+    ? tamilChart.filter(
+        (t) =>
+          t.title.toLowerCase().includes(filterQ) ||
+          (t.artist || '').toLowerCase().includes(filterQ) ||
+          (t.album || '').toLowerCase().includes(filterQ)
+      )
+    : tamilChart;
 
   return (
     <div className="space-y-5 pb-20">
@@ -416,12 +449,12 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
             </div>
           ) : (
             <div className="space-y-2">
-              {playlistTracks.map((track, idx) => (
+              {filteredPlaylistTracks.map((track, idx) => (
                 <TrackRow
                   key={`${track.id}-${idx}`}
                   track={track}
                   index={idx}
-                  contextQueue={playlistTracks}
+                  contextQueue={filteredPlaylistTracks}
                 />
               ))}
             </div>
@@ -457,14 +490,14 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
                 />
               ))}
             </div>
-          ) : quickPicks.length > 0 ? (
+          ) : filteredQuickPicks.length > 0 ? (
             <div className="space-y-2">
-              {quickPicks.slice(0, 10).map((track, idx) => (
+              {filteredQuickPicks.slice(0, 10).map((track, idx) => (
                 <TrackRow
                   key={`${track.id}-${idx}`}
                   track={track}
                   index={idx}
-                  contextQueue={quickPicks}
+                  contextQueue={filteredQuickPicks}
                 />
               ))}
             </div>
@@ -477,13 +510,13 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
       ) : null}
 
       {/* 5. Featured Playlists (matching S:\mica\samples row cards) */}
-      {!showTopHitsOnly && !selectedOnlinePlaylist && featuredPlaylists.length > 0 ? (
+      {!showTopHitsOnly && !selectedOnlinePlaylist && filteredPlaylists.length > 0 ? (
         <section className="space-y-3">
           <h2 className="font-display text-xl font-bold text-[var(--mica-text)]">
             Featured Playlists
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            {featuredPlaylists.map((pl) => {
+            {filteredPlaylists.map((pl) => {
               const isLiked = likedOnlinePlaylistKeys.has(pl.key);
               const isSaving = savingOnlinePlaylistKeys.has(pl.key);
               return (
@@ -534,7 +567,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
       ) : null}
 
       {/* 6. Top 50 Chartbusters (#1, #2, #3 ranks matching S:\mica\samples) */}
-      {!showPlaylistsOnly && !selectedOnlinePlaylist && tamilChart.length > 0 ? (
+      {!showPlaylistsOnly && !selectedOnlinePlaylist && filteredChart.length > 0 ? (
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -545,20 +578,20 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
             </div>
             <button
               type="button"
-              onClick={() => playTrack(tamilChart[0], tamilChart)}
+              onClick={() => playTrack(filteredChart[0], filteredChart)}
               className="text-xs font-semibold text-[var(--mica-accent)] hover:underline cursor-pointer"
             >
               Play All
             </button>
           </div>
           <div className="space-y-2">
-            {tamilChart.slice(0, 50).map((track, idx) => (
+            {filteredChart.slice(0, 50).map((track, idx) => (
               <TrackRow
                 key={`${track.id}-${idx}`}
                 track={track}
                 index={idx}
                 showRank
-                contextQueue={tamilChart}
+                contextQueue={filteredChart}
               />
             ))}
           </div>

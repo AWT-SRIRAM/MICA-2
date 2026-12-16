@@ -1395,8 +1395,7 @@ export const DesktopCinemaView: React.FC = () => {
                 >
                   <MicaArrowBackIcon size={17} />
                 </button>
-                <div className="flex items-center gap-1.5 text-white/90">
-                  <MicaMonoLogo size={16} className="text-white/90" />
+                <div className="flex items-center text-white/90">
                   <span className="text-xs font-semibold tracking-wide">MICA</span>
                 </div>
               </div>
@@ -1553,12 +1552,12 @@ export const DesktopCinemaView: React.FC = () => {
             </div>
           </div>
 
-          {/* Band 3: Exact Windows 11 Media Player Bottom Gradient Scrim + 3-Zone Bar + Floating Popovers */}
+          {/* Band 3: Floating Liquid Glass Bottom Dock + Popovers */}
           {!locked ? (
             <div
               data-mica-overlay={controlsVisible || activePopover !== 'none' ? 'true' : undefined}
               onClick={(e) => e.stopPropagation()}
-              className={`absolute bottom-0 inset-x-0 z-30 px-4 pt-6 pb-3 bg-gradient-to-t from-black/85 via-black/50 to-transparent backdrop-blur-[2px] space-y-2 transition-opacity duration-200 ${
+              className={`absolute bottom-3 inset-x-3 z-30 px-4 py-2.5 rounded-2xl bg-[#141418]/65 backdrop-blur-2xl border border-white/15 shadow-[0_16px_48px_rgba(0,0,0,0.65)] space-y-2 transition-opacity duration-200 ${
                 !controlsVisible && isPlaying && activePopover === 'none'
                   ? 'opacity-0 pointer-events-none'
                   : 'opacity-100'
@@ -2528,7 +2527,7 @@ export const DesktopCinemaView: React.FC = () => {
                 </div>
 
                 {/* Far Right (5 Icons): Subtitles & Audio · Volume · Fullscreen · Mini View / PiP · More */}
-                <div className="flex items-center justify-end gap-1">
+                <div className="flex items-center justify-end gap-1.5">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -2537,8 +2536,10 @@ export const DesktopCinemaView: React.FC = () => {
                       setActivePopover((p) => (p === 'subtitles-audio' ? 'none' : 'subtitles-audio'));
                     }}
                     title="Subtitles & Audio"
-                    className={`mica-no-touch-mark w-8 h-8 rounded-lg flex items-center justify-center hover:bg-white/15 cursor-pointer ${
-                      activePopover === 'subtitles-audio' ? 'bg-white/15 text-white' : 'text-white/85'
+                    className={`mica-no-touch-mark w-8 h-8 rounded-xl backdrop-blur-md border flex items-center justify-center cursor-pointer transition-colors ${
+                      activePopover === 'subtitles-audio'
+                        ? 'bg-white/25 border-white/35 text-white'
+                        : 'bg-white/10 border-white/15 text-white/85 hover:bg-white/20'
                     }`}
                   >
                     <MicaSubtitlesIcon size={17} />
@@ -2550,8 +2551,10 @@ export const DesktopCinemaView: React.FC = () => {
                       setActivePopover((p) => (p === 'volume' ? 'none' : 'volume'));
                     }}
                     title="Volume (Scroll Up/Down)"
-                    className={`mica-no-touch-mark w-8 h-8 rounded-lg flex items-center justify-center hover:bg-white/15 cursor-pointer ${
-                      activePopover === 'volume' ? 'bg-white/15 text-white' : 'text-white/85'
+                    className={`mica-no-touch-mark w-8 h-8 rounded-xl backdrop-blur-md border flex items-center justify-center cursor-pointer transition-colors ${
+                      activePopover === 'volume'
+                        ? 'bg-white/25 border-white/35 text-white'
+                        : 'bg-white/10 border-white/15 text-white/85 hover:bg-white/20'
                     }`}
                   >
                     {muted || volume === 0 ? <MicaVolumeMuteIcon size={17} /> : <MicaVolumeUpIcon size={17} />}
@@ -2563,7 +2566,7 @@ export const DesktopCinemaView: React.FC = () => {
                       void toggleFullscreen();
                     }}
                     title="Fullscreen (F)"
-                    className="mica-no-touch-mark w-8 h-8 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
+                    className="mica-no-touch-mark w-8 h-8 rounded-xl bg-white/10 border border-white/15 backdrop-blur-md flex items-center justify-center text-white/85 hover:bg-white/20 cursor-pointer transition-colors"
                   >
                     {isFullscreen ? <MicaFullscreenExitIcon size={17} /> : <MicaFullscreenIcon size={17} />}
                   </button>
@@ -2574,7 +2577,7 @@ export const DesktopCinemaView: React.FC = () => {
                       void togglePiP();
                     }}
                     title="Mini View / PiP (P)"
-                    className="mica-no-touch-mark w-8 h-8 rounded-lg flex items-center justify-center text-white/85 hover:bg-white/15 cursor-pointer"
+                    className="mica-no-touch-mark w-8 h-8 rounded-xl bg-white/10 border border-white/15 backdrop-blur-md flex items-center justify-center text-white/85 hover:bg-white/20 cursor-pointer transition-colors"
                   >
                     <MicaPipIcon size={17} />
                   </button>
@@ -2586,8 +2589,10 @@ export const DesktopCinemaView: React.FC = () => {
                       setActivePopover((p) => (p === 'more' ? 'none' : 'more'));
                     }}
                     title="More"
-                    className={`mica-no-touch-mark w-8 h-8 rounded-lg flex items-center justify-center hover:bg-white/15 cursor-pointer ${
-                      activePopover === 'more' ? 'bg-white/15 text-white' : 'text-white/85'
+                    className={`mica-no-touch-mark w-8 h-8 rounded-xl backdrop-blur-md border flex items-center justify-center cursor-pointer transition-colors ${
+                      activePopover === 'more'
+                        ? 'bg-white/25 border-white/35 text-white'
+                        : 'bg-white/10 border-white/15 text-white/85 hover:bg-white/20'
                     }`}
                   >
                     <MicaMoreHorizIcon size={17} />

@@ -274,7 +274,9 @@ function loadStoredTopArtists(): TopArtistStat[] {
 const MicaContext = createContext<MicaContextValue | null>(null);
 
 export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [activeView, setActiveViewRaw] = useState<ActiveView>('home');
+  const [activeView, setActiveViewRaw] = useState<ActiveView>(() =>
+    platformAdapter.isDesktop ? 'local-cinema' : 'home'
+  );
   const [activeHomePill, setActiveHomePill] = useState<string>('Home');
   const [tabHistory, setTabHistory] = useState<ActiveView[]>([]);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
