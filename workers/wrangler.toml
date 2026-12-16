@@ -6,16 +6,21 @@ compatibility_date = "2026-01-01"
 directory = "../dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/ws/*"]
+run_worker_first = ["/api/*", "/ws/*", "/sync/*"]
 
 [durable_objects]
 bindings = [
-  { name = "JAM_ROOMS", class_name = "JamSyncRoom" }
+  { name = "JAM_ROOMS", class_name = "JamSyncRoom" },
+  { name = "USER_SYNC", class_name = "UserSyncStore" }
 ]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["JamSyncRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["UserSyncStore"]
 
 # Configure optional AI secrets via `wrangler secret put`:
 #   wrangler secret put GEMINI_API_KEY

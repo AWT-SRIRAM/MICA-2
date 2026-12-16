@@ -70,6 +70,8 @@ export const NowPlayingModal: React.FC = () => {
   } = useMica();
 
   const [dragY, setDragY] = useState(0);
+  const [dragX, setDragX] = useState(0);
+  const [swipeAnim, setSwipeAnim] = useState<'next' | 'prev' | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
@@ -117,12 +119,21 @@ export const NowPlayingModal: React.FC = () => {
     setIsDragging(true);
   };
 
+  const triggerTrackSwitch = (dir: 'next' | 'prev') => {
+    setSwipeAnim(dir);
+    if (dir === 'next') playNext();
+    else playPrev();
+    window.setTimeout(() => setSwipeAnim(null), 320);
+  };
+
   const handleTouchMove = (e: React.TouchEvent) => {
     if (!isDragging) return;
     const dx = e.touches[0].clientX - touchStartXRef.current;
     const dy = Math.max(0, e.touches[0].clientY - touchStartYRef.current);
     touchDeltaXRef.current = dx;
-    if (Math.abs(dx) <= dy + 12) {
+    if (Math.abs(dx) > Math.abs(dy) + 8) {
+      setDragX(Math.max(-140, Math.min(140, dx)));
+    } else if (Math.abs(dx) <= dy + 12) {
       setDragY(dy);
     }
   };
@@ -133,10 +144,10 @@ export const NowPlayingModal: React.FC = () => {
     const elapsed = Math.max(1, Date.now() - touchStartTimeRef.current);
     const velocity = dragY / elapsed;
     setIsDragging(false);
+    setDragX(0);
     if (Math.abs(dx) > 55 && Math.abs(dx) > dragY * 1.2) {
       setDragY(0);
-      if (dx < 0) playNext();
-      else playPrev();
+      triggerTrackSwitch(dx < 0 ? 'next' : 'prev');
       return;
     }
     if (dragY > 70 || velocity > 0.35) {
@@ -160,8 +171,14 @@ export const NowPlayingModal: React.FC = () => {
 
   const handlePointerMove = (e: React.PointerEvent) => {
     if (!isDragging || e.pointerType === 'touch') return;
-    const delta = Math.max(0, e.clientY - touchStartYRef.current);
-    setDragY(delta);
+    const dx = e.clientX - touchStartXRef.current;
+    const dy = Math.max(0, e.clientY - touchStartYRef.current);
+    touchDeltaXRef.current = dx;
+    if (Math.abs(dx) > Math.abs(dy) + 8) {
+      setDragX(Math.max(-140, Math.min(140, dx)));
+    } else {
+      setDragY(dy);
+    }
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
@@ -276,7 +293,17 @@ export const NowPlayingModal: React.FC = () => {
       <div className="max-w-6xl w-full mx-auto flex-1 min-h-0 px-5 sm:px-8 lg:px-10 pb-[max(env(safe-area-inset-bottom),20px)] lg:pb-8 flex flex-col justify-between lg:grid lg:grid-cols-[minmax(0,1.08fr)_minmax(340px,0.92fr)] lg:gap-12 xl:gap-16 lg:items-center">
         {/* Left / Mobile Full Column: Hero Art + Controls */}
         <div className="flex-1 lg:flex-none flex flex-col items-center justify-evenly lg:justify-center gap-4 sm:gap-5 min-h-0 w-full">
-          <div className="touch-none relative w-[min(82vw,360px)] max-h-[38vh] lg:w-[min(36vh,380px)] xl:w-[min(42vh,440px)] aspect-square rounded-2xl sm:rounded-3xl overflow-hidden border border-white/15 shadow-[0_24px_70px_rgba(0,0,0,0.6)] shrink-0">
+          <div
+            key={currentTrack.id}
+            style={{
+              transform: dragX !== 0 ? `translateX(${dragX}px) rotate(${dragX * 0.03}deg)` : undefined,
+              opacity: dragX !== 0 ? Math.max(0.45, 1 - Math.abs(dragX) / 260) : 1,
+              transition: isDragging ? 'none' : 'transform 300ms cubic-bezier(0.16, 1, 0.3, 1), opacity 250ms ease',
+            }}
+            className={`touch-none relative w-[min(82vw,360px)] max-h-[38vh] lg:w-[min(36vh,380px)] xl:w-[min(42vh,440px)] aspect-square rounded-2xl sm:rounded-3xl overflow-hidden border border-white/15 shrink-0 ${
+              swipeAnim === 'next' ? 'mica-slide-in-right' : swipeAnim === 'prev' ? 'mica-slide-in-left' : ''
+            } ${isPlaying ? 'mica-art-breathe' : 'scale-[0.92] opacity-90 shadow-[0_12px_36px_rgba(0,0,0,0.45)]'}`}
+          >
             <TrackArtwork
               src={currentTrack.artworkUrl}
               alt={currentTrack.title}
@@ -348,7 +375,7 @@ export const NowPlayingModal: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={playPrev}
+                onClick={() => triggerTrackSwitch('prev')}
                 aria-label="Previous track"
                 className="w-11 h-11 rounded-full flex items-center justify-center text-white hover:bg-white/10 cursor-pointer"
               >
@@ -368,7 +395,7 @@ export const NowPlayingModal: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={playNext}
+                onClick={() => triggerTrackSwitch('next')}
                 aria-label="Next track"
                 className="w-11 h-11 rounded-full flex items-center justify-center text-white hover:bg-white/10 cursor-pointer"
               >

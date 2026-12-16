@@ -73,6 +73,7 @@ export const SettingsView: React.FC = () => {
     notify,
   } = useMica();
   const [syncInput, setSyncInput] = useState(syncUsername);
+  const [syncOpen, setSyncOpen] = useState(false);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [engines, setEngines] = useState<MicaEnginesStatus | null>(null);
   const [updateInfo, setUpdateInfo] = useState<{
@@ -578,68 +579,86 @@ export const SettingsView: React.FC = () => {
         </section>
       ) : null}
 
-      {/* 5. Cross-Device Library Sync (Username Only) */}
-      <section className="rounded-2xl mica-surface p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
+      {/* 5. Cross-Device Library Sync (Collapsible Dropdown Card) */}
+      <section className="rounded-2xl mica-surface overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setSyncOpen((o) => !o)}
+          className="w-full p-5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors cursor-pointer"
+        >
+          <div className="min-w-0">
             <h2 className="font-display text-sm font-semibold text-[var(--mica-text)]">
               Cross-Device Library Sync (App · Web · PC)
             </h2>
+            <p className="text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
+              {syncStatusText}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                syncUsername
+                  ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                  : 'bg-white/5 text-[var(--mica-text-muted)] border border-[var(--mica-border)]'
+              }`}
+            >
+              {syncUsername ? `@${syncUsername}` : 'Not Linked'}
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-[var(--mica-text-secondary)] transition-transform duration-200 ${
+                syncOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </div>
+        </button>
+
+        {syncOpen ? (
+          <div className="px-5 pb-5 pt-1 space-y-3 border-t border-[var(--mica-border)]">
             <p className="text-xs text-[var(--mica-text-secondary)]">
               Enter the same username on Phone, Web, and PC to auto-merge Liked Songs, Playlists &amp; Recent Tracks.
             </p>
-          </div>
-          <span
-            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
-              syncUsername
-                ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                : 'bg-white/5 text-[var(--mica-text-muted)] border border-[var(--mica-border)]'
-            }`}
-          >
-            {syncUsername ? `@${syncUsername}` : 'Not Linked'}
-          </span>
-        </div>
-
-        <div className="flex flex-col sm:flex-row gap-2">
-          <input
-            type="text"
-            value={syncInput}
-            onChange={(e) => setSyncInput(e.target.value)}
-            placeholder="Enter username (e.g. sriram)"
-            className="flex-1 px-3.5 py-2 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-xs text-[var(--mica-text)] focus:outline-none focus:border-[var(--mica-accent)]"
-          />
-          <button
-            type="button"
-            disabled={syncBusy}
-            onClick={() => void linkSyncUsername(syncInput)}
-            className="px-4 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold cursor-pointer disabled:opacity-50"
-          >
-            {syncBusy ? 'Syncing…' : syncUsername ? 'Link / Switch' : 'Link Username'}
-          </button>
-          {syncUsername ? (
-            <>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={syncInput}
+                onChange={(e) => setSyncInput(e.target.value)}
+                placeholder="Enter username (e.g. sriram)"
+                className="flex-1 px-3.5 py-2 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border)] text-xs text-[var(--mica-text)] focus:outline-none focus:border-[var(--mica-accent)]"
+              />
               <button
                 type="button"
                 disabled={syncBusy}
-                onClick={() => void syncLibraryNow()}
-                className="px-3.5 py-2 rounded-xl border border-[var(--mica-border)] text-xs font-semibold text-[var(--mica-text)] hover:border-[var(--mica-accent)] cursor-pointer disabled:opacity-50"
+                onClick={() => void linkSyncUsername(syncInput)}
+                className="px-4 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
-                Sync Now
+                {syncBusy ? 'Syncing…' : syncUsername ? 'Link / Switch' : 'Link Username'}
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  unlinkSyncUsername();
-                  setSyncInput('');
-                }}
-                className="px-3.5 py-2 rounded-xl border border-rose-500/30 text-xs font-semibold text-rose-400 hover:bg-rose-500/10 cursor-pointer"
-              >
-                Unlink
-              </button>
-            </>
-          ) : null}
-        </div>
-        <div className="text-[11px] text-[var(--mica-text-muted)]">{syncStatusText}</div>
+              {syncUsername ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={syncBusy}
+                    onClick={() => void syncLibraryNow()}
+                    className="px-3.5 py-2 rounded-xl border border-[var(--mica-border)] text-xs font-semibold text-[var(--mica-text)] hover:border-[var(--mica-accent)] cursor-pointer disabled:opacity-50"
+                  >
+                    Sync Now
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      unlinkSyncUsername();
+                      setSyncInput('');
+                    }}
+                    className="px-3.5 py-2 rounded-xl border border-rose-500/30 text-xs font-semibold text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                  >
+                    Unlink
+                  </button>
+                </>
+              ) : null}
+            </div>
+            <div className="text-[11px] text-[var(--mica-text-muted)]">{syncStatusText}</div>
+          </div>
+        ) : null}
       </section>
 
       {/* 6. About MICA */}

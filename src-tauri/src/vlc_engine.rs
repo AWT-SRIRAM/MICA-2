@@ -18,7 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, LoadCursorW, RegisterClassW, SetWindowPos,
-    ShowWindow, CS_DBLCLKS, HWND_BOTTOM, IDC_ARROW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
+    ShowWindow, CS_DBLCLKS, HWND_TOP, IDC_ARROW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
     WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEMOVE, WNDCLASSW, WS_CHILD,
     WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_DISABLED,
 };
@@ -437,7 +437,7 @@ impl VlcController {
             )
             .unwrap_or_default();
             if hwnd.0 as isize != 0 {
-                let _ = SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOACTIVATE);
+                let _ = SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOACTIVATE);
             }
             inner.child_hwnd = hwnd.0 as isize;
             inner.last_viewport = None;
@@ -597,7 +597,7 @@ impl VlcController {
                         }
                         let _ = SetWindowPos(
                             hwnd,
-                            HWND_BOTTOM,
+                            HWND_TOP,
                             x,
                             y,
                             w,

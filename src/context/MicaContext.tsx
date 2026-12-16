@@ -8,7 +8,7 @@ import React, {
   useState,
 } from 'react';
 import { MicaAudioEngine } from '../audio/audioEngine';
-import { platformAdapter } from '../platform/adapter';
+import { platformAdapter, resolveGatewayUrl } from '../platform/adapter';
 import { mpvClient } from '../platform/mpvClient';
 import { isStrictlyTamilTrack, recordTamilSignal } from '../utils/tamilAffinityEngine';
 import {
@@ -645,6 +645,30 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       },
       onError: (msg) => {
         if (videoFocusActiveRef.current) return;
+        const tr = currentTrackRef.current;
+        if (tr && !tr.isLive && String(tr.provider) !== 'local' && retriedStreamIdRef.current !== tr.id) {
+          retriedStreamIdRef.current = tr.id;
+          const q = `${tr.title} ${tr.artist && tr.artist !== 'MICA' ? tr.artist : ''}`.trim();
+          void fetch(resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(q)}&limit=5`))
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data: { tracks?: Track[] } | null) => {
+              const hit = data?.tracks?.find((t) => t.streamUrl);
+              if (hit && currentTrackRef.current?.id === tr.id) {
+                const refreshed: Track = {
+                  ...tr,
+                  streamUrl: hit.streamUrl,
+                  artworkUrl: tr.artworkUrl || hit.artworkUrl,
+                  isHls: hit.isHls,
+                };
+                setCurrentTrack(refreshed);
+                void engineRef.current?.loadTrack(refreshed, true, 0);
+                return;
+              }
+              notify(msg, 'error');
+            })
+            .catch(() => notify(msg, 'error'));
+          return;
+        }
         notify(msg, 'error');
       },
       onMediaSessionNext: () => {
@@ -1859,6 +1883,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
   const syncEtagRef = useRef<string | null>(null);
   const applyingCloudRef = useRef(false);
+  const retriedStreamIdRef = useRef<string | null>(null);
 
   const applyCloudSnapshot = useCallback(
     async (snap: UsernameSyncSnapshot) => {
@@ -1866,10 +1891,22 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const curFavs = await loadFavorites();
         const favIds = new Set(curFavs.map((t) => t.id));
+        const favByTitle = new Set(
+          curFavs.map((t) => `${(t.title || '').trim().toLowerCase()}::${(t.artist || '').trim().toLowerCase()}`)
+        );
         for (const entry of Object.values(snap.liked || {})) {
-          if (entry?.active && entry.track?.id && !favIds.has(entry.track.id)) {
-            await toggleFavoriteTrack(entry.track);
-            favIds.add(entry.track.id);
+          if (!entry?.track?.id) continue;
+          const t = entry.track;
+          const titleKey = `${(t.title || '').trim().toLowerCase()}::${(t.artist || '').trim().toLowerCase()}`;
+          if (entry.active) {
+            if (!favIds.has(t.id) && !favByTitle.has(titleKey)) {
+              await toggleFavoriteTrack(t);
+              favIds.add(t.id);
+              favByTitle.add(titleKey);
+            }
+          } else if (favIds.has(t.id)) {
+            await toggleFavoriteTrack(t);
+            favIds.delete(t.id);
           }
         }
         const curPls = await loadPlaylists();
@@ -1979,9 +2016,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       void mergeCloudSync(user, buildSyncPayload(favorites, playlists, history))
         .then(({ snapshot, etag }) => {
           syncEtagRef.current = etag;
-          setSyncStatusText(
-            `Synced @${user} · ${Object.keys(snapshot.liked || {}).length} Liked · ${Object.keys(snapshot.playlists || {}).length} Playlists`
-          );
+          const activeLiked = Object.values(snapshot.liked || {}).filter((e) => e?.active).length;
+          const activePls = Object.values(snapshot.playlists || {}).filter((p) => p && !p.deletedAt).length;
+          setSyncStatusText(`Synced @${user} · ${activeLiked} Liked · ${activePls} Playlists`);
         })
         .catch(() => {});
     }, 1500);
@@ -1991,6 +2028,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const user = normalizeSyncUsername(syncUsername);
     if (!user) return;
+    void syncLibraryNow();
     const pullIfChanged = async () => {
       try {
         const { snapshot, etag, notModified } = await fetchCloudSync(user, syncEtagRef.current);

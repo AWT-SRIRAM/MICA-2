@@ -66,7 +66,7 @@ export function registerCloudSyncAdapter(adapter: CloudSyncAdapter): void {
   activeSyncAdapter = adapter;
 }
 
-export const SYNC_WORKER_BASE = 'https://mica-paste.tgbsri2006.workers.dev';
+export const SYNC_WORKER_BASE = 'https://mica-gateway.tgbsri2006.workers.dev';
 const SYNC_USER_KEY = 'mica:sync-username';
 
 export interface CanonicalSyncLikedItem {
@@ -121,12 +121,15 @@ export function setStoredSyncUsername(username: string | null): void {
 
 export function isSyncableOnlineTrack(t: Track | null | undefined): t is Track {
   if (!t || !t.title) return false;
+  if (String(t.provider) === 'local' || t.artist === 'Opened files') return false;
   const u = (t.streamUrl || t.id || '').toLowerCase();
   if (
+    !u ||
     u.startsWith('file://') ||
     u.startsWith('content://') ||
     u.startsWith('blob:') ||
     u.startsWith('/storage/') ||
+    u.startsWith('/data/') ||
     /^[a-z]:\\/i.test(u)
   ) {
     return false;

@@ -400,7 +400,7 @@ const MicaShell: React.FC = () => {
             {(activeView === 'library' || activeView === 'jam') && <LibraryView />}
             {activeView === 'settings' && <SettingsView />}
             {!isCinemaView && activeView !== 'library' && activeView !== 'settings' ? (
-              <div className="pt-2 pb-4">
+              <div className="pt-2 pb-20 md:pb-6">
                 <CreatorCrest variant="footer" />
               </div>
             ) : null}

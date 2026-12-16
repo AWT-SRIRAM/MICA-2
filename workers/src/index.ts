@@ -3,6 +3,7 @@
 export interface Env {
   ASSETS: Fetcher;
   JAM_ROOMS: DurableObjectNamespace;
+  USER_SYNC: DurableObjectNamespace;
   MICA_AI_TOTP_SECRET?: string;
   MICA_AI_SESSION_SECRET?: string;
 }
@@ -536,6 +537,22 @@ export default {
       const roomCode = (url.searchParams.get('room') || 'default').toUpperCase();
       const id = env.JAM_ROOMS.idFromName(roomCode);
       return env.JAM_ROOMS.get(id).fetch(request);
+    }
+
+    // 2b. Cross-Device Library Sync -> SQLite-backed Durable Object (100k writes/day free tier)
+    const syncMatch = url.pathname.match(/^\/sync\/([^/]+?)(?:\/(merge))?\/?$/);
+    if (syncMatch) {
+      const rawUser = decodeURIComponent(syncMatch[1] || '').trim().replace(/^@+/, '');
+      if (!/^[a-zA-Z0-9._-]{3,32}$/.test(rawUser)) {
+        return applyShieldHeaders(Response.json({ error: 'Invalid sync username' }, { status: 400 }));
+      }
+      const id = env.USER_SYNC.idFromName(rawUser);
+      const stub = env.USER_SYNC.get(id);
+      const doUrl = new URL(request.url);
+      doUrl.searchParams.set('username', rawUser);
+      doUrl.pathname = syncMatch[2] === 'merge' ? '/merge' : '/';
+      const res = await stub.fetch(new Request(doUrl.toString(), request));
+      return applyShieldHeaders(res);
     }
 
     // 3a. Exact MICA Android AiAccessGate (6-digit code + optional TOTP)
@@ -1238,5 +1255,134 @@ export class JamSyncRoom {
     });
 
     return new Response(null, { status: 101, webSocket: client });
+  }
+}
+
+interface SyncSnap {
+  username: string;
+  liked: Record<string, { track: Record<string, unknown>; active: boolean; updatedAt: number }>;
+  playlists: Record<string, { name: string; description?: string; coverUrl?: string; tracks: Array<Record<string, unknown>>; updatedAt: number; deletedAt?: number | null }>;
+  history: Record<string, { track: Record<string, unknown>; playedAt: number }>;
+  updatedAt: number;
+}
+
+export class UserSyncStore {
+  private ctx: DurableObjectState;
+
+  constructor(ctx: DurableObjectState) {
+    this.ctx = ctx;
+    this.ctx.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS sync_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        username TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        etag TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`
+    );
+  }
+
+  private readState(fallbackUser: string): { snap: SyncSnap; etag: string } {
+    const rows = this.ctx.storage.sql
+      .exec<{ username: string; payload: string; etag: string; updated_at: number }>(
+        'SELECT username, payload, etag, updated_at FROM sync_state WHERE id = 1'
+      )
+      .toArray();
+    if (rows.length > 0) {
+      try {
+        const parsed = JSON.parse(rows[0].payload) as SyncSnap;
+        return {
+          snap: {
+            username: rows[0].username || fallbackUser,
+            liked: parsed.liked || {},
+            playlists: parsed.playlists || {},
+            history: parsed.history || {},
+            updatedAt: rows[0].updated_at || parsed.updatedAt || 0,
+          },
+          etag: rows[0].etag,
+        };
+      } catch {
+        // fall through to default
+      }
+    }
+    return {
+      snap: { username: fallbackUser, liked: {}, playlists: {}, history: {}, updatedAt: 0 },
+      etag: '"0"',
+    };
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const username = url.searchParams.get('username') || 'user';
+
+    if (request.method === 'GET') {
+      const { snap, etag } = this.readState(username);
+      const inm = request.headers.get('If-None-Match');
+      if (inm && inm === etag) {
+        return new Response(null, { status: 304, headers: { ETag: etag } });
+      }
+      return Response.json(snap, { headers: { ETag: etag, 'Cache-Control': 'no-store' } });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/merge') {
+      const incoming = (await request.json().catch(() => ({}))) as Partial<SyncSnap>;
+      const { snap: cur } = this.readState(username);
+      const now = Date.now();
+
+      const nextLiked: SyncSnap['liked'] = { ...cur.liked };
+      for (const [k, v] of Object.entries(incoming.liked || {})) {
+        if (!v || typeof v !== 'object') continue;
+        const prev = nextLiked[k];
+        if (!prev || (v.updatedAt || 0) >= (prev.updatedAt || 0)) {
+          nextLiked[k] = v;
+        }
+      }
+
+      const nextPls: SyncSnap['playlists'] = { ...cur.playlists };
+      for (const [k, v] of Object.entries(incoming.playlists || {})) {
+        if (!v || typeof v !== 'object') continue;
+        const prev = nextPls[k];
+        if (!prev || (v.updatedAt || 0) >= (prev.updatedAt || 0)) {
+          nextPls[k] = v;
+        }
+      }
+
+      const nextHist: SyncSnap['history'] = { ...cur.history };
+      for (const [k, v] of Object.entries(incoming.history || {})) {
+        if (!v || typeof v !== 'object') continue;
+        const prev = nextHist[k];
+        if (!prev || (v.playedAt || 0) >= (prev.playedAt || 0)) {
+          nextHist[k] = v;
+        }
+      }
+
+      const merged: SyncSnap = {
+        username,
+        liked: nextLiked,
+        playlists: nextPls,
+        history: nextHist,
+        updatedAt: now,
+      };
+      const payloadStr = JSON.stringify(merged);
+      const etag = `"${now}-${payloadStr.length}"`;
+
+      this.ctx.storage.sql.exec(
+        `INSERT INTO sync_state (id, username, payload, etag, updated_at)
+         VALUES (1, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           username = excluded.username,
+           payload = excluded.payload,
+           etag = excluded.etag,
+           updated_at = excluded.updated_at`,
+        username,
+        payloadStr,
+        etag,
+        now
+      );
+
+      return Response.json(merged, { headers: { ETag: etag, 'Cache-Control': 'no-store' } });
+    }
+
+    return new Response('Method Not Allowed', { status: 405 });
   }
 }
