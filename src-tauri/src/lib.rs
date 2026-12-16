@@ -1298,12 +1298,26 @@ fn clamp_window_to_work_area(win: &tauri::WebviewWindow) {
     }
 }
 
+static VIDEO_FS_WAS_MAXIMIZED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 #[tauri::command]
 fn window_set_video_fullscreen(app: AppHandle, fullscreen: bool) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("main") {
-        win.set_fullscreen(fullscreen).map_err(|e| e.to_string())?;
-        if !fullscreen {
-            clamp_window_to_work_area(&win);
+        if fullscreen {
+            let was_max = win.is_maximized().unwrap_or(false);
+            VIDEO_FS_WAS_MAXIMIZED.store(was_max, std::sync::atomic::Ordering::SeqCst);
+            if was_max {
+                let _ = win.unmaximize();
+            }
+            win.set_fullscreen(true).map_err(|e| e.to_string())?;
+        } else {
+            win.set_fullscreen(false).map_err(|e| e.to_string())?;
+            if VIDEO_FS_WAS_MAXIMIZED.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                let _ = win.maximize();
+            } else {
+                clamp_window_to_work_area(&win);
+            }
         }
     }
     Ok(())

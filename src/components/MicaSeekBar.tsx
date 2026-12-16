@@ -11,6 +11,8 @@ interface MicaSeekBarProps {
   formatMode?: 'hhmmss' | 'compact';
   showRemaining?: boolean;
   cinemaAccent?: boolean;
+  inline?: boolean;
+  abLoop?: { a: number | null; b: number | null };
 }
 
 function formatTime(sec: number, mode: 'hhmmss' | 'compact' = 'compact'): string {
@@ -47,7 +49,10 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
   formatMode = 'compact',
   showRemaining = false,
   cinemaAccent = false,
+  inline = false,
+  abLoop,
 }) => {
+  const [preferRemaining, setPreferRemaining] = useState(showRemaining);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const latchTimerRef = useRef<number | null>(null);
   const [draggingPct, setDraggingPct] = useState<number | null>(null);
@@ -150,49 +155,104 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
       ? Math.max(0, Math.min(100, (displayedSec / safeDuration) * 100))
       : 0;
 
+  const aPct =
+    abLoop?.a !== null && abLoop?.a !== undefined && safeDuration > 0
+      ? Math.max(0, Math.min(100, (abLoop.a / safeDuration) * 100))
+      : null;
+  const bPct =
+    abLoop?.b !== null && abLoop?.b !== undefined && safeDuration > 0
+      ? Math.max(0, Math.min(100, (abLoop.b / safeDuration) * 100))
+      : null;
+
+  const trackEl = (
+    <div
+      ref={trackRef}
+      role="slider"
+      aria-label="Playback position"
+      aria-valuemin={0}
+      aria-valuemax={Math.round(safeDuration)}
+      aria-valuenow={Math.round(displayedSec)}
+      tabIndex={0}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
+      onPointerLeave={() => setHoverPct(null)}
+      className={`relative w-full ${compact ? 'h-5' : 'h-6'} flex items-center touch-none cursor-pointer group`}
+    >
+      {hoverPct !== null && safeDuration > 0 && (
+        <div
+          style={{ left: `${hoverPct * 100}%` }}
+          className="hidden md:block absolute -top-6 -translate-x-1/2 px-1.5 py-0.5 rounded bg-black/80 text-white text-[10px] font-medium tabular-nums pointer-events-none whitespace-nowrap border border-white/15"
+        >
+          {formatTime(hoverPct * safeDuration, formatMode)}
+        </div>
+      )}
+
+      <div className="relative w-full h-[4px] rounded-full bg-[var(--mica-seek-rail)] overflow-visible">
+        {aPct !== null && bPct !== null && bPct > aPct ? (
+          <div
+            style={{ left: `${aPct}%`, width: `${bPct - aPct}%` }}
+            className="absolute inset-y-0 rounded-full bg-amber-400/50 pointer-events-none"
+          />
+        ) : null}
+        <div
+          style={{ width: `${progressPct}%` }}
+          className={`h-full rounded-full ${cinemaAccent ? 'bg-[var(--mica-accent)]' : 'bg-[var(--mica-seek-fill)]'}`}
+        />
+        {aPct !== null ? (
+          <span
+            style={{ left: `${aPct}%` }}
+            className="absolute -top-1 w-1 h-3 rounded-full bg-amber-400 -translate-x-1/2 pointer-events-none"
+          />
+        ) : null}
+        {bPct !== null ? (
+          <span
+            style={{ left: `${bPct}%` }}
+            className="absolute -top-1 w-1 h-3 rounded-full bg-amber-400 -translate-x-1/2 pointer-events-none"
+          />
+        ) : null}
+        <div
+          style={{ left: `${progressPct}%` }}
+          className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[13px] h-[13px] rounded-full bg-white border-[1.5px] border-[var(--mica-accent)] shadow-sm pointer-events-none"
+        />
+      </div>
+    </div>
+  );
+
+  if (inline) {
+    return (
+      <div data-mica-seekbar="true" className="w-full select-none flex items-center gap-3">
+        <span className="text-[11px] font-medium tabular-nums text-white/90 shrink-0">
+          {formatTime(displayedSec, formatMode)}
+        </span>
+        <div className="flex-1 min-w-0">{trackEl}</div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            setPreferRemaining((r) => !r);
+          }}
+          title="Click to toggle remaining / total time"
+          className="text-[11px] font-medium tabular-nums text-white/90 hover:text-white shrink-0 cursor-pointer"
+        >
+          {preferRemaining
+            ? formatTime(Math.max(0, safeDuration - displayedSec), formatMode)
+            : formatTime(safeDuration, formatMode)}
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div data-mica-seekbar="true" className="w-full select-none">
-      <div
-        ref={trackRef}
-        role="slider"
-        aria-label="Playback position"
-        aria-valuemin={0}
-        aria-valuemax={Math.round(safeDuration)}
-        aria-valuenow={Math.round(displayedSec)}
-        tabIndex={0}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerCancel}
-        onPointerLeave={() => setHoverPct(null)}
-        className={`relative w-full ${compact ? 'h-5' : 'h-6'} flex items-center touch-none cursor-pointer group`}
-      >
-        {hoverPct !== null && safeDuration > 0 && (
-          <div
-            style={{ left: `${hoverPct * 100}%` }}
-            className="hidden md:block absolute -top-6 -translate-x-1/2 px-1.5 py-0.5 rounded bg-black/80 text-white text-[10px] font-medium tabular-nums pointer-events-none whitespace-nowrap border border-white/15"
-          >
-            {formatTime(hoverPct * safeDuration, formatMode)}
-          </div>
-        )}
-
-        <div className="relative w-full h-[4px] rounded-full bg-[var(--mica-seek-rail)] overflow-visible">
-          <div
-            style={{ width: `${progressPct}%` }}
-            className={`h-full rounded-full ${cinemaAccent ? 'bg-[var(--mica-accent)]' : 'bg-[var(--mica-seek-fill)]'}`}
-          />
-          <div
-            style={{ left: `${progressPct}%` }}
-            className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[13px] h-[13px] rounded-full bg-white border-[1.5px] border-[var(--mica-accent)] shadow-sm pointer-events-none"
-          />
-        </div>
-      </div>
+      {trackEl}
 
       {showTimes && (
         <div className={`flex items-center justify-between text-[11px] font-medium tabular-nums ${cinemaAccent ? 'text-white/90' : 'text-[var(--mica-text-secondary)]'}`}>
           <span>{formatTime(displayedSec, formatMode)}</span>
           <span>
-            {showRemaining
+            {preferRemaining
               ? formatTime(Math.max(0, safeDuration - displayedSec), formatMode)
               : formatTime(safeDuration, formatMode)}
           </span>

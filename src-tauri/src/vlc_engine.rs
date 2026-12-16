@@ -18,9 +18,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, LoadCursorW, RegisterClassW, SetWindowPos,
-    ShowWindow, CS_DBLCLKS, HWND_TOP, IDC_ARROW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
+    ShowWindow, CS_DBLCLKS, HWND_BOTTOM, IDC_ARROW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
     SW_SHOW, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEMOVE, WNDCLASSW, WS_CHILD,
-    WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_VISIBLE,
+    WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_DISABLED, WS_VISIBLE,
 };
 
 static VLC_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
@@ -58,6 +58,7 @@ pub struct VlcStateSnapshot {
     pub available: bool,
     pub active: bool,
     pub playing: bool,
+    pub ended: bool,
     pub time_ms: i64,
     pub duration_ms: i64,
     pub rate: f32,
@@ -76,6 +77,7 @@ impl Default for VlcStateSnapshot {
             available: false,
             active: false,
             playing: false,
+            ended: false,
             time_ms: 0,
             duration_ms: 0,
             rate: 1.0,
@@ -125,6 +127,15 @@ type FnVideoSetScale = unsafe extern "C" fn(*mut c_void, f32);
 type FnTrackDescListRelease = unsafe extern "C" fn(*mut LibvlcTrackDescription);
 type FnPlayerAddSlave =
     unsafe extern "C" fn(*mut c_void, c_int, *const c_char, bool) -> c_int;
+type FnVideoSetMouseInput = unsafe extern "C" fn(*mut c_void, c_uint);
+type FnVideoSetKeyInput = unsafe extern "C" fn(*mut c_void, c_uint);
+type FnVideoSetCropGeometry = unsafe extern "C" fn(*mut c_void, *const c_char);
+type FnVideoSetAdjustInt = unsafe extern "C" fn(*mut c_void, c_uint, c_int);
+type FnVideoSetAdjustFloat = unsafe extern "C" fn(*mut c_void, c_uint, f32);
+type FnAudioEqNewFromPreset = unsafe extern "C" fn(c_uint) -> *mut c_void;
+type FnPlayerSetEq = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int;
+type FnAudioEqRelease = unsafe extern "C" fn(*mut c_void);
+type FnPlayerGetState = unsafe extern "C" fn(*mut c_void) -> c_int;
 
 struct VlcApi {
     _core_lib: Option<Library>,
@@ -162,6 +173,15 @@ struct VlcApi {
     libvlc_video_set_scale: FnVideoSetScale,
     libvlc_track_description_list_release: FnTrackDescListRelease,
     libvlc_media_player_add_slave: FnPlayerAddSlave,
+    libvlc_video_set_mouse_input: Option<FnVideoSetMouseInput>,
+    libvlc_video_set_key_input: Option<FnVideoSetKeyInput>,
+    libvlc_video_set_crop_geometry: Option<FnVideoSetCropGeometry>,
+    libvlc_video_set_adjust_int: Option<FnVideoSetAdjustInt>,
+    libvlc_video_set_adjust_float: Option<FnVideoSetAdjustFloat>,
+    libvlc_audio_equalizer_new_from_preset: Option<FnAudioEqNewFromPreset>,
+    libvlc_media_player_set_equalizer: Option<FnPlayerSetEq>,
+    libvlc_audio_equalizer_release: Option<FnAudioEqRelease>,
+    libvlc_media_player_get_state: Option<FnPlayerGetState>,
 }
 
 fn find_vlc_runtime_dir(resource_dir: Option<&Path>) -> Option<PathBuf> {
@@ -287,6 +307,42 @@ impl VlcApi {
                 b"libvlc_media_player_add_slave\0",
                 FnPlayerAddSlave
             ),
+            libvlc_video_set_mouse_input: vlc_lib
+                .get::<FnVideoSetMouseInput>(b"libvlc_video_set_mouse_input\0")
+                .ok()
+                .map(|s| *s),
+            libvlc_video_set_key_input: vlc_lib
+                .get::<FnVideoSetKeyInput>(b"libvlc_video_set_key_input\0")
+                .ok()
+                .map(|s| *s),
+            libvlc_video_set_crop_geometry: vlc_lib
+                .get::<FnVideoSetCropGeometry>(b"libvlc_video_set_crop_geometry\0")
+                .ok()
+                .map(|s| *s),
+            libvlc_video_set_adjust_int: vlc_lib
+                .get::<FnVideoSetAdjustInt>(b"libvlc_video_set_adjust_int\0")
+                .ok()
+                .map(|s| *s),
+            libvlc_video_set_adjust_float: vlc_lib
+                .get::<FnVideoSetAdjustFloat>(b"libvlc_video_set_adjust_float\0")
+                .ok()
+                .map(|s| *s),
+            libvlc_audio_equalizer_new_from_preset: vlc_lib
+                .get::<FnAudioEqNewFromPreset>(b"libvlc_audio_equalizer_new_from_preset\0")
+                .ok()
+                .map(|s| *s),
+            libvlc_media_player_set_equalizer: vlc_lib
+                .get::<FnPlayerSetEq>(b"libvlc_media_player_set_equalizer\0")
+                .ok()
+                .map(|s| *s),
+            libvlc_audio_equalizer_release: vlc_lib
+                .get::<FnAudioEqRelease>(b"libvlc_audio_equalizer_release\0")
+                .ok()
+                .map(|s| *s),
+            libvlc_media_player_get_state: vlc_lib
+                .get::<FnPlayerGetState>(b"libvlc_media_player_get_state\0")
+                .ok()
+                .map(|s| *s),
             _core_lib: core_lib,
             _vlc_lib: vlc_lib,
         };
@@ -363,7 +419,7 @@ impl VlcController {
                 Default::default(),
                 class_name,
                 w!("MICA Cinema"),
-                WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+                WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_DISABLED,
                 0,
                 0,
                 0,
@@ -472,6 +528,12 @@ impl VlcController {
             if child != 0 {
                 (api.libvlc_media_player_set_hwnd)(player, child as *mut c_void);
             }
+            if let Some(f) = api.libvlc_video_set_mouse_input {
+                f(player, 0);
+            }
+            if let Some(f) = api.libvlc_video_set_key_input {
+                f(player, 0);
+            }
 
             if (api.libvlc_media_player_play)(player) != 0 {
                 (api.libvlc_media_player_release)(player);
@@ -513,7 +575,7 @@ impl VlcController {
                     } else {
                         let _ = SetWindowPos(
                             hwnd,
-                            HWND_TOP,
+                            HWND_BOTTOM,
                             x,
                             y,
                             w,
@@ -635,7 +697,21 @@ impl VlcController {
                     if let Some(ratio) = arg_str {
                         if ratio == "auto" || ratio == "fit" {
                             (api.libvlc_video_set_aspect_ratio)(p, ptr::null());
+                            if let Some(crop) = api.libvlc_video_set_crop_geometry {
+                                crop(p, ptr::null());
+                            }
+                            (api.libvlc_video_set_scale)(p, 0.0);
+                        } else if ratio == "fill" {
+                            (api.libvlc_video_set_aspect_ratio)(p, ptr::null());
+                            if let Ok(cs) = CString::new("16:9") {
+                                if let Some(crop) = api.libvlc_video_set_crop_geometry {
+                                    crop(p, cs.as_ptr());
+                                }
+                            }
                         } else if let Ok(cs) = CString::new(ratio) {
+                            if let Some(crop) = api.libvlc_video_set_crop_geometry {
+                                crop(p, ptr::null());
+                            }
                             (api.libvlc_video_set_aspect_ratio)(p, cs.as_ptr());
                         }
                     }
@@ -643,6 +719,36 @@ impl VlcController {
                 "set_scale" => {
                     if let Some(scale) = arg_num {
                         (api.libvlc_video_set_scale)(p, scale as f32);
+                    }
+                }
+                "set_brightness" => {
+                    if let Some(pct) = arg_num {
+                        if let (Some(adj_int), Some(adj_flt)) =
+                            (api.libvlc_video_set_adjust_int, api.libvlc_video_set_adjust_float)
+                        {
+                            // option 0 = libvlc_adjust_Enable, option 2 = libvlc_adjust_Brightness (0.0..2.0, default 1.0)
+                            adj_int(p, 0, 1);
+                            adj_flt(p, 2, (pct as f32 / 100.0).clamp(0.2, 2.0));
+                        }
+                    }
+                }
+                "set_equalizer" => {
+                    if let Some(preset_id) = arg_num {
+                        if let Some(set_eq) = api.libvlc_media_player_set_equalizer {
+                            let idx = preset_id as i32;
+                            if idx <= 0 {
+                                let _ = set_eq(p, ptr::null_mut());
+                            } else if let (Some(new_eq), Some(rel_eq)) = (
+                                api.libvlc_audio_equalizer_new_from_preset,
+                                api.libvlc_audio_equalizer_release,
+                            ) {
+                                let eq = new_eq((idx - 1) as c_uint);
+                                if !eq.is_null() {
+                                    let _ = set_eq(p, eq);
+                                    rel_eq(eq);
+                                }
+                            }
+                        }
                     }
                 }
                 _ => {}
@@ -664,6 +770,10 @@ impl VlcController {
         let p = inner.player;
         unsafe {
             let playing = (api.libvlc_media_player_is_playing)(p) != 0;
+            let ended = api
+                .libvlc_media_player_get_state
+                .map(|f| f(p) == 6)
+                .unwrap_or(false);
             let time_ms = (api.libvlc_media_player_get_time)(p).max(0);
             let duration_ms = (api.libvlc_media_player_get_length)(p).max(0);
             let rate = (api.libvlc_media_player_get_rate)(p);
@@ -715,6 +825,7 @@ impl VlcController {
                 available: true,
                 active: true,
                 playing,
+                ended,
                 time_ms,
                 duration_ms,
                 rate,

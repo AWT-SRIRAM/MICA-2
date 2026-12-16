@@ -10,6 +10,7 @@ import {
   Loader2,
   Moon,
   Play,
+  Radio,
   Search,
   Smile,
   Sparkles,
@@ -33,6 +34,7 @@ import {
 
 const MICA_PILLS = [
   { id: 'Home', label: 'Home', query: '', icon: Home },
+  { id: 'Radio', label: 'Live Radio', query: '__radio__', icon: Radio },
   { id: 'Top Hits', label: 'Top Hits', query: '__top_hits__', icon: Flame },
   { id: 'Playlists', label: 'Playlists', query: '__playlists__', icon: ListMusic },
   { id: 'For You', label: 'For You', query: 'Anirudh AR Rahman Tamil', icon: Sparkles },
@@ -115,6 +117,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
     rightPanelOpen,
     currentTrack,
     playTrack,
+    setActiveView,
     playRandomTamilSong,
     likedOnlinePlaylistKeys,
     savingOnlinePlaylistKeys,
@@ -269,6 +272,10 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
   }, [activePill, loadChipRecommendations]);
 
   const handleSelectPill = (id: string) => {
+    if (id === 'Radio') {
+      setActiveView('radio');
+      return;
+    }
     setActivePill(id);
     setSelectedOnlinePlaylist(null);
   };

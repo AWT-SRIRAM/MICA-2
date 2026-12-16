@@ -9,6 +9,7 @@ import { platformAdapter } from './platform/adapter';
 import {
   MicaLibraryDockIcon,
   MicaMusicDockIcon,
+  MicaRadioIcon,
   MicaSearchDockIcon,
   MicaSearchIcon,
   MicaSettingsIcon,
@@ -307,6 +308,7 @@ const MicaShell: React.FC = () => {
                 {(
                   [
                     { id: 'home', label: 'Music', icon: MicaMusicDockIcon },
+                    { id: 'radio', label: 'Radio', icon: MicaRadioIcon },
                     { id: 'search', label: 'Search', icon: MicaSearchDockIcon },
                     ...(platformAdapter.isDesktop
                       ? [{ id: 'local-cinema' as ActiveView, label: 'Local Videos', icon: MicaVideoDockIcon }]
@@ -320,9 +322,7 @@ const MicaShell: React.FC = () => {
                   const active =
                     item.id === 'library'
                       ? activeView === 'library' || activeView === 'jam'
-                      : item.id === 'home'
-                        ? activeView === 'home' || activeView === 'radio'
-                        : activeView === item.id;
+                      : activeView === item.id;
                   return (
                     <button
                       key={item.id}

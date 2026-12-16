@@ -696,6 +696,11 @@ export default {
 
       if (!res) return applyShieldHeaders(Response.json({ error: 'Upstream unavailable' }, { status: 502 }), strippedCount);
 
+      if (!res.ok && target.hostname.includes('bitgravity.com') && target.pathname.includes('pbaudio051')) {
+        target = new URL('https://radio.wavespb.com/live/eef8fc0421c2cc48/eef8fc0421c2cc48.m3u8');
+        res = await fetchWithRetry(target.toString());
+      }
+
       const contentType = res.headers.get('content-type') || '';
       if (
         url.pathname === '/api/music/stream' &&
@@ -935,7 +940,7 @@ export default {
           language: 'Tamil',
           durationSec: 0,
           artworkUrl: '/kodai-fm-logo.png',
-          streamUrl: '/api/music/stream?url=' + encodeURIComponent('https://air.pc.cdn.bitgravity.com/air/live/pbaudio051/chunklist.m3u8'),
+          streamUrl: 'https://air.pc.cdn.bitgravity.com/air/live/pbaudio051/chunklist.m3u8',
           isHls: true,
           isLive: true,
           bitrate: 'Live HLS',
