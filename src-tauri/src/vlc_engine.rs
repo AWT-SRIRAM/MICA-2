@@ -10,9 +10,20 @@ use windows::core::w;
 #[cfg(windows)]
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 #[cfg(windows)]
-use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_DIFF};
-#[cfg(windows)]
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, SetDllDirectoryW};
+
+#[cfg(windows)]
+extern "system" {
+    fn CreateRectRgn(x1: c_int, y1: c_int, x2: c_int, y2: c_int) -> *mut c_void;
+    fn CombineRgn(
+        hrgn_dst: *mut c_void,
+        hrgn_src1: *mut c_void,
+        hrgn_src2: *mut c_void,
+        i_mode: c_int,
+    ) -> c_int;
+    fn DeleteObject(ho: *mut c_void) -> c_int;
+    fn SetWindowRgn(h_wnd: *mut c_void, h_rgn: *mut c_void, b_redraw: c_int) -> c_int;
+}
 #[cfg(windows)]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
@@ -620,16 +631,17 @@ impl VlcController {
                             SWP_NOACTIVATE | SWP_SHOWWINDOW,
                         );
                         let rgn = CreateRectRgn(0, 0, w, h);
-                        if !rgn.is_invalid() {
+                        if !rgn.is_null() {
+                            const RGN_DIFF_MODE: c_int = 4;
                             for (cx, cy, cw, ch) in &cut_tuples {
                                 let cut = CreateRectRgn(*cx, *cy, cx + cw, cy + ch);
-                                if !cut.is_invalid() {
-                                    let _ = CombineRgn(Some(rgn), Some(rgn), Some(cut), RGN_DIFF);
-                                    let _ = DeleteObject(cut.into());
+                                if !cut.is_null() {
+                                    CombineRgn(rgn, rgn, cut, RGN_DIFF_MODE);
+                                    DeleteObject(cut);
                                 }
                             }
-                            if SetWindowRgn(hwnd, Some(rgn), true) == 0 {
-                                let _ = DeleteObject(rgn.into());
+                            if SetWindowRgn(hwnd.0, rgn, 1) == 0 {
+                                DeleteObject(rgn);
                             }
                         }
                         inner.last_viewport = Some(next);

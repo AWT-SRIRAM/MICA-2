@@ -1,6 +1,6 @@
 [package]
 name = "mica-desktop"
-version = "1.2.11"
+version = "1.2.12"
 description = "MICA Windows 10/11 Desktop Media Player (Tauri v2 + Rust + libmpv + SQLite + SMTC + Shield WebView2)"
 authors = ["Sriram S <AWT-SRIRAM>"]
 license = "MIT"
