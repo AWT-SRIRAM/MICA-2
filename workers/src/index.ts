@@ -845,34 +845,40 @@ export default {
     if (url.pathname === '/api/music/playlists' && request.method === 'GET') {
       const q = (url.searchParams.get('q') || '').trim();
       if (!q) return applyShieldHeaders(Response.json({ playlists: getCuratedPlaylists() }));
-      try {
-        const res = await fetch(
-          `https://saavn.sumit.co/api/search/playlists?query=${encodeURIComponent(q)}&limit=12`,
-          { signal: AbortSignal.timeout(4500) }
-        );
-        const json = (await res.json()) as { data?: { results?: Array<Record<string, unknown>> } };
-        const items = Array.isArray(json?.data?.results) ? json.data.results : [];
-        const playlists = items.map((item) => {
-          const id = String(item.id || '');
-          const title = decodeHtml(String(item.name || item.title || 'Playlist'));
-          const imgs = Array.isArray(item.image)
-            ? (item.image as Array<{ url?: string; link?: string }>)
-            : [];
-          const rawArt = imgs[imgs.length - 1]?.url || imgs[imgs.length - 1]?.link || '';
-          return {
-            id,
-            key: `id:${id.toLowerCase()}`,
-            title,
-            subtitle: decodeHtml(String(item.subtitle || 'Playlist')),
-            coverUrl: rawArt ? `/api/music/artwork?url=${encodeURIComponent(rawArt.replace(/^http:\/\//i, 'https://'))}` : '',
-            searchQuery: title,
-            songCount: Number(item.songCount) || 40,
-          };
-        });
-        return applyShieldHeaders(Response.json({ playlists }));
-      } catch {
-        return applyShieldHeaders(Response.json({ playlists: [] }));
+      const mirrors = [
+        `https://jiosaavn-api-privatecvc2.vercel.app/search/playlists?query=${encodeURIComponent(q)}&limit=12`,
+        `https://saavn.sumit.co/api/search/playlists?query=${encodeURIComponent(q)}&limit=12`,
+      ];
+      for (const target of mirrors) {
+        try {
+          const res = await fetch(target, { signal: AbortSignal.timeout(4500) });
+          if (!res.ok) continue;
+          const json = (await res.json()) as { data?: { results?: Array<Record<string, unknown>> } };
+          const items = Array.isArray(json?.data?.results) ? json.data.results : [];
+          if (items.length === 0) continue;
+          const playlists = items.map((item) => {
+            const id = String(item.id || '');
+            const title = decodeHtml(String(item.name || item.title || 'Playlist'));
+            const imgs = Array.isArray(item.image)
+              ? (item.image as Array<{ url?: string; link?: string }>)
+              : [];
+            const rawArt = imgs[imgs.length - 1]?.url || imgs[imgs.length - 1]?.link || '';
+            return {
+              id,
+              key: `id:${id.toLowerCase()}`,
+              title,
+              subtitle: decodeHtml(String(item.subtitle || 'Playlist')),
+              coverUrl: rawArt ? `/api/music/artwork?url=${encodeURIComponent(rawArt.replace(/^http:\/\//i, 'https://'))}` : '',
+              searchQuery: title,
+              songCount: Number(item.songCount) || 40,
+            };
+          });
+          return applyShieldHeaders(Response.json({ playlists }));
+        } catch {
+          // try next mirror
+        }
       }
+      return applyShieldHeaders(Response.json({ playlists: [] }));
     }
 
     if (url.pathname === '/api/music/playlist' && request.method === 'GET') {
@@ -881,20 +887,23 @@ export default {
       const limit = Math.min(100, Math.max(10, Number(url.searchParams.get('limit')) || 50));
       let collected: EdgeTrack[] = [];
       if (id) {
-        try {
-          const res = await fetch(
-            `https://saavn.sumit.co/api/playlists?id=${encodeURIComponent(id)}&limit=100`,
-            { signal: AbortSignal.timeout(5000) }
-          );
-          if (res.ok) {
+        const plMirrors = [
+          `https://jiosaavn-api-privatecvc2.vercel.app/playlists?id=${encodeURIComponent(id)}&limit=100`,
+          `https://saavn.sumit.co/api/playlists?id=${encodeURIComponent(id)}&limit=100`,
+        ];
+        for (const target of plMirrors) {
+          try {
+            const res = await fetch(target, { signal: AbortSignal.timeout(5000) });
+            if (!res.ok) continue;
             const json = (await res.json()) as { data?: { songs?: Array<Record<string, unknown>> } };
             const songs = Array.isArray(json?.data?.songs) ? json.data.songs : [];
             collected = dedupeEdgeTracks(
               songs.map(mapSumitSong).filter((t): t is EdgeTrack => Boolean(t))
             );
+            if (collected.length > 0) break;
+          } catch {
+            // try next mirror
           }
-        } catch {
-          // fallback below
         }
       }
       if (collected.length < limit) {
