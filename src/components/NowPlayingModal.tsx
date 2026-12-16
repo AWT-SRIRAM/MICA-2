@@ -302,7 +302,7 @@ export const NowPlayingModal: React.FC = () => {
             }}
             className={`touch-none relative w-[min(82vw,360px)] max-h-[38vh] lg:w-[min(36vh,380px)] xl:w-[min(42vh,440px)] aspect-square rounded-2xl sm:rounded-3xl overflow-hidden border border-white/15 shrink-0 ${
               swipeAnim === 'next' ? 'mica-slide-in-right' : swipeAnim === 'prev' ? 'mica-slide-in-left' : ''
-            } ${isPlaying ? 'mica-art-breathe' : 'scale-[0.92] opacity-90 shadow-[0_12px_36px_rgba(0,0,0,0.45)]'}`}
+            } ${isPlaying ? 'scale-100 shadow-[0_24px_70px_rgba(0,0,0,0.6)]' : 'scale-[0.92] opacity-90 shadow-[0_12px_36px_rgba(0,0,0,0.45)]'}`}
           >
             <TrackArtwork
               src={currentTrack.artworkUrl}
