@@ -1895,32 +1895,48 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const curFavs = await loadFavorites();
         const favIds = new Set(curFavs.map((t) => t.id));
-        const favByTitle = new Map<string, Track>();
+        const favByNormTitle = new Map<string, Track>();
         for (const t of curFavs) {
-          favByTitle.set(`${(t.title || '').trim().toLowerCase()}::${(t.artist || '').trim().toLowerCase()}`, t);
+          const norm = (t.title || '').trim().toLowerCase().replace(/\s+/g, ' ');
+          if (!norm) continue;
+          const prev = favByNormTitle.get(norm);
+          if (!prev) {
+            favByNormTitle.set(norm, t);
+          } else {
+            const tRich = t.artist && t.artist !== 'MICA' && t.artist !== 'Opened files';
+            const pRich = prev.artist && prev.artist !== 'MICA' && prev.artist !== 'Opened files';
+            if (tRich && !pRich) {
+              await toggleFavoriteTrack(prev);
+              favIds.delete(prev.id);
+              favByNormTitle.set(norm, t);
+            } else {
+              await toggleFavoriteTrack(t);
+              favIds.delete(t.id);
+            }
+          }
         }
         for (const entry of Object.values(snap.liked || {})) {
           if (!entry?.track?.id) continue;
           const t = entry.track;
-          const titleKey = `${(t.title || '').trim().toLowerCase()}::${(t.artist || '').trim().toLowerCase()}`;
+          const norm = (t.title || '').trim().toLowerCase().replace(/\s+/g, ' ');
+          const existing = norm ? favByNormTitle.get(norm) : undefined;
           if (entry.active) {
             recordLikedState(t, true, entry.updatedAt || Date.now());
-            if (!favIds.has(t.id) && !favByTitle.has(titleKey)) {
+            if (!favIds.has(t.id) && !existing) {
               await toggleFavoriteTrack(t);
               favIds.add(t.id);
-              favByTitle.set(titleKey, t);
+              if (norm) favByNormTitle.set(norm, t);
             }
           } else {
             recordLikedState(t, false, entry.updatedAt || Date.now());
-            const matchByTitle = favByTitle.get(titleKey);
             if (favIds.has(t.id)) {
               await toggleFavoriteTrack(t);
               favIds.delete(t.id);
-              favByTitle.delete(titleKey);
-            } else if (matchByTitle) {
-              await toggleFavoriteTrack(matchByTitle);
-              favIds.delete(matchByTitle.id);
-              favByTitle.delete(titleKey);
+              if (norm) favByNormTitle.delete(norm);
+            } else if (existing) {
+              await toggleFavoriteTrack(existing);
+              favIds.delete(existing.id);
+              if (norm) favByNormTitle.delete(norm);
             }
           }
         }
