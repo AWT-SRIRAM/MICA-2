@@ -820,7 +820,7 @@ export const DesktopCinemaView: React.FC = () => {
         if (isVideoFullscreen || isFullscreen) {
           const cutouts = collectCutouts(0, 0, dpr);
           void platformAdapter
-            .invokeDesktop('vlc_set_viewport', { x: 0, y: 0, w: maxW, h: maxH, cutouts })
+            .invokeDesktop('vlc_set_viewport', { x: 0, y: 0, w: maxW, h: maxH, cornerRadius: 0, cutouts })
             .catch(() => {});
           return;
         }
@@ -835,9 +835,10 @@ export const DesktopCinemaView: React.FC = () => {
         const w = Math.min(Math.round(rect.width * dpr), Math.max(32, maxW - x));
         const h = Math.min(Math.round(rect.height * dpr), Math.max(32, maxH - y));
         if (w < 32 || h < 32) return;
+        const cornerRadius = Math.round(16 * dpr);
         const cutouts = collectCutouts(x, y, dpr);
         void platformAdapter
-          .invokeDesktop('vlc_set_viewport', { x, y, w, h, cutouts })
+          .invokeDesktop('vlc_set_viewport', { x, y, w, h, cornerRadius, cutouts })
           .catch(() => {});
       });
     };
@@ -2462,24 +2463,8 @@ export const DesktopCinemaView: React.FC = () => {
                   <div className="text-xs font-semibold text-white/95 truncate">{activeVideo.title}</div>
                 </div>
 
-                {/* Exact Center (7 Controls): Shuffle · Prev · -10s · (Play/Pause Ring) · +10s · Next · Repeat */}
+                {/* Center (5 Controls): Prev · -10s · (Play/Pause Ring) · +10s · Next */}
                 <div className="flex items-center justify-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      setShuffleVideos((s) => {
-                        showFeedback(!s ? 'Shuffle ON' : 'Shuffle OFF');
-                        return !s;
-                      });
-                    }}
-                    title="Shuffle"
-                    className={`mica-no-touch-mark w-8 h-8 rounded-lg flex items-center justify-center hover:bg-white/15 cursor-pointer ${
-                      shuffleVideos ? 'bg-white/15 text-white' : 'text-white/75'
-                    }`}
-                  >
-                    <MicaShuffleIcon size={16} />
-                  </button>
                   <button
                     type="button"
                     onClick={(e) => {
@@ -2534,23 +2519,6 @@ export const DesktopCinemaView: React.FC = () => {
                     className="mica-no-touch-mark w-8 h-8 rounded-lg flex items-center justify-center text-white/90 hover:bg-white/15 cursor-pointer"
                   >
                     <MicaNextIcon size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      setRepeatMode((r) => {
-                        const next = r === 'off' ? 'all' : r === 'all' ? 'one' : 'off';
-                        showFeedback(`Repeat: ${next.toUpperCase()}`);
-                        return next;
-                      });
-                    }}
-                    title="Repeat / Loop"
-                    className={`mica-no-touch-mark w-8 h-8 rounded-lg flex items-center justify-center hover:bg-white/15 cursor-pointer ${
-                      repeatMode !== 'off' ? 'bg-white/15 text-white' : 'text-white/75'
-                    }`}
-                  >
-                    <MicaLoopIcon size={16} />
                   </button>
                 </div>
 

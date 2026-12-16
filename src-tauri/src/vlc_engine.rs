@@ -15,6 +15,14 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleW, SetDllDirectoryW};
 #[cfg(windows)]
 extern "system" {
     fn CreateRectRgn(x1: c_int, y1: c_int, x2: c_int, y2: c_int) -> *mut c_void;
+    fn CreateRoundRectRgn(
+        x1: c_int,
+        y1: c_int,
+        x2: c_int,
+        y2: c_int,
+        w: c_int,
+        h: c_int,
+    ) -> *mut c_void;
     fn CombineRgn(
         hrgn_dst: *mut c_void,
         hrgn_src1: *mut c_void,
@@ -380,7 +388,7 @@ struct VlcInner {
     player: *mut c_void,
     child_hwnd: isize,
     #[allow(dead_code)]
-    last_viewport: Option<(i32, i32, i32, i32, Vec<(i32, i32, i32, i32)>)>,
+    last_viewport: Option<(i32, i32, i32, i32, i32, Vec<(i32, i32, i32, i32)>)>,
     #[allow(dead_code)]
     viewport_visible: bool,
 }
@@ -597,7 +605,7 @@ impl VlcController {
         }
     }
 
-    pub fn set_viewport(&self, x: i32, y: i32, w: i32, h: i32, cutouts: Vec<VlcCutoutRect>) {
+    pub fn set_viewport(&self, x: i32, y: i32, w: i32, h: i32, corner_radius: i32, cutouts: Vec<VlcCutoutRect>) {
         #[cfg(windows)]
         if let Ok(mut inner) = self.inner.lock() {
             if inner.child_hwnd != 0 {
@@ -612,12 +620,13 @@ impl VlcController {
                     } else if w < 32 || h < 32 {
                         return;
                     } else {
+                        let cr = corner_radius.max(0);
                         let cut_tuples: Vec<(i32, i32, i32, i32)> = cutouts
                             .iter()
                             .filter(|c| c.w > 0 && c.h > 0)
                             .map(|c| (c.x, c.y, c.w, c.h))
                             .collect();
-                        let next = (x, y, w, h, cut_tuples.clone());
+                        let next = (x, y, w, h, cr, cut_tuples.clone());
                         if inner.viewport_visible && inner.last_viewport.as_ref() == Some(&next) {
                             return;
                         }
@@ -630,7 +639,11 @@ impl VlcController {
                             h,
                             SWP_NOACTIVATE | SWP_SHOWWINDOW,
                         );
-                        let rgn = CreateRectRgn(0, 0, w, h);
+                        let rgn = if cr > 0 {
+                            CreateRoundRectRgn(0, 0, w + 1, h + 1, cr * 2, cr * 2)
+                        } else {
+                            CreateRectRgn(0, 0, w, h)
+                        };
                         if !rgn.is_null() {
                             const RGN_DIFF_MODE: c_int = 4;
                             for (cx, cy, cw, ch) in &cut_tuples {
@@ -651,7 +664,7 @@ impl VlcController {
             }
         }
         #[cfg(not(windows))]
-        let _ = (x, y, w, h, cutouts);
+        let _ = (x, y, w, h, corner_radius, cutouts);
     }
 
     pub fn stop(&self) {
