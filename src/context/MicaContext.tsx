@@ -50,6 +50,7 @@ import {
   getStoredSyncUsername,
   mergeCloudSync,
   normalizeSyncUsername,
+  recordLikedState,
   setStoredSyncUsername,
   type UsernameSyncSnapshot,
 } from '../storage/cloudSyncAdapter';
@@ -1217,6 +1218,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const toggleFavorite = useCallback(
     async (track: Track) => {
       const nowFav = await toggleFavoriteTrack(track);
+      recordLikedState(track, nowFav);
       if (nowFav) {
         recordTamilSignal('like_song', { track });
       }
@@ -1891,22 +1893,33 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const curFavs = await loadFavorites();
         const favIds = new Set(curFavs.map((t) => t.id));
-        const favByTitle = new Set(
-          curFavs.map((t) => `${(t.title || '').trim().toLowerCase()}::${(t.artist || '').trim().toLowerCase()}`)
-        );
+        const favByTitle = new Map<string, Track>();
+        for (const t of curFavs) {
+          favByTitle.set(`${(t.title || '').trim().toLowerCase()}::${(t.artist || '').trim().toLowerCase()}`, t);
+        }
         for (const entry of Object.values(snap.liked || {})) {
           if (!entry?.track?.id) continue;
           const t = entry.track;
           const titleKey = `${(t.title || '').trim().toLowerCase()}::${(t.artist || '').trim().toLowerCase()}`;
           if (entry.active) {
+            recordLikedState(t, true, entry.updatedAt || Date.now());
             if (!favIds.has(t.id) && !favByTitle.has(titleKey)) {
               await toggleFavoriteTrack(t);
               favIds.add(t.id);
-              favByTitle.add(titleKey);
+              favByTitle.set(titleKey, t);
             }
-          } else if (favIds.has(t.id)) {
-            await toggleFavoriteTrack(t);
-            favIds.delete(t.id);
+          } else {
+            recordLikedState(t, false, entry.updatedAt || Date.now());
+            const matchByTitle = favByTitle.get(titleKey);
+            if (favIds.has(t.id)) {
+              await toggleFavoriteTrack(t);
+              favIds.delete(t.id);
+              favByTitle.delete(titleKey);
+            } else if (matchByTitle) {
+              await toggleFavoriteTrack(matchByTitle);
+              favIds.delete(matchByTitle.id);
+              favByTitle.delete(titleKey);
+            }
           }
         }
         const curPls = await loadPlaylists();
@@ -2021,7 +2034,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setSyncStatusText(`Synced @${user} · ${activeLiked} Liked · ${activePls} Playlists`);
         })
         .catch(() => {});
-    }, 1500);
+    }, 400);
     return () => window.clearTimeout(t);
   }, [favorites, history, playlists, syncUsername]);
 

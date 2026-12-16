@@ -68,6 +68,33 @@ export function registerCloudSyncAdapter(adapter: CloudSyncAdapter): void {
 
 export const SYNC_WORKER_BASE = 'https://mica-gateway.tgbsri2006.workers.dev';
 const SYNC_USER_KEY = 'mica:sync-username';
+const SYNC_LIKED_META_KEY = 'mica:sync-liked-meta';
+
+interface LikedMetaEntry {
+  track: Track;
+  active: boolean;
+  updatedAt: number;
+}
+
+export function getLikedSyncMeta(): Record<string, LikedMetaEntry> {
+  try {
+    const raw = localStorage.getItem(SYNC_LIKED_META_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, LikedMetaEntry>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function recordLikedState(track: Track, active: boolean, updatedAt = Date.now()): void {
+  if (!isSyncableOnlineTrack(track)) return;
+  try {
+    const meta = getLikedSyncMeta();
+    meta[canonicalTrackKey(track)] = { track, active, updatedAt };
+    localStorage.setItem(SYNC_LIKED_META_KEY, JSON.stringify(meta));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export interface CanonicalSyncLikedItem {
   track: Track;
@@ -155,10 +182,20 @@ export function buildSyncPayload(
   history: HistoryEntry[],
 ): Omit<UsernameSyncSnapshot, 'username' | 'updatedAt'> {
   const now = Date.now();
+  const meta = getLikedSyncMeta();
   const liked: Record<string, CanonicalSyncLikedItem> = {};
+  const activeKeys = new Set<string>();
   for (const t of favorites) {
     if (!isSyncableOnlineTrack(t)) continue;
-    liked[canonicalTrackKey(t)] = { track: t, active: true, updatedAt: now };
+    const key = canonicalTrackKey(t);
+    activeKeys.add(key);
+    const ts = meta[key]?.active ? meta[key].updatedAt : now;
+    liked[key] = { track: t, active: true, updatedAt: ts };
+  }
+  for (const [key, entry] of Object.entries(meta)) {
+    if (!activeKeys.has(key) && entry && !entry.active && entry.track) {
+      liked[key] = { track: entry.track, active: false, updatedAt: entry.updatedAt || now };
+    }
   }
   const plMap: Record<string, CanonicalSyncPlaylist> = {};
   for (const pl of playlists) {
