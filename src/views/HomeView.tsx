@@ -288,6 +288,37 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
           return bMatch - aMatch;
         });
         setFeaturedPlaylists(sortedPlaylists);
+        // Hydrate unique matching cover artwork for curated playlists so covers don't duplicate/mismatch chart tracks
+        const curatedToHydrate = sortedPlaylists.filter((pl) => pl.id.startsWith('curated:'));
+        if (curatedToHydrate.length > 0) {
+          const usedCovers = new Set(
+            sortedPlaylists.filter((pl) => !pl.id.startsWith('curated:') && pl.coverUrl).map((pl) => pl.coverUrl)
+          );
+          void Promise.all(
+            curatedToHydrate.map(async (pl) => {
+              try {
+                const r = await fetch(`/api/music/search?q=${encodeURIComponent(pl.searchQuery)}&limit=5`);
+                if (!r.ok) return null;
+                const d = (await r.json()) as { tracks?: Track[] };
+                const tracks = Array.isArray(d.tracks) ? d.tracks : [];
+                const pick = tracks.find((t) => t.artworkUrl && !usedCovers.has(t.artworkUrl)) || tracks.find((t) => Boolean(t.artworkUrl));
+                if (pick?.artworkUrl) {
+                  usedCovers.add(pick.artworkUrl);
+                  return { id: pl.id, coverUrl: pick.artworkUrl };
+                }
+                return null;
+              } catch {
+                return null;
+              }
+            })
+          ).then((updates) => {
+            if (!active) return;
+            const byId = new Map(updates.filter((u): u is NonNullable<typeof u> => Boolean(u)).map((u) => [u.id, u.coverUrl]));
+            if (byId.size > 0) {
+              setFeaturedPlaylists((prev) => prev.map((pl) => (byId.has(pl.id) ? { ...pl, coverUrl: byId.get(pl.id)! } : pl)));
+            }
+          });
+        }
       })
       .catch(() => {})
       .finally(() => {

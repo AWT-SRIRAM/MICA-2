@@ -2027,11 +2027,29 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
             );
             for (const q of queries) {
               const r = await fetch(
-                resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(q)}&limit=1`)
+                resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(q)}&limit=5`)
               );
               if (!r.ok) continue;
               const d = (await r.json()) as { tracks?: Track[] };
-              const hit = d?.tracks?.[0];
+              const candidates = Array.isArray(d?.tracks) ? d.tracks : [];
+              if (candidates.length === 0) continue;
+              const targetBase = stripBaseTitle(cleanTitle);
+              const targetArtist = artistHint.toLowerCase();
+              let best: Track | null = null;
+              let bestScore = -1;
+              for (const c of candidates) {
+                if (!c?.artworkUrl) continue;
+                const cBase = stripBaseTitle(c.title || '');
+                let score = 0;
+                if (cBase === targetBase) score += 10;
+                else if (cBase.includes(targetBase) || targetBase.includes(cBase)) score += 5;
+                if (targetArtist && (c.artist || '').toLowerCase().includes(targetArtist)) score += 4;
+                if (score > bestScore) {
+                  bestScore = score;
+                  best = c;
+                }
+              }
+              const hit = best || candidates.find((c) => Boolean(c?.artworkUrl)) || candidates[0];
               if (hit && ((hit.artworkUrl && !t.artworkUrl?.trim()) || ((hit.durationSec || 0) > 0 && (!t.durationSec || t.durationSec <= 0)))) {
                 return {
                   ...t,

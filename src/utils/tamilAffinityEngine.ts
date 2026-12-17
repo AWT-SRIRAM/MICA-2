@@ -198,13 +198,24 @@ export function rankTamilTop10(candidates: Track[], profile = loadTamilTasteProf
     if (selected.length >= limit) break;
   }
 
-  // Backfill if diversity cap filtered too many
+  // Backfill if diversity cap filtered too many (preferring unique artwork first)
   if (selected.length < limit) {
     const pickedIds = new Set(selected.map((t) => t.id));
     for (const item of scored) {
       if (pickedIds.has(item.track.id)) continue;
+      const artKey = (item.track.artworkUrl || '').trim();
+      if (artKey && seenArtwork.has(artKey)) continue;
+      if (artKey) seenArtwork.add(artKey);
+      pickedIds.add(item.track.id);
       selected.push(item.track);
       if (selected.length >= limit) break;
+    }
+    if (selected.length < limit) {
+      for (const item of scored) {
+        if (pickedIds.has(item.track.id)) continue;
+        selected.push(item.track);
+        if (selected.length >= limit) break;
+      }
     }
   }
 
