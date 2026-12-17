@@ -1224,7 +1224,16 @@ export default {
     if (env.ASSETS) {
       const assetRes = await env.ASSETS.fetch(request);
       const ct = (assetRes.headers.get('content-type') || '').toLowerCase();
-      return applyShieldHeaders(assetRes, 0, ct.includes('text/html'));
+      if (url.pathname.startsWith('/assets/') && ct.includes('text/html')) {
+        return applyShieldHeaders(new Response('Asset not found', { status: 404 }));
+      }
+      const res = applyShieldHeaders(assetRes, 0, ct.includes('text/html'));
+      if (ct.includes('text/html') || url.pathname === '/sw.js' || url.pathname === '/registerSW.js') {
+        const h = new Headers(res.headers);
+        h.set('Cache-Control', 'no-store, must-revalidate');
+        return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+      }
+      return res;
     }
     return applyShieldHeaders(Response.json({ service: 'MICA Cloudflare Gateway', status: 'ready' }));
   },

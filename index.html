@@ -31,6 +31,41 @@
   </head>
   <body class="antialiased selection:bg-sky-400/30">
     <div id="root"></div>
+    <script>
+      (function () {
+        var KEY = 'mica:sw-recover';
+        function recover() {
+          try {
+            if (sessionStorage.getItem(KEY)) return;
+            sessionStorage.setItem(KEY, '1');
+            var p = [];
+            if ('serviceWorker' in navigator) {
+              p.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+                return Promise.all(rs.map(function (r) { return r.unregister(); }));
+              }));
+            }
+            if ('caches' in window) {
+              p.push(caches.keys().then(function (ks) {
+                return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+              }));
+            }
+            Promise.all(p).finally(function () { window.location.reload(); });
+          } catch (e) {}
+        }
+        window.addEventListener('error', function (e) {
+          var t = e && e.target;
+          if (t && t.tagName === 'SCRIPT' && t.src && t.src.indexOf('/assets/') !== -1) {
+            recover();
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          var msg = String((e && e.reason && (e.reason.message || e.reason)) || '');
+          if (msg.indexOf('dynamically imported module') !== -1 || msg.indexOf('MIME type') !== -1) {
+            recover();
+          }
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
