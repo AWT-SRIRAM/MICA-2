@@ -2007,8 +2007,18 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Backfill missing artworkUrl for synced favorites & old playlist tracks
         const fetchArtworkUpdate = async (t: Track): Promise<Track | null> => {
           try {
-            const cleanTitle = t.title.replace(/\s*\(From\s+[^)]+\)/gi, '').trim() || t.title;
-            const queries = cleanTitle !== t.title ? [t.title, cleanTitle] : [t.title];
+            const noQuotes = t.title.replace(/['"`]/g, ' ').replace(/\s+/g, ' ').trim();
+            const cleanTitle = noQuotes.replace(/\s*\(From\s+[^)]+\)/gi, '').replace(/\s*\[[^\]]*\]/g, '').trim() || noQuotes;
+            const artistHint = t.artist && t.artist !== 'MICA' && t.artist !== 'Opened files' ? t.artist.split(',')[0].trim() : '';
+            const queries = Array.from(
+              new Set(
+                [
+                  t.title,
+                  cleanTitle,
+                  artistHint ? `${cleanTitle} ${artistHint}` : '',
+                ].filter(Boolean)
+              )
+            );
             for (const q of queries) {
               const r = await fetch(
                 resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(q)}&limit=1`)
@@ -2033,7 +2043,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const missingArt = nextFavs.filter((t) => !t.artworkUrl?.trim() && String(t.provider) !== 'local');
         if (missingArt.length > 0) {
           void Promise.all(
-            missingArt.slice(0, 12).map(async (t) => {
+            missingArt.map(async (t) => {
               const updated = await fetchArtworkUpdate(t);
               if (updated) await updateFavoriteTrack(updated);
               return updated;
@@ -2055,33 +2065,37 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
             seenPlTrackIds.add(tr.id);
             missingPlTracks.push(tr);
-            if (missingPlTracks.length >= 25) break;
           }
-          if (missingPlTracks.length >= 25) break;
         }
         if (missingPlTracks.length > 0) {
-          void Promise.all(missingPlTracks.map(fetchArtworkUpdate)).then(async (updates) => {
-            const byId = new Map(updates.filter((u): u is NonNullable<typeof u> => Boolean(u)).map((u) => [u.id, u]));
-            if (byId.size === 0) return;
-            await Promise.all(nextPls.map((pl) => updatePlaylistTracksMeta(pl.id, byId)));
-            setPlaylists((prev) =>
-              prev.map((pl) => {
-                let changed = false;
-                const tracks = pl.tracks.map((tr) => {
-                  const u = byId.get(tr.id);
-                  if (!u) return tr;
-                  changed = true;
-                  return u;
-                });
-                if (!changed) return pl;
-                return {
-                  ...pl,
-                  coverUrl: pl.coverUrl || tracks.find((t) => t.artworkUrl)?.artworkUrl,
-                  tracks,
-                };
-              })
-            );
-          });
+          void (async () => {
+            for (let i = 0; i < missingPlTracks.length; i += 10) {
+              const batch = missingPlTracks.slice(i, i + 10);
+              const updates = await Promise.all(batch.map(fetchArtworkUpdate));
+              const byId = new Map(
+                updates.filter((u): u is NonNullable<typeof u> => Boolean(u)).map((u) => [u.id, u])
+              );
+              if (byId.size === 0) continue;
+              await Promise.all(nextPls.map((pl) => updatePlaylistTracksMeta(pl.id, byId)));
+              setPlaylists((prev) =>
+                prev.map((pl) => {
+                  let changed = false;
+                  const tracks = pl.tracks.map((tr) => {
+                    const u = byId.get(tr.id);
+                    if (!u) return tr;
+                    changed = true;
+                    return u;
+                  });
+                  if (!changed) return pl;
+                  return {
+                    ...pl,
+                    coverUrl: pl.coverUrl || tracks.find((t) => t.artworkUrl)?.artworkUrl,
+                    tracks,
+                  };
+                })
+              );
+            }
+          })();
         }
       } finally {
         applyingCloudRef.current = false;
