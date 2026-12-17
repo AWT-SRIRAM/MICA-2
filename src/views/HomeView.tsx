@@ -210,6 +210,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
   const [featuredPlaylists, setFeaturedPlaylists] = useState<OnlinePlaylist[]>([]);
   const [searchedPlaylists, setSearchedPlaylists] = useState<OnlinePlaylist[] | null>(null);
   const [playlistSearchLoading, setPlaylistSearchLoading] = useState(false);
+  const [homeSearchTracks, setHomeSearchTracks] = useState<Track[] | null>(null);
+  const [homeSearchLoading, setHomeSearchLoading] = useState(false);
   const [selectedOnlinePlaylist, setSelectedOnlinePlaylist] = useState<OnlinePlaylist | null>(null);
   const [playlistTracks, setPlaylistTracks] = useState<Track[]>([]);
   const [playlistLoading, setPlaylistLoading] = useState(false);
@@ -504,6 +506,38 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
     };
   }, [activePill, homeQuery]);
 
+  useEffect(() => {
+    const q = homeQuery.trim();
+    if (activePill === 'Playlists' || selectedOnlinePlaylist || q.length < 2) {
+      setHomeSearchTracks(null);
+      setHomeSearchLoading(false);
+      return;
+    }
+    let active = true;
+    setHomeSearchLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(q)}&limit=25`));
+        if (!active) return;
+        if (res.ok) {
+          const data = (await res.json()) as { tracks?: Track[] };
+          const list = Array.isArray(data.tracks) ? data.tracks : [];
+          setHomeSearchTracks(list);
+        } else {
+          setHomeSearchTracks([]);
+        }
+      } catch {
+        if (active) setHomeSearchTracks([]);
+      } finally {
+        if (active) setHomeSearchLoading(false);
+      }
+    }, 320);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [activePill, homeQuery, selectedOnlinePlaylist]);
+
   const showTopHitsOnly = activePill === 'Top Hits';
   const showPlaylistsOnly = activePill === 'Playlists';
   const filterQ = homeQuery.trim().toLowerCase();
@@ -515,14 +549,25 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
           (t.album || '').toLowerCase().includes(filterQ)
       )
     : playlistTracks;
-  const filteredQuickPicks = filterQ
-    ? quickPicks.filter(
-        (t) =>
-          t.title.toLowerCase().includes(filterQ) ||
-          (t.artist || '').toLowerCase().includes(filterQ) ||
-          (t.album || '').toLowerCase().includes(filterQ)
-      )
-    : quickPicks;
+  const filteredQuickPicks = React.useMemo(() => {
+    const local = filterQ
+      ? quickPicks.filter(
+          (t) =>
+            t.title.toLowerCase().includes(filterQ) ||
+            (t.artist || '').toLowerCase().includes(filterQ) ||
+            (t.album || '').toLowerCase().includes(filterQ)
+        )
+      : quickPicks;
+    if (!filterQ || !homeSearchTracks || homeSearchTracks.length === 0) return local;
+    const seen = new Set(local.map((t) => t.id));
+    const merged = [...local];
+    for (const t of homeSearchTracks) {
+      if (!t?.id || seen.has(t.id)) continue;
+      seen.add(t.id);
+      merged.push(t);
+    }
+    return merged;
+  }, [filterQ, homeSearchTracks, quickPicks]);
   const filteredPlaylists =
     showPlaylistsOnly && searchedPlaylists !== null
       ? searchedPlaylists
@@ -689,7 +734,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
             ) : null}
           </div>
 
-          {quickPicksLoading || (shelvesLoading && quickPicks.length === 0) ? (
+          {quickPicksLoading || (shelvesLoading && quickPicks.length === 0) || (homeSearchLoading && filteredQuickPicks.length === 0) ? (
             <div className="space-y-2">
               {[1, 2, 3, 4, 5, 6].map((n) => (
                 <div
