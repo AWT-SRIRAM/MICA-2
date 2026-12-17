@@ -1901,6 +1901,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const skipNextAutoMergeRef = useRef(false);
   const retriedStreamIdRef = useRef<string | null>(null);
   const attemptedArtworkIdsRef = useRef<Set<string>>(new Set());
+  const attemptedEmptyPlIdsRef = useRef<Set<string>>(new Set());
   const syncDataRef = useRef({ favorites, playlists, history, syncUsername });
   syncDataRef.current = { favorites, playlists, history, syncUsername };
 
@@ -2063,6 +2064,55 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setFavorites((prev) => prev.map((f) => byId.get(f.id) || f));
             }
           });
+        }
+
+        const emptyPls = nextPls.filter(
+          (pl) => (pl.tracks?.length || 0) === 0 && pl.name?.trim() && !attemptedEmptyPlIdsRef.current.has(pl.id)
+        );
+        if (emptyPls.length > 0) {
+          void (async () => {
+            for (const pl of emptyPls) {
+              attemptedEmptyPlIdsRef.current.add(pl.id);
+              try {
+                const sr = await fetch(
+                  resolveGatewayUrl(`/api/music/playlists?q=${encodeURIComponent(pl.name.trim())}`)
+                );
+                if (!sr.ok) continue;
+                const sd = (await sr.json()) as { playlists?: OnlinePlaylist[] };
+                const list = Array.isArray(sd.playlists) ? sd.playlists : [];
+                const normName = pl.name.trim().toLowerCase();
+                const match =
+                  list.find((item) => item.title.trim().toLowerCase() === normName) ||
+                  list.find((item) => item.title.trim().toLowerCase().includes(normName) || normName.includes(item.title.trim().toLowerCase()));
+                if (!match) continue;
+                const params = new URLSearchParams({
+                  id: match.id,
+                  title: match.title,
+                  q: match.searchQuery || match.title,
+                  limit: '50',
+                });
+                const trRes = await fetch(resolveGatewayUrl(`/api/music/playlist?${params.toString()}`));
+                if (!trRes.ok) continue;
+                const trData = (await trRes.json()) as { tracks?: Track[] };
+                const hydrated = Array.isArray(trData.tracks) ? trData.tracks : [];
+                if (hydrated.length === 0) continue;
+                await bulkAddTracksToPlaylist(pl.id, hydrated);
+                setPlaylists((prev) =>
+                  prev.map((item) =>
+                    item.id === pl.id && item.tracks.length === 0
+                      ? {
+                          ...item,
+                          coverUrl: item.coverUrl || match.coverUrl || hydrated[0]?.artworkUrl,
+                          tracks: hydrated,
+                        }
+                      : item
+                  )
+                );
+              } catch {
+                // ignore hydration errors
+              }
+            }
+          })();
         }
 
         const missingPlTracks: Track[] = [];
