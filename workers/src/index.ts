@@ -1417,7 +1417,13 @@ export class UserSyncStore {
         if (!v || typeof v !== 'object') continue;
         const prev = nextPls[k];
         if (!prev || (v.updatedAt || 0) >= (prev.updatedAt || 0)) {
-          nextPls[k] = v;
+          const keepPrevTracks =
+            !v.deletedAt &&
+            Array.isArray(v.tracks) &&
+            v.tracks.length === 0 &&
+            Array.isArray(prev?.tracks) &&
+            prev.tracks.length > 0;
+          nextPls[k] = keepPrevTracks ? { ...v, tracks: prev.tracks } : v;
         }
       }
 

@@ -74,6 +74,40 @@ export const SettingsView: React.FC = () => {
   } = useMica();
   const [syncInput, setSyncInput] = useState(syncUsername);
   const [syncOpen, setSyncOpen] = useState(false);
+  const [langOpen, setLangOpen] = useState(false);
+  const [favAudioLangs, setFavAudioLangs] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('mica:fav-audio-langs');
+      return raw ? (JSON.parse(raw) as string[]) : ['ta', 'en'];
+    } catch {
+      return ['ta', 'en'];
+    }
+  });
+  const [favSubLangs, setFavSubLangs] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('mica:fav-sub-langs');
+      return raw ? (JSON.parse(raw) as string[]) : ['en', 'ta'];
+    } catch {
+      return ['en', 'ta'];
+    }
+  });
+  const toggleFavLang = (kind: 'audio' | 'sub', code: string) => {
+    const setter = kind === 'audio' ? setFavAudioLangs : setFavSubLangs;
+    const key = kind === 'audio' ? 'mica:fav-audio-langs' : 'mica:fav-sub-langs';
+    setter((prev) => {
+      const next = prev.includes(code)
+        ? prev.length > 1
+          ? prev.filter((c) => c !== code)
+          : prev
+        : [...prev, code];
+      try {
+        localStorage.setItem(key, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [engines, setEngines] = useState<MicaEnginesStatus | null>(null);
   const [updateInfo, setUpdateInfo] = useState<{
@@ -578,6 +612,93 @@ export const SettingsView: React.FC = () => {
           ) : null}
         </section>
       ) : null}
+
+      {/* 4b. Favorite Languages (Collapsible Dropdown Card) */}
+      <section className="rounded-2xl mica-surface overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setLangOpen((o) => !o)}
+          className="w-full p-5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors cursor-pointer"
+        >
+          <div className="min-w-0">
+            <h2 className="font-display text-sm font-semibold text-[var(--mica-text)]">
+              Languages
+            </h2>
+            <p className="text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
+              Audio: {favAudioLangs.map((c) => c.toUpperCase()).join(', ')} · Subtitles: {favSubLangs.map((c) => c.toUpperCase()).join(', ')}
+            </p>
+          </div>
+          <ChevronDown
+            className={`w-4 h-4 text-[var(--mica-text-secondary)] transition-transform duration-200 shrink-0 ${
+              langOpen ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
+
+        {langOpen ? (
+          <div className="px-5 pb-5 pt-2 space-y-4 border-t border-[var(--mica-border)]">
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-[var(--mica-text)]">Favorite audio languages</div>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { code: 'ta', label: 'Tamil' },
+                  { code: 'en', label: 'English' },
+                  { code: 'hi', label: 'Hindi' },
+                  { code: 'te', label: 'Telugu' },
+                  { code: 'ml', label: 'Malayalam' },
+                  { code: 'ja', label: 'Japanese' },
+                ].map((lang) => {
+                  const active = favAudioLangs.includes(lang.code);
+                  return (
+                    <button
+                      key={`audio-${lang.code}`}
+                      type="button"
+                      onClick={() => toggleFavLang('audio', lang.code)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[var(--mica-accent-soft)] border-[var(--mica-accent)] text-[var(--mica-text)]'
+                          : 'bg-[var(--mica-canvas)] border-[var(--mica-border)] text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                      }`}
+                    >
+                      {lang.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-[var(--mica-text)]">Favorite subtitle languages</div>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { code: 'en', label: 'English' },
+                  { code: 'ta', label: 'Tamil' },
+                  { code: 'hi', label: 'Hindi' },
+                  { code: 'te', label: 'Telugu' },
+                  { code: 'ml', label: 'Malayalam' },
+                  { code: 'ja', label: 'Japanese' },
+                ].map((lang) => {
+                  const active = favSubLangs.includes(lang.code);
+                  return (
+                    <button
+                      key={`sub-${lang.code}`}
+                      type="button"
+                      onClick={() => toggleFavLang('sub', lang.code)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[var(--mica-accent-soft)] border-[var(--mica-accent)] text-[var(--mica-text)]'
+                          : 'bg-[var(--mica-canvas)] border-[var(--mica-border)] text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
+                      }`}
+                    >
+                      {lang.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </section>
 
       {/* 5. Cross-Device Library Sync (Collapsible Dropdown Card) */}
       <section className="rounded-2xl mica-surface overflow-hidden">

@@ -917,21 +917,19 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const fetchRandomCatalogTracks = useCallback(async (): Promise<Track[]> => {
-    const pool: Track[] = [...favorites, ...history.map((h) => h.track)];
+    const pool: Track[] = [...favorites, ...history.map((h) => h.track)].filter(isStrictlyTamilTrack);
     try {
-      const res = await fetch('/api/music/home');
+      const res = await fetch(resolveGatewayUrl('/api/music/home'));
       if (res.ok) {
         const data = (await res.json()) as {
           tamil?: Track[];
-          english?: Track[];
-          hindi?: Track[];
         };
-        if (Array.isArray(data.tamil)) pool.push(...data.tamil);
-        if (Array.isArray(data.english)) pool.push(...data.english);
-        if (Array.isArray(data.hindi)) pool.push(...data.hindi);
+        if (Array.isArray(data.tamil)) {
+          pool.push(...data.tamil.filter(isStrictlyTamilTrack));
+        }
       }
     } catch {
-      // Offline — use local favorites/history pool
+      // Offline — use local Tamil favorites/history pool
     }
     const unique = new Map<string, Track>();
     for (const t of pool) {
@@ -1979,6 +1977,40 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setPlaylists(nextPls);
         setHistory(nextHist);
         setSyncStatusText(`Synced as @${snap.username || syncUsername}`);
+        // Backfill missing artworkUrl for synced favorites
+        const missingArt = nextFavs.filter((t) => !t.artworkUrl && String(t.provider) !== 'local');
+        if (missingArt.length > 0) {
+          void Promise.all(
+            missingArt.slice(0, 12).map(async (t) => {
+              try {
+                const r = await fetch(
+                  resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(t.title)}&limit=1`)
+                );
+                if (!r.ok) return null;
+                const d = (await r.json()) as { tracks?: Track[] };
+                const hit = d?.tracks?.[0];
+                if (!hit?.artworkUrl) return null;
+                return {
+                  id: t.id,
+                  artworkUrl: hit.artworkUrl,
+                  artist: t.artist === 'MICA' && hit.artist ? hit.artist : t.artist,
+                };
+              } catch {
+                return null;
+              }
+            })
+          ).then((updates) => {
+            const byId = new Map(updates.filter((u): u is NonNullable<typeof u> => Boolean(u)).map((u) => [u.id, u]));
+            if (byId.size > 0) {
+              setFavorites((prev) =>
+                prev.map((f) => {
+                  const u = byId.get(f.id);
+                  return u ? { ...f, artworkUrl: u.artworkUrl, artist: u.artist } : f;
+                })
+              );
+            }
+          });
+        }
       } finally {
         applyingCloudRef.current = false;
       }
