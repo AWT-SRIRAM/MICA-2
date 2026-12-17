@@ -72,6 +72,17 @@ export async function toggleFavoriteTrack(track: Track): Promise<boolean> {
   return true;
 }
 
+export async function updateFavoriteTrack(track: Track): Promise<void> {
+  const db = await getDb();
+  const existing = await db.get('favorites', track.id);
+  if (!existing) return;
+  await db.put('favorites', {
+    ...existing,
+    ...track,
+    favoritedAt: existing.favoritedAt || Date.now(),
+  });
+}
+
 export async function loadPlaylists(): Promise<Playlist[]> {
   const db = await getDb();
   const rows = await db.getAllFromIndex('playlists', 'by-updated');

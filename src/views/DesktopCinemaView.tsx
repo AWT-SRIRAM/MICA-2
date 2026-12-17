@@ -795,17 +795,20 @@ export const DesktopCinemaView: React.FC = () => {
       const root = containerRef.current;
       if (!root) return [];
       const els = root.querySelectorAll<HTMLElement>('[data-mica-overlay="true"], [data-mica-popover="true"]');
-      const cutouts: Array<{ x: number; y: number; w: number; h: number }> = [];
+      const cutouts: Array<{ x: number; y: number; w: number; h: number; r: number }> = [];
       els.forEach((node) => {
         const style = window.getComputedStyle(node);
         if (style.opacity === '0' || style.display === 'none' || style.visibility === 'hidden') return;
         const r = node.getBoundingClientRect();
         if (r.width <= 1 || r.height <= 1) return;
+        const cssRadius = parseFloat(style.borderTopLeftRadius) || 0;
+        const br = Math.round(Math.min(cssRadius, Math.min(r.width, r.height) / 2) * dpr);
         cutouts.push({
           x: Math.round(r.left * dpr) - vx,
           y: Math.round(r.top * dpr) - vy,
           w: Math.round(r.width * dpr),
           h: Math.round(r.height * dpr),
+          r: br,
         });
       });
       return cutouts;
@@ -1368,7 +1371,10 @@ export const DesktopCinemaView: React.FC = () => {
         >
           {/* Non-blocking Top-Center Feedback Pill */}
           {feedbackToast ? (
-            <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-xs font-semibold text-white shadow-lg">
+            <div
+              data-mica-overlay="true"
+              className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-xs font-semibold text-white shadow-lg"
+            >
               {feedbackToast}
             </div>
           ) : null}

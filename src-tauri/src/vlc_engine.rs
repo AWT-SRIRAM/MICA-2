@@ -98,6 +98,8 @@ pub struct VlcCutoutRect {
     pub y: i32,
     pub w: i32,
     pub h: i32,
+    #[serde(default)]
+    pub r: i32,
 }
 
 impl Default for VlcStateSnapshot {
@@ -388,7 +390,7 @@ struct VlcInner {
     player: *mut c_void,
     child_hwnd: isize,
     #[allow(dead_code)]
-    last_viewport: Option<(i32, i32, i32, i32, i32, Vec<(i32, i32, i32, i32)>)>,
+    last_viewport: Option<(i32, i32, i32, i32, i32, Vec<(i32, i32, i32, i32, i32)>)>,
     #[allow(dead_code)]
     viewport_visible: bool,
 }
@@ -621,10 +623,10 @@ impl VlcController {
                         return;
                     } else {
                         let cr = corner_radius.max(0);
-                        let cut_tuples: Vec<(i32, i32, i32, i32)> = cutouts
+                        let cut_tuples: Vec<(i32, i32, i32, i32, i32)> = cutouts
                             .iter()
                             .filter(|c| c.w > 0 && c.h > 0)
-                            .map(|c| (c.x, c.y, c.w, c.h))
+                            .map(|c| (c.x, c.y, c.w, c.h, c.r.max(0)))
                             .collect();
                         let next = (x, y, w, h, cr, cut_tuples.clone());
                         if inner.viewport_visible && inner.last_viewport.as_ref() == Some(&next) {
@@ -646,8 +648,12 @@ impl VlcController {
                         };
                         if !rgn.is_null() {
                             const RGN_DIFF_MODE: c_int = 4;
-                            for (cx, cy, cw, ch) in &cut_tuples {
-                                let cut = CreateRectRgn(*cx, *cy, cx + cw, cy + ch);
+                            for (cx, cy, cw, ch, cr_cut) in &cut_tuples {
+                                let cut = if *cr_cut > 0 {
+                                    CreateRoundRectRgn(*cx, *cy, cx + cw + 1, cy + ch + 1, cr_cut * 2, cr_cut * 2)
+                                } else {
+                                    CreateRectRgn(*cx, *cy, cx + cw, cy + ch)
+                                };
                                 if !cut.is_null() {
                                     CombineRgn(rgn, rgn, cut, RGN_DIFF_MODE);
                                     DeleteObject(cut);

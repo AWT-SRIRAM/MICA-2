@@ -42,6 +42,7 @@ import {
   renameExistingPlaylist,
   saveResumeState,
   toggleFavoriteTrack,
+  updateFavoriteTrack,
 } from '../storage/libraryDb';
 import { applyAdaptiveMoodFromArtwork } from '../utils/moodColor';
 import {
@@ -1926,6 +1927,14 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
               await toggleFavoriteTrack(t);
               favIds.add(t.id);
               if (norm) favByNormTitle.set(norm, t);
+            } else if (existing && !existing.artworkUrl && t.artworkUrl) {
+              const merged = {
+                ...existing,
+                artworkUrl: t.artworkUrl,
+                artist: existing.artist === 'MICA' && t.artist && t.artist !== 'MICA' ? t.artist : existing.artist,
+              };
+              await updateFavoriteTrack(merged);
+              if (norm) favByNormTitle.set(norm, merged);
             }
           } else {
             recordLikedState(t, false, entry.updatedAt || Date.now());
@@ -1980,23 +1989,31 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setHistory(nextHist);
         setSyncStatusText(`Synced as @${snap.username || syncDataRef.current.syncUsername}`);
         // Backfill missing artworkUrl for synced favorites
-        const missingArt = nextFavs.filter((t) => !t.artworkUrl && String(t.provider) !== 'local');
+        const missingArt = nextFavs.filter((t) => !t.artworkUrl?.trim() && String(t.provider) !== 'local');
         if (missingArt.length > 0) {
           void Promise.all(
             missingArt.slice(0, 12).map(async (t) => {
               try {
-                const r = await fetch(
-                  resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(t.title)}&limit=1`)
-                );
-                if (!r.ok) return null;
-                const d = (await r.json()) as { tracks?: Track[] };
-                const hit = d?.tracks?.[0];
-                if (!hit?.artworkUrl) return null;
-                return {
-                  id: t.id,
-                  artworkUrl: hit.artworkUrl,
-                  artist: t.artist === 'MICA' && hit.artist ? hit.artist : t.artist,
-                };
+                const cleanTitle = t.title.replace(/\s*\(From\s+[^)]+\)/gi, '').trim() || t.title;
+                const queries = cleanTitle !== t.title ? [t.title, cleanTitle] : [t.title];
+                for (const q of queries) {
+                  const r = await fetch(
+                    resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(q)}&limit=1`)
+                  );
+                  if (!r.ok) continue;
+                  const d = (await r.json()) as { tracks?: Track[] };
+                  const hit = d?.tracks?.[0];
+                  if (hit?.artworkUrl) {
+                    const updated: Track = {
+                      ...t,
+                      artworkUrl: hit.artworkUrl,
+                      artist: t.artist === 'MICA' && hit.artist ? hit.artist : t.artist,
+                    };
+                    await updateFavoriteTrack(updated);
+                    return updated;
+                  }
+                }
+                return null;
               } catch {
                 return null;
               }
@@ -2004,12 +2021,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ).then((updates) => {
             const byId = new Map(updates.filter((u): u is NonNullable<typeof u> => Boolean(u)).map((u) => [u.id, u]));
             if (byId.size > 0) {
-              setFavorites((prev) =>
-                prev.map((f) => {
-                  const u = byId.get(f.id);
-                  return u ? { ...f, artworkUrl: u.artworkUrl, artist: u.artist } : f;
-                })
-              );
+              setFavorites((prev) => prev.map((f) => byId.get(f.id) || f));
             }
           });
         }
