@@ -2092,9 +2092,34 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   limit: '50',
                 });
                 const trRes = await fetch(resolveGatewayUrl(`/api/music/playlist?${params.toString()}`));
-                if (!trRes.ok) continue;
-                const trData = (await trRes.json()) as { tracks?: Track[] };
-                const hydrated = Array.isArray(trData.tracks) ? trData.tracks : [];
+                let hydrated: Track[] = [];
+                if (trRes.ok) {
+                  const trData = (await trRes.json()) as { tracks?: Track[] };
+                  hydrated = Array.isArray(trData.tracks) ? trData.tracks : [];
+                }
+                if (hydrated.length === 0) {
+                  const cleanQ = pl.name.replace(/[-–—]/g, ' ').replace(/\s+/g, ' ').trim();
+                  const fallbackQueries = Array.from(
+                    new Set(
+                      [
+                        cleanQ,
+                        /pop/i.test(cleanQ) && /tamil/i.test(cleanQ) ? 'Tamil Pop' : '',
+                        /tamil/i.test(cleanQ) ? 'Trending Tamil' : '',
+                      ].filter(Boolean)
+                    )
+                  );
+                  for (const fq of fallbackQueries) {
+                    const fbRes = await fetch(
+                      resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(fq)}&limit=30`)
+                    );
+                    if (!fbRes.ok) continue;
+                    const fbData = (await fbRes.json()) as { tracks?: Track[] };
+                    if (Array.isArray(fbData.tracks) && fbData.tracks.length > 0) {
+                      hydrated = fbData.tracks;
+                      break;
+                    }
+                  }
+                }
                 if (hydrated.length === 0) continue;
                 await bulkAddTracksToPlaylist(pl.id, hydrated);
                 setPlaylists((prev) =>
