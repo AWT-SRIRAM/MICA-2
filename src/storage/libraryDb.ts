@@ -5,6 +5,7 @@ import type {
   Playlist,
   Track,
 } from '../shared/types';
+import { stripBaseTitle } from './cloudSyncAdapter';
 
 interface MicaDbSchema extends DBSchema {
   favorites: {
@@ -72,6 +73,20 @@ export async function toggleFavoriteTrack(track: Track): Promise<boolean> {
   return true;
 }
 
+export async function putFavoriteTrack(track: Track): Promise<void> {
+  const db = await getDb();
+  const existing = await db.get('favorites', track.id);
+  await db.put('favorites', {
+    ...track,
+    favoritedAt: existing?.favoritedAt || Date.now(),
+  });
+}
+
+export async function deleteFavoriteTrack(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete('favorites', id);
+}
+
 export async function updateFavoriteTrack(track: Track): Promise<void> {
   const db = await getDb();
   const existing = await db.get('favorites', track.id);
@@ -113,10 +128,14 @@ export async function createPlaylistWithTracks(
   const db = await getDb();
   const now = Date.now();
   const seen = new Set<string>();
+  const seenTitles = new Set<string>();
   const uniqueTracks: Track[] = [];
   for (const t of tracks) {
     if (!t?.id || seen.has(t.id)) continue;
+    const base = stripBaseTitle(t.title || '');
+    if (base && seenTitles.has(base)) continue;
     seen.add(t.id);
+    if (base) seenTitles.add(base);
     uniqueTracks.push(t);
   }
   const playlist: Playlist = {
@@ -172,16 +191,33 @@ export async function bulkAddTracksToPlaylist(
   playlistId: string,
   tracks: Track[]
 ): Promise<Playlist | null> {
-  if (tracks.length === 0) return null;
   const db = await getDb();
   const pl = await db.get('playlists', playlistId);
   if (!pl) return null;
-  const seen = new Set(pl.tracks.map((t) => t.id));
-  const toAdd = tracks.filter((t) => t?.id && !seen.has(t.id));
-  if (toAdd.length === 0) return pl;
+  const seen = new Set<string>();
+  const seenTitles = new Set<string>();
+  const dedupedExisting: Track[] = [];
+  for (const t of pl.tracks) {
+    if (!t?.id || seen.has(t.id)) continue;
+    const base = stripBaseTitle(t.title || '');
+    if (base && seenTitles.has(base)) continue;
+    seen.add(t.id);
+    if (base) seenTitles.add(base);
+    dedupedExisting.push(t);
+  }
+  const toAdd: Track[] = [];
+  for (const t of tracks) {
+    if (!t?.id || seen.has(t.id)) continue;
+    const base = stripBaseTitle(t.title || '');
+    if (base && seenTitles.has(base)) continue;
+    seen.add(t.id);
+    if (base) seenTitles.add(base);
+    toAdd.push(t);
+  }
+  if (toAdd.length === 0 && dedupedExisting.length === pl.tracks.length) return pl;
   const updated: Playlist = {
     ...pl,
-    tracks: [...pl.tracks, ...toAdd],
+    tracks: [...dedupedExisting, ...toAdd],
     updatedAt: Date.now(),
   };
   await db.put('playlists', updated);

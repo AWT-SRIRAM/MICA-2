@@ -36,10 +36,12 @@ import {
   createNewPlaylist,
   createPlaylistWithTracks,
   deleteExistingPlaylist,
+  deleteFavoriteTrack,
   loadFavorites,
   loadHistory,
   loadPlaylists,
   loadResumeState,
+  putFavoriteTrack,
   removeTrackFromExistingPlaylist,
   renameExistingPlaylist,
   saveResumeState,
@@ -1905,89 +1907,89 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const syncDataRef = useRef({ favorites, playlists, history, syncUsername });
   syncDataRef.current = { favorites, playlists, history, syncUsername };
 
+  const applyCloudLockRef = useRef<Promise<void>>(Promise.resolve());
+  const skipNextMountSyncRef = useRef(false);
+
   const applyCloudSnapshot = useCallback(
-    async (snap: UsernameSyncSnapshot) => {
-      applyingCloudRef.current = true;
-      try {
-        const curFavs = await loadFavorites();
-        const favIds = new Set(curFavs.map((t) => t.id));
-        const favByNormTitle = new Map<string, Track>();
-        for (const t of curFavs) {
-          const norm = stripBaseTitle(t.title);
-          if (!norm) continue;
-          const prev = favByNormTitle.get(norm);
-          if (!prev) {
-            favByNormTitle.set(norm, t);
-          } else {
-            const tRich = t.artist && t.artist !== 'MICA' && t.artist !== 'Opened files';
-            const pRich = prev.artist && prev.artist !== 'MICA' && prev.artist !== 'Opened files';
-            if (tRich && !pRich) {
-              await toggleFavoriteTrack(prev);
-              favIds.delete(prev.id);
+    (snap: UsernameSyncSnapshot): Promise<void> => {
+      const run = async () => {
+        applyingCloudRef.current = true;
+        try {
+          const curFavs = await loadFavorites();
+          const favIds = new Set(curFavs.map((t) => t.id));
+          const favByNormTitle = new Map<string, Track>();
+          for (const t of curFavs) {
+            const norm = stripBaseTitle(t.title);
+            if (!norm) continue;
+            const prev = favByNormTitle.get(norm);
+            if (!prev) {
               favByNormTitle.set(norm, t);
             } else {
-              await toggleFavoriteTrack(t);
-              favIds.delete(t.id);
+              const tRich = t.artist && t.artist !== 'MICA' && t.artist !== 'Opened files';
+              const pRich = prev.artist && prev.artist !== 'MICA' && prev.artist !== 'Opened files';
+              if (tRich && !pRich) {
+                await deleteFavoriteTrack(prev.id);
+                favIds.delete(prev.id);
+                favByNormTitle.set(norm, t);
+              } else {
+                await deleteFavoriteTrack(t.id);
+                favIds.delete(t.id);
+              }
             }
           }
-        }
-        for (const entry of Object.values(snap.liked || {})) {
-          if (!entry?.track?.id) continue;
-          const t = entry.track;
-          const norm = stripBaseTitle(t.title);
-          const existing = norm ? favByNormTitle.get(norm) : undefined;
-          if (entry.active) {
-            recordLikedState(t, true, entry.updatedAt || Date.now());
-            if (!favIds.has(t.id) && !existing) {
-              await toggleFavoriteTrack(t);
-              favIds.add(t.id);
-              if (norm) favByNormTitle.set(norm, t);
-            } else if (existing && !existing.artworkUrl && t.artworkUrl) {
-              const merged = {
-                ...existing,
-                artworkUrl: t.artworkUrl,
-                artist: existing.artist === 'MICA' && t.artist && t.artist !== 'MICA' ? t.artist : existing.artist,
-              };
-              await updateFavoriteTrack(merged);
-              if (norm) favByNormTitle.set(norm, merged);
-            }
-          } else {
-            recordLikedState(t, false, entry.updatedAt || Date.now());
-            if (favIds.has(t.id)) {
-              await toggleFavoriteTrack(t);
-              favIds.delete(t.id);
-              if (norm) favByNormTitle.delete(norm);
-            } else if (existing) {
-              await toggleFavoriteTrack(existing);
-              favIds.delete(existing.id);
-              if (norm) favByNormTitle.delete(norm);
-            }
-          }
-        }
-        const curPls = await loadPlaylists();
-        const byName = new Map(curPls.map((p) => [p.name.trim().toLowerCase(), p]));
-        for (const cpl of Object.values(snap.playlists || {})) {
-          if (!cpl?.name) continue;
-          const existing = byName.get(cpl.name.trim().toLowerCase());
-          if (cpl.deletedAt) {
-            if (existing && (existing.updatedAt || existing.createdAt || 0) <= cpl.deletedAt) {
-              await deleteExistingPlaylist(existing.id);
-              byName.delete(cpl.name.trim().toLowerCase());
-            }
-            continue;
-          }
-          if (!existing) {
-            await createPlaylistWithTracks(cpl.name, cpl.tracks || [], cpl.description || '', {
-              coverUrl: cpl.coverUrl,
-            });
-          } else {
-            const existingIds = new Set(existing.tracks.map((t) => t.id));
-            const missingTracks = (cpl.tracks || []).filter((tr) => tr?.id && !existingIds.has(tr.id));
-            if (missingTracks.length > 0) {
-              await bulkAddTracksToPlaylist(existing.id, missingTracks);
+          for (const entry of Object.values(snap.liked || {})) {
+            if (!entry?.track?.id) continue;
+            const t = entry.track;
+            const norm = stripBaseTitle(t.title);
+            const existing = norm ? favByNormTitle.get(norm) : undefined;
+            if (entry.active) {
+              recordLikedState(t, true, entry.updatedAt || Date.now());
+              if (!favIds.has(t.id) && !existing) {
+                await putFavoriteTrack(t);
+                favIds.add(t.id);
+                if (norm) favByNormTitle.set(norm, t);
+              } else if (existing && !existing.artworkUrl && t.artworkUrl) {
+                const merged = {
+                  ...existing,
+                  artworkUrl: t.artworkUrl,
+                  artist: existing.artist === 'MICA' && t.artist && t.artist !== 'MICA' ? t.artist : existing.artist,
+                };
+                await updateFavoriteTrack(merged);
+                if (norm) favByNormTitle.set(norm, merged);
+              }
+            } else {
+              recordLikedState(t, false, entry.updatedAt || Date.now());
+              if (favIds.has(t.id)) {
+                await deleteFavoriteTrack(t.id);
+                favIds.delete(t.id);
+                if (norm) favByNormTitle.delete(norm);
+              } else if (existing) {
+                await deleteFavoriteTrack(existing.id);
+                favIds.delete(existing.id);
+                if (norm) favByNormTitle.delete(norm);
+              }
             }
           }
-        }
+          const curPls = await loadPlaylists();
+          const byName = new Map(curPls.map((p) => [p.name.trim().toLowerCase(), p]));
+          for (const cpl of Object.values(snap.playlists || {})) {
+            if (!cpl?.name) continue;
+            const existing = byName.get(cpl.name.trim().toLowerCase());
+            if (cpl.deletedAt) {
+              if (existing && (existing.updatedAt || existing.createdAt || 0) <= cpl.deletedAt) {
+                await deleteExistingPlaylist(existing.id);
+                byName.delete(cpl.name.trim().toLowerCase());
+              }
+              continue;
+            }
+            if (!existing) {
+              await createPlaylistWithTracks(cpl.name, cpl.tracks || [], cpl.description || '', {
+                coverUrl: cpl.coverUrl,
+              });
+            } else {
+              await bulkAddTracksToPlaylist(existing.id, cpl.tracks || []);
+            }
+          }
         const curHist = await loadHistory();
         const histIds = new Set(curHist.map((h) => h.track.id));
         const incomingHist = Object.values(snap.history || {})
@@ -2205,19 +2207,29 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           })();
         }
-      } finally {
-        applyingCloudRef.current = false;
-      }
+        } finally {
+          applyingCloudRef.current = false;
+        }
+      };
+      const chained = applyCloudLockRef.current.then(run, run);
+      applyCloudLockRef.current = chained;
+      return chained;
     },
     [syncDataRef]
   );
 
   const syncLibraryNow = useCallback(async () => {
-    const user = normalizeSyncUsername(syncUsername);
+    const user = normalizeSyncUsername(syncDataRef.current.syncUsername);
     if (!user) return;
     setSyncBusy(true);
     try {
-      const payload = buildSyncPayload(favorites, playlists, history);
+      syncEtagRef.current = null;
+      const [freshFavs, freshPls, freshHist] = await Promise.all([
+        loadFavorites(),
+        loadPlaylists(),
+        loadHistory(),
+      ]);
+      const payload = buildSyncPayload(freshFavs, freshPls, freshHist);
       const { snapshot, etag } = await mergeCloudSync(user, payload);
       syncEtagRef.current = etag;
       await applyCloudSnapshot(snapshot);
@@ -2226,7 +2238,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setSyncBusy(false);
     }
-  }, [applyCloudSnapshot, favorites, history, playlists, syncUsername]);
+  }, [applyCloudSnapshot]);
 
   const syncLibraryNowRef = useRef(syncLibraryNow);
   syncLibraryNowRef.current = syncLibraryNow;
@@ -2238,11 +2250,17 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         notify('Username must be 3-32 characters (a-z, A-Z, 0-9, ., _, -).', 'error');
         return false;
       }
+      skipNextMountSyncRef.current = true;
       setStoredSyncUsername(clean);
       setSyncUsername(clean);
       setSyncBusy(true);
       try {
-        const payload = buildSyncPayload(favorites, playlists, history);
+        const [freshFavs, freshPls, freshHist] = await Promise.all([
+          loadFavorites(),
+          loadPlaylists(),
+          loadHistory(),
+        ]);
+        const payload = buildSyncPayload(freshFavs, freshPls, freshHist);
         const { snapshot, etag } = await mergeCloudSync(clean, payload);
         syncEtagRef.current = etag;
         await applyCloudSnapshot(snapshot);
@@ -2256,7 +2274,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSyncBusy(false);
       }
     },
-    [applyCloudSnapshot, favorites, history, notify, playlists]
+    [applyCloudSnapshot, notify]
   );
 
   const unlinkSyncUsername = useCallback(() => {
@@ -2321,7 +2339,11 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
 
-    void syncLibraryNowRef.current();
+    if (skipNextMountSyncRef.current) {
+      skipNextMountSyncRef.current = false;
+    } else {
+      void syncLibraryNowRef.current();
+    }
     connectWs();
     const id = window.setInterval(() => void pullIfChanged(), 4_000);
     const onFocus = () => void pullIfChanged();
