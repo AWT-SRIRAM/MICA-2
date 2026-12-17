@@ -104,6 +104,78 @@ function buildCuratedFallbackPlaylists(chart: Track[]): OnlinePlaylist[] {
       searchQuery: 'Tamil hits 2025',
       songCount: 50,
     },
+    {
+      id: 'curated:gvprakash',
+      key: 'curated:gvprakash',
+      title: 'G.V. Prakash Melodies',
+      subtitle: 'Soulful Tamil Hits',
+      coverUrl: art(6),
+      searchQuery: 'GV Prakash Tamil',
+      songCount: 25,
+    },
+    {
+      id: 'curated:santhosh',
+      key: 'curated:santhosh',
+      title: 'Santhosh Narayanan Indie',
+      subtitle: 'Raw & Folk Kollywood',
+      coverUrl: art(7),
+      searchQuery: 'Santhosh Narayanan Tamil',
+      songCount: 25,
+    },
+    {
+      id: 'curated:vidyasagar',
+      key: 'curated:vidyasagar',
+      title: 'Vidyasagar Classics',
+      subtitle: 'Golden Melody Hits',
+      coverUrl: art(8),
+      searchQuery: 'Vidyasagar Tamil',
+      songCount: 25,
+    },
+    {
+      id: 'curated:vijayantony',
+      key: 'curated:vijayantony',
+      title: 'Vijay Antony Mass & Beats',
+      subtitle: 'High Energy Kollywood',
+      coverUrl: art(9),
+      searchQuery: 'Vijay Antony Tamil',
+      songCount: 25,
+    },
+    {
+      id: 'curated:hiphop',
+      key: 'curated:hiphop',
+      title: 'Hiphop Tamizha Anthems',
+      subtitle: 'Workout & Party Mix',
+      coverUrl: art(10),
+      searchQuery: 'Hiphop Tamizha Tamil',
+      songCount: 25,
+    },
+    {
+      id: 'curated:sid',
+      key: 'curated:sid',
+      title: 'Sid Sriram Romantic',
+      subtitle: 'Late Night Tamil Vocals',
+      coverUrl: art(11),
+      searchQuery: 'Sid Sriram Tamil',
+      songCount: 25,
+    },
+    {
+      id: 'curated:spb',
+      key: 'curated:spb',
+      title: 'S.P.B. Golden Era',
+      subtitle: 'Timeless Legends',
+      coverUrl: art(12),
+      searchQuery: 'SPB Tamil hits',
+      songCount: 25,
+    },
+    {
+      id: 'curated:90slove',
+      key: 'curated:90slove',
+      title: '90s Tamil Love Duets',
+      subtitle: 'Nostalgic Classics',
+      coverUrl: art(13),
+      searchQuery: '90s Tamil love songs',
+      songCount: 25,
+    },
   ];
 }
 
@@ -152,6 +224,9 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
     const playlistsPromise = fetch('/api/music/playlists')
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
+    const tamilPlaylistsPromise = fetch('/api/music/playlists?q=Tamil')
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
     const affinityPromise =
       topAffinities.length > 0
         ? fetch(`/api/music/search?q=${encodeURIComponent(`${topAffinities[0]} Tamil`)}&limit=25`)
@@ -162,8 +237,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
 
-    Promise.all([homePromise, playlistsPromise, affinityPromise, moodPromise])
-      .then(([homeData, playlistsData, affinityData, moodData]) => {
+    Promise.all([homePromise, playlistsPromise, tamilPlaylistsPromise, affinityPromise, moodPromise])
+      .then(([homeData, playlistsData, tamilPlaylistsData, affinityData, moodData]) => {
         if (!active || !homeData) return;
         const rawTamil = Array.isArray(homeData.tamil) ? (homeData.tamil as Track[]) : [];
         const rawChart = Array.isArray(homeData.tamilChart) ? (homeData.tamilChart as Track[]) : rawTamil;
@@ -188,9 +263,12 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
         const livePlaylists = Array.isArray(playlistsData?.playlists)
           ? (playlistsData.playlists as OnlinePlaylist[])
           : [];
+        const tamilLivePlaylists = Array.isArray(tamilPlaylistsData?.playlists)
+          ? (tamilPlaylistsData.playlists as OnlinePlaylist[])
+          : [];
         const curated = buildCuratedFallbackPlaylists(resolvedChart);
         const mergedPlMap = new Map<string, OnlinePlaylist>();
-        for (const pl of [...apiPlaylists, ...livePlaylists, ...curated]) {
+        for (const pl of [...apiPlaylists, ...livePlaylists, ...tamilLivePlaylists, ...curated]) {
           if (!pl?.title) continue;
           const key = pl.title.trim().toLowerCase();
           if (!mergedPlMap.has(key)) mergedPlMap.set(key, pl);
