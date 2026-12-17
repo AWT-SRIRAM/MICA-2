@@ -1409,8 +1409,21 @@ export class UserSyncStore {
       const now = Date.now();
 
       const nextLiked: SyncSnap['liked'] = { ...cur.liked };
-      for (const [k, v] of Object.entries(incoming.liked || {})) {
+      const incomingEntries = Object.entries(incoming.liked || {});
+      const incomingActiveCount = incomingEntries.filter(([, v]) => v && typeof v === 'object' && v.active === true).length;
+      const inactiveTsCounts = new Map<number, number>();
+      for (const [, v] of incomingEntries) {
+        if (v && typeof v === 'object' && v.active === false) {
+          const ts = v.updatedAt || 0;
+          inactiveTsCounts.set(ts, (inactiveTsCounts.get(ts) || 0) + 1);
+        }
+      }
+      for (const [k, v] of incomingEntries) {
         if (!v || typeof v !== 'object') continue;
+        // Guard against legacy client bulk-wipe bug (3+ active:false sharing exact same timestamp with 0 active)
+        if (v.active === false && incomingActiveCount === 0 && (inactiveTsCounts.get(v.updatedAt || 0) || 0) >= 3) {
+          continue;
+        }
         const tk = this.normalizeTitleKey(v);
         const existingKey = tk
           ? Object.keys(nextLiked).find((ek) => this.normalizeTitleKey(nextLiked[ek]) === tk)
