@@ -818,8 +818,17 @@ export default {
       const q = (url.searchParams.get('q') || '').trim().slice(0, 180);
       const limit = Math.min(60, Math.max(1, Number(url.searchParams.get('limit')) || 24));
       if (!q) return applyShieldHeaders(Response.json({ query: '', resolvedFromSpotify: false, tracks: [] }));
-      const tracks = await searchSaavnSongs(q, limit);
-      return applyShieldHeaders(Response.json({ query: q, resolvedFromSpotify: false, tracks }));
+      const hasExplicitLang = /\b(tamil|hindi|telugu|malayalam|kannada|english|bengali|punjabi|bhojpuri|marathi|gujarati|odia)\b/i.test(q);
+      const [baseTracks, tamilTracks] = await Promise.all([
+        searchSaavnSongs(q, limit),
+        hasExplicitLang ? Promise.resolve([]) : searchSaavnSongs(`${q} tamil`, Math.min(20, limit)),
+      ]);
+      const merged = dedupeEdgeTracks([...tamilTracks, ...baseTracks]);
+      const sorted = [
+        ...merged.filter((t) => t.language?.toLowerCase() === 'tamil'),
+        ...merged.filter((t) => t.language?.toLowerCase() !== 'tamil'),
+      ].slice(0, limit);
+      return applyShieldHeaders(Response.json({ query: q, resolvedFromSpotify: false, tracks: sorted }));
     }
 
     if (url.pathname === '/api/music/suggestions' && request.method === 'GET') {
