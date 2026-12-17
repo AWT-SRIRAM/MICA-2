@@ -130,11 +130,13 @@ export function splitBalancedTwoLines(rawText: string, maxLineChars = 38): strin
   }
 
   const pickBalanced = (list: typeof validSplits) =>
-    list.reduce((best, cur) =>
-      Math.abs(cur.l1.length - cur.l2.length) < Math.abs(best.l1.length - best.l2.length)
-        ? cur
-        : best
-    );
+    list.reduce((best, cur) => {
+      const curDiff = Math.abs(cur.l1.length - cur.l2.length);
+      const bestDiff = Math.abs(best.l1.length - best.l2.length);
+      if (curDiff !== bestDiff) return curDiff < bestDiff ? cur : best;
+      // Netflix TTSG bottom-heavy pyramid preference
+      return cur.l1.length <= cur.l2.length && best.l1.length > best.l2.length ? cur : best;
+    });
 
   // Tier 1: sentence-ending punctuation
   const p1 = validSplits.filter((s) => /[.!?]$/.test(s.l1));
@@ -269,7 +271,7 @@ export interface SegmentItem {
 
 export function createBalancedBlocks(
   segments: SegmentItem[],
-  maxCharsPerLine = 38
+  maxCharsPerLine = 42
 ): LocalSubtitleCue[] {
   const allWords: WordItem[] = [];
   for (const seg of segments) {
@@ -303,7 +305,18 @@ export function createBalancedBlocks(
   let curStart: number | null = null;
   let curEnd = 0;
 
-  for (const w of nonHallucinated) {
+  for (let i = 0; i < nonHallucinated.length; i++) {
+    const wRaw = nonHallucinated[i];
+    const rawDur = wRaw.end - wRaw.start;
+    // Anchor stretched leading-silence words near speech end instead of 0.0s
+    const clampedStart =
+      rawDur > 1.8
+        ? Math.max(
+            wRaw.start,
+            Math.min(wRaw.end - 0.55, (nonHallucinated[i + 1]?.start ?? wRaw.end) - 0.55)
+          )
+        : wRaw.start;
+    const w = { ...wRaw, start: Math.max(0, clampedStart) };
     if (curStart === null) {
       curWords = [w.word];
       curStart = w.start;
@@ -311,6 +324,7 @@ export function createBalancedBlocks(
       continue;
     }
     const silenceGap = w.start - curEnd;
+    const curJoined = curWords.join(' ');
     const candidateText = [...curWords, w.word].join(' ');
     const split = splitBalancedTwoLines(candidateText, maxCharsPerLine);
     const lines = split.split('\n');
@@ -322,10 +336,11 @@ export function createBalancedBlocks(
     const durationOk = w.end - curStart <= maxDuration;
 
     if (
-      silenceGap > maxPause ||
+      silenceGap > 1.2 ||
+      (silenceGap > maxPause && curJoined.length >= 12) ||
       !fitsTwoLines ||
       !durationOk ||
-      (prevEndedSentence && curWords.join(' ').length >= 20)
+      (prevEndedSentence && curJoined.length >= 20)
     ) {
       const cueText = curWords.join(' ');
       if (!isHallucinatedText(cueText)) {
@@ -362,10 +377,68 @@ const HALLUCINATION_PATTERNS = [
   /^thank you for watching\.?$/i,
   /^thanks for watching\.?$/i,
   /^subscribe\.?$/i,
+  /^[A-Za-z]*([A-Za-z])\1{3,}[!?]*$/,
   /ご視聴ありがとうございました/,
   /^[.,!?\-\s]+$/,
 ];
 const REPETITION_LOOP_REGEX = /\b(\w+(?:\s+\w+){0,3})\b(?:\s+\1){2,}/i;
+
+export async function refineCuesWithGemini(
+  cues: LocalSubtitleCue[],
+  showContext = '',
+  maxLineChars = 42
+): Promise<LocalSubtitleCue[]> {
+  if (cues.length === 0) return cues;
+  const out = [...cues];
+  const batchSize = 70;
+  const overlap = 5;
+
+  for (let start = 0; start < out.length; start += batchSize) {
+    const end = Math.min(start + batchSize, out.length);
+    const ctxStart = Math.max(0, start - overlap);
+    const contextCues = out.slice(ctxStart, start).map((c, idx) => ({
+      id: ctxStart + idx,
+      text: c.text.replace(/\n/g, ' '),
+    }));
+    const editCues = out.slice(start, end).map((c, idx) => ({
+      id: start + idx,
+      text: c.text.replace(/\n/g, ' '),
+    }));
+
+    const prompt =
+      `You are a senior Netflix subtitle editor. ${showContext ? `Media: ${showContext}. ` : ''}` +
+      `Fix ASR typos, proper nouns, punctuation, and casing in the edit cues. ` +
+      `Set text to "" for pure ASR hallucinations/loops. Condense filler if >20 CPS. Keep <= ${maxLineChars * 2} chars. ` +
+      `Return ONLY a JSON array of {"id": number, "text": string}.\n` +
+      (contextCues.length ? `Read-only context:\n${JSON.stringify(contextCues)}\n` : '') +
+      `Edit these cues:\n${JSON.stringify(editCues)}`;
+
+    try {
+      const res = await fetch('https://mica-gateway.tgbsri2006.workers.dev/api/ai/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt, temperature: 0.1 }),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!res.ok) continue;
+      const data = (await res.json()) as { text?: string; reply?: string };
+      const raw = (data.text || data.reply || '').replace(/```json|```/gi, '').trim();
+      const parsed = JSON.parse(raw) as Array<{ id: number; text: string }>;
+      if (!Array.isArray(parsed)) continue;
+      for (const item of parsed) {
+        if (typeof item?.id !== 'number' || item.id < start || item.id >= end) continue;
+        const nextText = (item.text || '').trim();
+        out[item.id] = {
+          ...out[item.id],
+          text: nextText ? splitBalancedTwoLines(nextText, maxLineChars) : '',
+        };
+      }
+    } catch {
+      // Keep original ASR cues on network/AI error
+    }
+  }
+  return out.filter((c) => c.text.trim().length > 0);
+}
 
 export function isHallucinatedText(text: string): boolean {
   const cleaned = (text || '').trim();

@@ -52,6 +52,7 @@ import {
   DEFAULT_SUBTITLE_STYLE,
   findActiveSubtitleText,
   parseSubtitleText,
+  refineCuesWithGemini,
   serializeCuesToSrt,
   SUBTITLE_PRESETS,
   type LocalSubtitleCue,
@@ -175,6 +176,8 @@ export const DesktopCinemaView: React.FC = () => {
     }
   });
   const [transcribing, setTranscribing] = useState(false);
+  const [transcribeProgress, setTranscribeProgress] = useState(0);
+  const [transcribeStage, setTranscribeStage] = useState('Ready');
 
   // Cinema playback state
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1984,55 +1987,91 @@ export const DesktopCinemaView: React.FC = () => {
                           AI Access Code required. Unlock AI Access in Settings to use SRM Auto-Transcribe.
                         </div>
                       ) : (
-                        <button
-                          type="button"
-                          disabled={transcribing}
-                          onClick={async () => {
-                            if (!activeVideo || !aiUnlocked) return;
-                            setTranscribing(true);
-                            try {
-                              const res = await platformAdapter.invokeDesktop<{
-                                srt?: string;
-                                language?: string;
-                                segments?: SegmentItem[];
-                              }>('media_transcribe_subtitles', {
-                                videoPath: activeVideo.path,
-                                provider: 'groq',
-                                apiKey: '',
-                              });
-                              const isCjk = /^(ja|zh|ko)/i.test(res?.language || '');
-                              const isTamil = /^ta/i.test(res?.language || '');
-                              const lineLimit = isCjk ? 18 : isTamil ? 34 : 36;
-                              const cues = res?.segments?.length
-                                ? createBalancedBlocks(res.segments, lineLimit)
-                                : parseSubtitleText(res?.srt || '');
-                              setPrimaryCues(cues);
-                              setActiveSubName('SRM Auto-Transcribe');
-                              setSubtitlesEnabled(true);
-                              if (useNativeVlc && cues.length > 0) {
-                                const srtText = serializeCuesToSrt(cues);
-                                const tmpPath = await platformAdapter.invokeDesktop<string>(
-                                  'library_write_temp_subtitle',
-                                  { content: srtText }
-                                );
-                                if (tmpPath) {
-                                  void platformAdapter.invokeDesktop('vlc_command', {
-                                    cmd: 'add_subtitle',
-                                    argStr: tmpPath,
-                                  });
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            disabled={transcribing}
+                            onClick={async () => {
+                              if (!activeVideo || !aiUnlocked) return;
+                              setTranscribing(true);
+                              setTranscribeProgress(4);
+                              setTranscribeStage('Extracting & normalizing audio…');
+                              let ceiling = 42;
+                              const ticker = window.setInterval(() => {
+                                setTranscribeProgress((prev) => (prev < ceiling ? prev + 1 : prev));
+                              }, 220);
+                              try {
+                                const resPromise = platformAdapter.invokeDesktop<{
+                                  srt?: string;
+                                  language?: string;
+                                  segments?: SegmentItem[];
+                                }>('media_transcribe_subtitles', {
+                                  videoPath: activeVideo.path,
+                                  provider: 'groq',
+                                  apiKey: '',
+                                });
+                                const stageTimer = window.setTimeout(() => {
+                                  ceiling = 76;
+                                  setTranscribeProgress((p) => Math.max(p, 44));
+                                  setTranscribeStage('Transcribing speech (Whisper)…');
+                                }, 2500);
+                                const res = await resPromise;
+                                window.clearTimeout(stageTimer);
+                                ceiling = 96;
+                                setTranscribeProgress((p) => Math.max(p, 78));
+                                setTranscribeStage('Polishing with Gemini…');
+                                const isCjk = /^(ja|zh|ko)/i.test(res?.language || '');
+                                const isTamil = /^ta/i.test(res?.language || '');
+                                const lineLimit = isCjk ? 18 : isTamil ? 34 : 42;
+                                const rawCues = res?.segments?.length
+                                  ? createBalancedBlocks(res.segments, lineLimit)
+                                  : parseSubtitleText(res?.srt || '');
+                                const cues = await refineCuesWithGemini(rawCues, activeVideo.title, lineLimit);
+                                setTranscribeProgress(100);
+                                setTranscribeStage('Complete');
+                                setPrimaryCues(cues);
+                                setActiveSubName('SRM Auto-Transcribe');
+                                setSubtitlesEnabled(true);
+                                if (useNativeVlc && cues.length > 0) {
+                                  const srtText = serializeCuesToSrt(cues);
+                                  const tmpPath = await platformAdapter.invokeDesktop<string>(
+                                    'library_write_temp_subtitle',
+                                    { content: srtText }
+                                  );
+                                  if (tmpPath) {
+                                    void platformAdapter.invokeDesktop('vlc_command', {
+                                      cmd: 'add_subtitle',
+                                      argStr: tmpPath,
+                                    });
+                                  }
                                 }
+                                showFeedback(`Transcribed ${cues.length} cues`);
+                              } catch {
+                                showFeedback('Transcribe failed');
+                              } finally {
+                                window.clearInterval(ticker);
+                                setTranscribing(false);
                               }
-                              showFeedback(`Transcribed ${cues.length} cues`);
-                            } catch {
-                              showFeedback('Transcribe failed');
-                            } finally {
-                              setTranscribing(false);
-                            }
-                          }}
-                          className="mica-no-touch-mark w-full py-2 rounded-lg bg-white text-black font-semibold cursor-pointer disabled:opacity-50"
-                        >
-                          {transcribing ? 'Transcribing…' : 'Transcribe Video'}
-                        </button>
+                            }}
+                            className="mica-no-touch-mark w-full py-2 rounded-lg bg-white text-black font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {transcribing ? `Transcribing ${transcribeProgress}%` : 'Transcribe Video'}
+                          </button>
+                          {transcribing ? (
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between text-[10px] text-white/70">
+                                <span className="truncate">{transcribeStage}</span>
+                                <span className="font-tabular">{transcribeProgress}%</span>
+                              </div>
+                              <div className="h-1.5 w-full rounded-full bg-white/15 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-sky-400 transition-all duration-200"
+                                  style={{ width: `${transcribeProgress}%` }}
+                                />
+                              </div>
+                            </div>
+                          ) : null}
+                        </div>
                       )}
                     </div>
                   )}

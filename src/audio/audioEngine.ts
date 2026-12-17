@@ -381,15 +381,16 @@ export class MicaAudioEngine {
       if (!this.audioCtx) {
         const ctx = new Ctx();
         const source = ctx.createMediaElementSource(this.audio);
-        // -1.5 dB clean headroom (~0.841) + -1.0 dBTP soft-knee peak limiter (Spotify-grade loudness protection)
+        // -0.5 dB true-peak safety headroom (~0.944) + hard-knee -0.3 dBFS brickwall ceiling
+        // (knee = 0 avoids compressing normal -7..0 dBFS music transients/mids like a soft-knee compressor does)
         const preamp = ctx.createGain();
-        preamp.gain.value = 0.841;
+        preamp.gain.value = 0.944;
         const limiter = ctx.createDynamicsCompressor();
-        limiter.threshold.value = -1.0;
-        limiter.knee.value = 6.0;
-        limiter.ratio.value = 12.0;
-        limiter.attack.value = 0.002;
-        limiter.release.value = 0.08;
+        limiter.threshold.value = -0.3;
+        limiter.knee.value = 0.0;
+        limiter.ratio.value = 20.0;
+        limiter.attack.value = 0.001;
+        limiter.release.value = 0.05;
         source.connect(preamp);
         preamp.connect(limiter);
         limiter.connect(ctx.destination);

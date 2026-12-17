@@ -934,6 +934,101 @@ pub struct TranscribeResponse {
     pub segments: Vec<TranscribeSegment>,
 }
 
+fn build_speech_mask_8k(pcm_bytes: &[u8]) -> Vec<bool> {
+    const FRAME_SAMPLES: usize = 160; // 20 ms at 8000 Hz
+    let total_samples = pcm_bytes.len() / 2;
+    let num_frames = total_samples / FRAME_SAMPLES;
+    if num_frames < 10 {
+        return Vec::new();
+    }
+    let mut frame_rms = Vec::with_capacity(num_frames);
+    for f in 0..num_frames {
+        let base = f * FRAME_SAMPLES * 2;
+        let mut sum_sq = 0.0f64;
+        for s in 0..FRAME_SAMPLES {
+            let idx = base + s * 2;
+            let sample = i16::from_le_bytes([pcm_bytes[idx], pcm_bytes[idx + 1]]) as f64 / 32768.0;
+            sum_sq += sample * sample;
+        }
+        frame_rms.push((sum_sq / FRAME_SAMPLES as f64).sqrt() as f32);
+    }
+    let mut non_zero: Vec<f32> = frame_rms.iter().copied().filter(|&v| v > 0.0001).collect();
+    non_zero.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let noise_floor = if !non_zero.is_empty() {
+        non_zero[((non_zero.len() as f64 * 0.20) as usize).min(non_zero.len() - 1)]
+    } else {
+        0.0
+    };
+    let threshold = (noise_floor * 2.3).max(0.008);
+    let raw: Vec<bool> = frame_rms.iter().map(|&v| v >= threshold).collect();
+    let mut bridged = raw.clone();
+    for i in 1..(num_frames - 1) {
+        if !raw[i] && raw[i - 1] && raw[i + 1] {
+            bridged[i] = true;
+        }
+    }
+    let mut mask = vec![false; num_frames];
+    for (i, &active) in bridged.iter().enumerate() {
+        if active {
+            let from = i.saturating_sub(2); // 40 ms pre-roll
+            let to = (i + 3).min(num_frames - 1); // 60 ms hangover
+            for m in &mut mask[from..=to] {
+                *m = true;
+            }
+        }
+    }
+    mask
+}
+
+fn align_words_with_vad(words: &mut [TranscribeWord], mask: &[bool]) {
+    if mask.is_empty() || words.is_empty() {
+        return;
+    }
+    const FRAME_SEC: f64 = 0.020;
+    let last_idx = mask.len() - 1;
+    let len = words.len();
+    for i in 0..len {
+        let prev_end = if i > 0 { words[i - 1].end } else { 0.0 };
+        let w_start = words[i].start;
+        let w_end = words[i].end;
+        let is_onset = i == 0 || (w_start - prev_end) > 0.22;
+        let mut new_start = w_start;
+        if is_onset {
+            let f_start = ((w_start / FRAME_SEC) as usize).min(last_idx);
+            if !mask[f_start] {
+                let f_limit = (((w_end - 0.06).min(w_start + 1.50) / FRAME_SEC).max(0.0) as usize)
+                    .clamp(f_start, last_idx);
+                if let Some(found) = (f_start..=f_limit).find(|&f| mask[f]) {
+                    new_start = (prev_end + 0.02).max(found as f64 * FRAME_SEC);
+                }
+            } else {
+                let f_min = (((prev_end + 0.02).max(w_start - 0.12) / FRAME_SEC).max(0.0) as usize)
+                    .min(f_start);
+                let mut first_active = f_start;
+                while first_active > f_min && mask[first_active - 1] {
+                    first_active -= 1;
+                }
+                new_start = (prev_end + 0.02).max(first_active as f64 * FRAME_SEC);
+            }
+        }
+        let next_start = if i + 1 < len { words[i + 1].start } else { f64::MAX };
+        let is_end = i + 1 == len || (next_start - w_end) > 0.30;
+        let mut new_end = w_end;
+        if is_end && (w_end - new_start) > 0.25 {
+            let f_end = ((w_end / FRAME_SEC) as usize).min(last_idx);
+            let f_min = (((new_start + 0.08) / FRAME_SEC).max(0.0) as usize).min(f_end);
+            if let Some(last_active) = (f_min..=f_end).rev().find(|&f| mask[f]) {
+                let active_end_sec = last_active as f64 * FRAME_SEC;
+                if (w_end - active_end_sec) > 0.25 {
+                    new_end = w_end.min(active_end_sec + 0.12);
+                }
+            }
+        }
+        words[i].start = new_start;
+        words[i].end = new_end.max(new_start + 0.06);
+    }
+}
+
 #[tauri::command]
 async fn media_transcribe_subtitles(
     video_path: String,
@@ -959,6 +1054,7 @@ async fn media_transcribe_subtitles(
     let temp_dir = std::env::temp_dir().join("mica_subs");
     let _ = std::fs::create_dir_all(&temp_dir);
     let audio_path = temp_dir.join(format!("mica_audio_{ts}.mp3"));
+    let vad_path = temp_dir.join(format!("mica_vad_{ts}.pcm"));
 
     let status = tokio::process::Command::new(&ffmpeg)
         .args([
@@ -976,16 +1072,33 @@ async fn media_transcribe_subtitles(
             "64k",
         ])
         .arg(&audio_path)
+        .args([
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "8000",
+            "-af",
+            "highpass=f=300,lowpass=f=3400",
+            "-f",
+            "s16le",
+        ])
+        .arg(&vad_path)
         .output()
         .await
         .map_err(|e| format!("Failed to run FFmpeg: {e}"))?;
 
     if !status.status.success() || !audio_path.is_file() {
+        let _ = std::fs::remove_file(&vad_path);
         return Err("FFmpeg audio extraction failed.".to_string());
     }
 
     let bytes = std::fs::read(&audio_path).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(&audio_path);
+    let speech_mask = std::fs::read(&vad_path)
+        .map(|pcm| build_speech_mask_8k(&pcm))
+        .unwrap_or_default();
+    let _ = std::fs::remove_file(&vad_path);
 
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(180))
@@ -1019,7 +1132,7 @@ async fn media_transcribe_subtitles(
         }
         let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
         let alt = &json["results"]["channels"][0]["alternatives"][0];
-        let words: Vec<TranscribeWord> = alt["words"]
+        let mut words: Vec<TranscribeWord> = alt["words"]
             .as_array()
             .cloned()
             .unwrap_or_default()
@@ -1040,6 +1153,7 @@ async fn media_transcribe_subtitles(
                 })
             })
             .collect();
+        align_words_with_vad(&mut words, &speech_mask);
         let text = alt["transcript"].as_str().unwrap_or("").to_string();
         let start = words.first().map(|w| w.start).unwrap_or(0.0);
         let end = words.last().map(|w| w.end).unwrap_or(0.0);
@@ -1088,7 +1202,7 @@ async fn media_transcribe_subtitles(
     }
     let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     let detected = json["language"].as_str().unwrap_or("en").to_string();
-    let words: Vec<TranscribeWord> = json["words"]
+    let mut words: Vec<TranscribeWord> = json["words"]
         .as_array()
         .cloned()
         .unwrap_or_default()
@@ -1105,6 +1219,7 @@ async fn media_transcribe_subtitles(
             })
         })
         .collect();
+    align_words_with_vad(&mut words, &speech_mask);
 
     let segments = if !words.is_empty() {
         let start = words.first().map(|w| w.start).unwrap_or(0.0);
