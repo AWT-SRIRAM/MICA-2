@@ -200,6 +200,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
   const [homeQuery, setHomeQuery] = useState('');
   const [tamilChart, setTamilChart] = useState<Track[]>([]);
   const [shelvesLoading, setShelvesLoading] = useState(true);
+  const [homeReloadNonce, setHomeReloadNonce] = useState(0);
   const activePill = activeHomePill;
   const setActivePill = setActiveHomePill;
   const [quickPicks, setQuickPicks] = useState<Track[]>([]);
@@ -220,7 +221,21 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
     const topAffinities = getTopAffinityArtists(profile, 2);
     const moodQuery = getTimeOfDayTamilMoodQuery();
 
-    const homePromise = fetch('/api/music/home').then((r) => (r.ok ? r.json() : null));
+    const homePromise = fetch('/api/music/home')
+      .then(async (r) => {
+        if (!r.ok) return null;
+        const j = await r.json();
+        if (Array.isArray(j?.tamil) && j.tamil.length > 0) return j;
+        return null;
+      })
+      .catch(() => null)
+      .then(async (first) => {
+        if (first) return first;
+        // One automatic retry if upstream /api/music/home had a transient cold-start
+        return fetch('/api/music/home')
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null);
+      });
     const playlistsPromise = fetch('/api/music/playlists')
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
@@ -238,13 +253,15 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
       .catch(() => null);
 
     Promise.all([homePromise, playlistsPromise, tamilPlaylistsPromise, affinityPromise, moodPromise])
-      .then(([homeData, playlistsData, tamilPlaylistsData, affinityData, moodData]) => {
-        if (!active || !homeData) return;
+      .then(([homeDataRaw, playlistsData, tamilPlaylistsData, affinityData, moodData]) => {
+        if (!active) return;
+        const homeData = homeDataRaw || {};
         const rawTamil = Array.isArray(homeData.tamil) ? (homeData.tamil as Track[]) : [];
         const rawChart = Array.isArray(homeData.tamilChart) ? (homeData.tamilChart as Track[]) : rawTamil;
         const rawQuick = Array.isArray(homeData.quickPicks) ? (homeData.quickPicks as Track[]) : rawTamil;
         const affinityTracks = Array.isArray(affinityData?.tracks) ? (affinityData.tracks as Track[]) : [];
         const moodTracks = Array.isArray(moodData?.tracks) ? (moodData.tracks as Track[]) : [];
+        if (rawTamil.length === 0 && affinityTracks.length === 0 && moodTracks.length === 0) return;
 
         const strictChart = rawChart.filter(isStrictlyTamilTrack);
         const pool = [...affinityTracks, ...moodTracks, ...rawQuick, ...strictChart, ...rawTamil];
@@ -328,7 +345,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [homeReloadNonce]);
 
   const loadChipRecommendations = React.useCallback(
     async (id: string, query: string) => {
@@ -693,8 +710,24 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
               ))}
             </div>
           ) : (
-            <div className="rounded-2xl mica-surface py-10 text-center text-xs text-[var(--mica-text-muted)]">
-              Unable to load Tamil songs right now.
+            <div className="rounded-2xl mica-surface py-10 text-center text-xs text-[var(--mica-text-muted)] space-y-3">
+              <div>
+                {filterQ
+                  ? `No Tamil songs matching "${homeQuery.trim()}".`
+                  : 'Unable to load Tamil songs right now.'}
+              </div>
+              {!filterQ ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    delete chipCacheRef.current[activePill];
+                    setHomeReloadNonce((n) => n + 1);
+                  }}
+                  className="px-4 py-1.5 rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold cursor-pointer"
+                >
+                  Retry
+                </button>
+              ) : null}
             </div>
           )}
         </section>
