@@ -1900,6 +1900,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const applyingCloudRef = useRef(false);
   const skipNextAutoMergeRef = useRef(false);
   const retriedStreamIdRef = useRef<string | null>(null);
+  const attemptedArtworkIdsRef = useRef<Set<string>>(new Set());
   const syncDataRef = useRef({ favorites, playlists, history, syncUsername });
   syncDataRef.current = { favorites, playlists, history, syncUsername };
 
@@ -2006,16 +2007,20 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSyncStatusText(`Synced as @${snap.username || syncDataRef.current.syncUsername}`);
         // Backfill missing artworkUrl for synced favorites & old playlist tracks
         const fetchArtworkUpdate = async (t: Track): Promise<Track | null> => {
+          attemptedArtworkIdsRef.current.add(t.id);
           try {
-            const noQuotes = t.title.replace(/['"`]/g, ' ').replace(/\s+/g, ' ').trim();
+            const bulletSplit = t.title.split(/[•·|]/).map((s) => s.trim()).filter(Boolean);
+            const rawPrimary = bulletSplit[0] || t.title;
+            const noQuotes = rawPrimary.replace(/['"`]/g, ' ').replace(/\s+/g, ' ').trim();
             const cleanTitle = noQuotes.replace(/\s*\(From\s+[^)]+\)/gi, '').replace(/\s*\[[^\]]*\]/g, '').trim() || noQuotes;
-            const artistHint = t.artist && t.artist !== 'MICA' && t.artist !== 'Opened files' ? t.artist.split(',')[0].trim() : '';
+            const bulletArtist = bulletSplit[1] ? bulletSplit[1].split(/[,&]/)[0].trim() : '';
+            const artistHint = (t.artist && t.artist !== 'MICA' && t.artist !== 'Opened files' ? t.artist.split(/[,&]/)[0].trim() : '') || bulletArtist;
             const queries = Array.from(
               new Set(
                 [
-                  t.title,
                   cleanTitle,
                   artistHint ? `${cleanTitle} ${artistHint}` : '',
+                  rawPrimary !== cleanTitle ? rawPrimary : '',
                 ].filter(Boolean)
               )
             );
@@ -2040,7 +2045,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         };
 
-        const missingArt = nextFavs.filter((t) => !t.artworkUrl?.trim() && String(t.provider) !== 'local');
+        const missingArt = nextFavs.filter(
+          (t) => !t.artworkUrl?.trim() && String(t.provider) !== 'local' && !attemptedArtworkIdsRef.current.has(t.id)
+        );
         if (missingArt.length > 0) {
           void Promise.all(
             missingArt.map(async (t) => {
@@ -2060,7 +2067,13 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const seenPlTrackIds = new Set<string>();
         for (const pl of nextPls) {
           for (const tr of pl.tracks || []) {
-            if (!tr?.id || tr.artworkUrl?.trim() || String(tr.provider) === 'local' || seenPlTrackIds.has(tr.id)) {
+            if (
+              !tr?.id ||
+              tr.artworkUrl?.trim() ||
+              String(tr.provider) === 'local' ||
+              seenPlTrackIds.has(tr.id) ||
+              attemptedArtworkIdsRef.current.has(tr.id)
+            ) {
               continue;
             }
             seenPlTrackIds.add(tr.id);
