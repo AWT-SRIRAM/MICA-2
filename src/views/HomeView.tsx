@@ -246,7 +246,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
         const combined = [...(affData.tracks || []), ...(moodData.tracks || [])];
         const chartIds = new Set(tamilChart.map((t) => t.id));
         const tamilOnly = combined.filter(isStrictlyTamilTrack);
-        const basePool = tamilOnly.length > 0 ? tamilOnly : combined;
+        const basePool = tamilOnly;
         const deduped =
           id === '#trending'
             ? basePool

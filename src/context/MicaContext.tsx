@@ -1886,6 +1886,8 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const syncEtagRef = useRef<string | null>(null);
   const applyingCloudRef = useRef(false);
   const retriedStreamIdRef = useRef<string | null>(null);
+  const syncDataRef = useRef({ favorites, playlists, history, syncUsername });
+  syncDataRef.current = { favorites, playlists, history, syncUsername };
 
   const applyCloudSnapshot = useCallback(
     async (snap: UsernameSyncSnapshot) => {
@@ -1976,7 +1978,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setFavorites(nextFavs);
         setPlaylists(nextPls);
         setHistory(nextHist);
-        setSyncStatusText(`Synced as @${snap.username || syncUsername}`);
+        setSyncStatusText(`Synced as @${snap.username || syncDataRef.current.syncUsername}`);
         // Backfill missing artworkUrl for synced favorites
         const missingArt = nextFavs.filter((t) => !t.artworkUrl && String(t.provider) !== 'local');
         if (missingArt.length > 0) {
@@ -2015,7 +2017,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         applyingCloudRef.current = false;
       }
     },
-    [syncUsername]
+    [syncDataRef]
   );
 
   const syncLibraryNow = useCallback(async () => {
@@ -2033,6 +2035,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSyncBusy(false);
     }
   }, [applyCloudSnapshot, favorites, history, playlists, syncUsername]);
+
+  const syncLibraryNowRef = useRef(syncLibraryNow);
+  syncLibraryNowRef.current = syncLibraryNow;
 
   const linkSyncUsername = useCallback(
     async (raw: string): Promise<boolean> => {
@@ -2120,7 +2125,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
 
-    void syncLibraryNow();
+    void syncLibraryNowRef.current();
     connectWs();
     const id = window.setInterval(() => void pullIfChanged(), 4_000);
     const onFocus = () => void pullIfChanged();
@@ -2141,7 +2146,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [applyCloudSnapshot, syncLibraryNow, syncUsername]);
+  }, [applyCloudSnapshot, syncUsername]);
 
   const value: MicaContextValue = {
     activeView,

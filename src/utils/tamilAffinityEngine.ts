@@ -40,12 +40,12 @@ const TAMIL_SIGNAL_PATTERN =
 export function isStrictlyTamilTrack(track: Partial<Track>): boolean {
   const haystack = `${track.title || ''} ${track.artist || ''} ${track.album || ''}`.trim();
   if (!haystack) return false;
-  if (TAMIL_SIGNAL_PATTERN.test(haystack)) return true;
-  if (NON_TAMIL_PATTERN.test(haystack)) return false;
-  // Also reject obvious non-Tamil JioSaavn/iTunes patterns if no Tamil cue exists
-  if (/\b(arijit\s*singh|shreya\s*ghoshal\s*hindi|badshah|diljit|ap\s*dhillon|karan\s*aujla|taylor\s*swift|the\s*weeknd|coldplay|billie\s*eilish|ed\s*sheeran|justin\s*bieber|dua\s*lipa)\b/i.test(haystack)) {
+  const explicitTamil = /\b(tamil|kollywood)\b/i.test(haystack);
+  if (!explicitTamil && NON_TAMIL_PATTERN.test(haystack)) return false;
+  if (!explicitTamil && /\b(mashup|valentine|wedding\s*dance|remix\s*by|bhajan|qawwali|arijit\s*singh|shreya\s*ghoshal\s*hindi|badshah|diljit|ap\s*dhillon|karan\s*aujla|taylor\s*swift|the\s*weeknd|coldplay|billie\s*eilish|ed\s*sheeran|justin\s*bieber|dua\s*lipa)\b/i.test(haystack)) {
     return false;
   }
+  if (TAMIL_SIGNAL_PATTERN.test(haystack)) return true;
   return true;
 }
 
