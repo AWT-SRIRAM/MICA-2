@@ -2031,11 +2031,13 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
               if (!r.ok) continue;
               const d = (await r.json()) as { tracks?: Track[] };
               const hit = d?.tracks?.[0];
-              if (hit?.artworkUrl) {
+              if (hit && ((hit.artworkUrl && !t.artworkUrl?.trim()) || ((hit.durationSec || 0) > 0 && (!t.durationSec || t.durationSec <= 0)))) {
                 return {
                   ...t,
-                  artworkUrl: hit.artworkUrl,
+                  artworkUrl: t.artworkUrl?.trim() ? t.artworkUrl : hit.artworkUrl || '',
                   artist: t.artist === 'MICA' && hit.artist ? hit.artist : t.artist,
+                  durationSec: t.durationSec && t.durationSec > 0 ? t.durationSec : hit.durationSec || 0,
+                  album: t.album || hit.album,
                 };
               }
             }
@@ -2046,7 +2048,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
 
         const missingArt = nextFavs.filter(
-          (t) => !t.artworkUrl?.trim() && String(t.provider) !== 'local' && !attemptedArtworkIdsRef.current.has(t.id)
+          (t) => (!t.artworkUrl?.trim() || !t.durationSec || t.durationSec <= 0) && String(t.provider) !== 'local' && !attemptedArtworkIdsRef.current.has(t.id)
         );
         if (missingArt.length > 0) {
           void Promise.all(
@@ -2069,7 +2071,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           for (const tr of pl.tracks || []) {
             if (
               !tr?.id ||
-              tr.artworkUrl?.trim() ||
+              (tr.artworkUrl?.trim() && tr.durationSec && tr.durationSec > 0) ||
               String(tr.provider) === 'local' ||
               seenPlTrackIds.has(tr.id) ||
               attemptedArtworkIdsRef.current.has(tr.id)
