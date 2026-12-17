@@ -29,6 +29,8 @@ const OBSERVED_PROPS = [
   ['sid', 'int64', 'none'],
   ['secondary-sid', 'int64', 'none'],
   ['eof-reached', 'flag'],
+  ['width', 'int64', 'none'],
+  ['height', 'int64', 'none'],
 ] as const satisfies MpvObservableProperty[];
 
 class MpvClientManager {
@@ -127,7 +129,16 @@ class MpvClientManager {
   }
 
   public async setAspectRatio(ratio: string): Promise<void> {
-    await mpvSetProperty('video-aspect-override', ratio === 'fit' ? -1 : ratio);
+    if (ratio === 'fill') {
+      await mpvSetProperty('video-aspect-override', -1).catch(() => {});
+      await mpvSetProperty('panscan', 1.0).catch(() => {});
+    } else if (ratio === 'fit') {
+      await mpvSetProperty('panscan', 0.0).catch(() => {});
+      await mpvSetProperty('video-aspect-override', -1).catch(() => {});
+    } else {
+      await mpvSetProperty('panscan', 0.0).catch(() => {});
+      await mpvSetProperty('video-aspect-override', ratio).catch(() => {});
+    }
   }
 
   public async setZoom(zoomFactor: number): Promise<void> {

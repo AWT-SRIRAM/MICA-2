@@ -959,7 +959,7 @@ fn build_speech_mask_8k(pcm_bytes: &[u8]) -> Vec<bool> {
     } else {
         0.0
     };
-    let threshold = (noise_floor * 2.3).max(0.008);
+    let threshold = (noise_floor * 1.65).max(0.0045);
     let raw: Vec<bool> = frame_rms.iter().map(|&v| v >= threshold).collect();
     let mut bridged = raw.clone();
     for i in 1..(num_frames - 1) {
@@ -970,8 +970,8 @@ fn build_speech_mask_8k(pcm_bytes: &[u8]) -> Vec<bool> {
     let mut mask = vec![false; num_frames];
     for (i, &active) in bridged.iter().enumerate() {
         if active {
-            let from = i.saturating_sub(2); // 40 ms pre-roll
-            let to = (i + 3).min(num_frames - 1); // 60 ms hangover
+            let from = i.saturating_sub(5); // 100 ms pre-roll for quiet narration
+            let to = (i + 8).min(num_frames - 1); // 160 ms hangover
             for m in &mut mask[from..=to] {
                 *m = true;
             }
@@ -987,6 +987,59 @@ fn align_words_with_vad(words: &mut [TranscribeWord], mask: &[bool]) {
     const FRAME_SEC: f64 = 0.020;
     let last_idx = mask.len() - 1;
     let len = words.len();
+
+    // Pass 1: Collapse Whisper stretched-silence runs into the active speech burst inside that span
+    let mut idx = 0;
+    while idx < len {
+        let f0 = ((words[idx].start / FRAME_SEC) as usize).min(last_idx);
+        let is_stretched = (words[idx].end - words[idx].start) > 1.5 && !mask[f0];
+        if !is_stretched {
+            idx += 1;
+            continue;
+        }
+        let mut end_run = idx;
+        while end_run + 1 < len {
+            let next = &words[end_run + 1];
+            let f_next = ((next.start / FRAME_SEC) as usize).min(last_idx);
+            let gap = next.start - words[end_run].end;
+            if gap <= 0.35 && ((next.end - next.start) > 1.3 || !mask[f_next]) {
+                end_run += 1;
+            } else {
+                break;
+            }
+        }
+        let span_start = words[idx].start;
+        let span_end = words[end_run].end;
+        let f_from = ((span_start / FRAME_SEC) as usize).min(last_idx);
+        let f_to = ((span_end / FRAME_SEC) as usize).clamp(f_from, last_idx);
+        if let Some(last_speech) = (f_from..=f_to).rev().find(|&f| mask[f]) {
+            let mut first_speech = last_speech;
+            let mut silent_run = 0usize;
+            for f in (f_from..=last_speech).rev() {
+                if mask[f] {
+                    first_speech = f;
+                    silent_run = 0;
+                } else {
+                    silent_run += 1;
+                    if silent_run > 15 {
+                        break;
+                    }
+                }
+            }
+            let count = (end_run - idx + 1) as f64;
+            let burst_start = span_start.max(first_speech as f64 * FRAME_SEC);
+            let burst_end = (burst_start + 0.35 * count).max(span_end.min(last_speech as f64 * FRAME_SEC + 0.12));
+            let word_dur = ((burst_end - burst_start) / count).max(0.18);
+            for k in idx..=end_run {
+                let s = burst_start + (k - idx) as f64 * word_dur;
+                words[k].start = s;
+                words[k].end = s + word_dur;
+            }
+        }
+        idx = end_run + 1;
+    }
+
+    // Pass 2: Snap utterance onsets and trim trailing silence
     for i in 0..len {
         let prev_end = if i > 0 { words[i - 1].end } else { 0.0 };
         let w_start = words[i].start;
@@ -1472,13 +1525,28 @@ fn window_get_work_area(app: AppHandle) -> WorkAreaInfo {
 fn window_set_pip(app: AppHandle, enabled: bool) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("main") {
         if enabled {
+            let _ = win.unmaximize();
             let _ = win.set_fullscreen(false);
             let _ = win.set_decorations(false);
             let _ = win.set_always_on_top(true);
-            let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize::new(384.0, 216.0)));
+            let pip_w = 420.0;
+            let pip_h = 236.0;
+            let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize::new(pip_w, pip_h)));
+            if let Ok(Some(monitor)) = win.current_monitor() {
+                let scale = monitor.scale_factor();
+                let wa = monitor.work_area();
+                let wa_x = wa.position.x as f64 / scale;
+                let wa_y = wa.position.y as f64 / scale;
+                let wa_w = wa.size.width as f64 / scale;
+                let wa_h = wa.size.height as f64 / scale;
+                let pos_x = (wa_x + wa_w - pip_w - 16.0).max(wa_x);
+                let pos_y = (wa_y + wa_h - pip_h - 16.0).max(wa_y);
+                let _ = win.set_position(tauri::Position::Logical(tauri::LogicalPosition::new(pos_x, pos_y)));
+            }
         } else {
             let _ = win.set_always_on_top(false);
             let _ = win.set_decorations(true);
+            let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize::new(1120.0, 700.0)));
             clamp_window_to_work_area(&win);
         }
     }

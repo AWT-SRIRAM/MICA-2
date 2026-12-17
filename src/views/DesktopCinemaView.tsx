@@ -632,6 +632,10 @@ export const DesktopCinemaView: React.FC = () => {
           }
         } else if (name === 'duration' && typeof data === 'number') {
           setDuration(data);
+        } else if (name === 'width' && typeof data === 'number' && data > 0) {
+          setVideoMeta((prev) => ({ ...prev, width: data }));
+        } else if (name === 'height' && typeof data === 'number' && data > 0) {
+          setVideoMeta((prev) => ({ ...prev, height: data }));
         }
       })
       .then((fn) => {
@@ -1098,7 +1102,7 @@ export const DesktopCinemaView: React.FC = () => {
   }, [isPipWindow, notify, showFeedback, useNativeMpv]);
 
   useEffect(() => {
-    if (activeVideo && isVideoFullscreen) {
+    if (activeVideo && (isVideoFullscreen || isPipWindow)) {
       document.documentElement.classList.add('mica-cinema-transparent');
     } else {
       document.documentElement.classList.remove('mica-cinema-transparent');
@@ -1106,7 +1110,7 @@ export const DesktopCinemaView: React.FC = () => {
     return () => {
       document.documentElement.classList.remove('mica-cinema-transparent');
     };
-  }, [activeVideo, isVideoFullscreen]);
+  }, [activeVideo, isPipWindow, isVideoFullscreen]);
 
   useEffect(() => {
     registerVideoStopper(stopCinemaVideo);
@@ -1358,7 +1362,7 @@ export const DesktopCinemaView: React.FC = () => {
             bumpControlsVisibility();
           }}
           style={
-            useNativeMpv && !(isVideoFullscreen || isFullscreen)
+            useNativeMpv && !(isVideoFullscreen || isFullscreen || isPipWindow)
               ? { boxShadow: '0 0 0 100vmax var(--mica-canvas)' }
               : undefined
           }
@@ -1367,7 +1371,7 @@ export const DesktopCinemaView: React.FC = () => {
           } select-none ${
             (isVideoFullscreen || isFullscreen) && !controlsVisible ? 'cursor-none' : ''
           } ${
-            isVideoFullscreen || isFullscreen
+            isVideoFullscreen || isFullscreen || isPipWindow
               ? 'fixed inset-0 z-50 w-full h-full rounded-none border-0 overflow-hidden'
               : 'rounded-2xl border border-white/10'
           }`}
@@ -1418,7 +1422,7 @@ export const DesktopCinemaView: React.FC = () => {
           {/* Band 2: Full-Bleed Video Canvas */}
           <div
             className={`flex-1 min-h-0 flex relative overflow-hidden ${
-              isVideoFullscreen || isFullscreen ? 'rounded-none' : 'rounded-2xl'
+              isVideoFullscreen || isFullscreen || isPipWindow ? 'rounded-none' : 'rounded-2xl'
             } ${useNativeMpv ? 'bg-transparent' : 'bg-black'}`}
           >
             <div
@@ -1426,13 +1430,9 @@ export const DesktopCinemaView: React.FC = () => {
               className={`flex-1 min-w-0 h-full relative flex items-center justify-center overflow-hidden ${
                 useNativeMpv ? 'bg-transparent' : 'bg-black'
               }`}
-              onDoubleClick={(e) => {
+              onDoubleClick={() => {
                 if (locked) return;
-                const rect = e.currentTarget.getBoundingClientRect();
-                const relX = (e.clientX - rect.left) / rect.width;
-                if (relX < 0.32) seekBy(-10);
-                else if (relX > 0.68) seekBy(10);
-                else void toggleFullscreen();
+                void toggleFullscreen();
               }}
               onClick={() => {
                 if (activePopover !== 'none') {
@@ -1493,8 +1493,14 @@ export const DesktopCinemaView: React.FC = () => {
 
               {activeSubtitleText ? (
                 <div
-                  className="absolute left-6 right-6 text-center pointer-events-none z-20"
-                  style={{ bottom: `${subtitleStyle.bottomMarginPct}%` }}
+                  className="absolute left-6 right-6 text-center pointer-events-none z-20 transition-all duration-200"
+                  style={{
+                    bottom: `${
+                      controlsVisible && !locked
+                        ? Math.max(subtitleStyle.bottomMarginPct, 17)
+                        : subtitleStyle.bottomMarginPct
+                    }%`,
+                  }}
                 >
                   <span
                     className={`inline-block whitespace-pre-line px-3.5 py-1.5 rounded-lg leading-snug ${
@@ -1571,9 +1577,9 @@ export const DesktopCinemaView: React.FC = () => {
               onClick={(e) => e.stopPropagation()}
               style={{
                 background:
-                  'linear-gradient(180deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.05) 38%, rgba(16,18,26,0.78) 100%)',
+                  'linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.06) 40%, rgba(16,18,26,0.68) 100%)',
               }}
-              className={`absolute bottom-3 inset-x-3 z-30 px-4 py-2.5 rounded-2xl backdrop-blur-2xl border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-1px_0_rgba(255,255,255,0.08),0_18px_48px_rgba(0,0,0,0.65)] space-y-2 transition-opacity duration-200 ${
+              className={`absolute bottom-3 inset-x-3 z-30 px-4 py-2.5 rounded-2xl backdrop-blur-2xl border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.4),inset_0_-1px_0_rgba(255,255,255,0.08),0_18px_48px_rgba(0,0,0,0.58)] space-y-2 transition-opacity duration-200 ${
                 !controlsVisible && isPlaying && activePopover === 'none'
                   ? 'opacity-0 pointer-events-none'
                   : 'opacity-100'
@@ -2358,7 +2364,9 @@ export const DesktopCinemaView: React.FC = () => {
                             type="button"
                             onClick={() => {
                               setAspectMode(mode);
-                              if (useNativeVlc) {
+                              if (useNativeMpv) {
+                                void mpvClient.setAspectRatio(mode);
+                              } else if (useNativeVlc) {
                                 void platformAdapter.invokeDesktop('vlc_command', {
                                   cmd: 'set_aspect',
                                   argStr: mode,
@@ -2523,15 +2531,15 @@ export const DesktopCinemaView: React.FC = () => {
                 }}
               />
 
-              {/* Exact 3-Zone Bottom Control Row (Recording 00:00–00:07) */}
-              <div className="grid grid-cols-3 items-center gap-2">
+              {/* Exact 3-Zone Bottom Control Row (Prevent center play/pause clipping) */}
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
                 {/* Far Left: Single-Line Truncated Media Title */}
                 <div className="min-w-0 pr-2">
                   <div className="text-xs font-semibold text-white/95 truncate">{activeVideo.title}</div>
                 </div>
 
-                {/* Center (5 Controls): Prev · -10s · (Play/Pause Ring) · +10s · Next */}
-                <div className="flex items-center justify-center gap-1.5">
+                {/* Center (5 Controls): Liquid Glass Pill */}
+                <div className="flex items-center justify-center gap-1 px-2 py-1 rounded-full bg-white/[0.10] backdrop-blur-xl border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_8px_24px_rgba(0,0,0,0.38)] shrink-0">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -2539,7 +2547,7 @@ export const DesktopCinemaView: React.FC = () => {
                       playAdjacentVideo(-1);
                     }}
                     title="Previous Video"
-                    className="mica-no-touch-mark w-8 h-8 rounded-lg flex items-center justify-center text-white/90 hover:bg-white/15 cursor-pointer"
+                    className="mica-no-touch-mark w-8 h-8 rounded-full flex items-center justify-center text-white/90 hover:bg-white/15 cursor-pointer transition-colors"
                   >
                     <MicaPrevIcon size={16} />
                   </button>
@@ -2550,7 +2558,7 @@ export const DesktopCinemaView: React.FC = () => {
                       seekBy(-10);
                     }}
                     title="Rewind 10s (Left Arrow)"
-                    className="mica-no-touch-mark w-8 h-8 rounded-lg flex items-center justify-center text-white/90 hover:bg-white/15 cursor-pointer"
+                    className="mica-no-touch-mark w-8 h-8 rounded-full flex items-center justify-center text-white/90 hover:bg-white/15 cursor-pointer transition-colors"
                   >
                     <MicaReplay10Icon size={17} />
                   </button>
@@ -2561,14 +2569,9 @@ export const DesktopCinemaView: React.FC = () => {
                       togglePlayPause();
                     }}
                     title="Play / Pause (Space)"
-                    style={{
-                      background: 'linear-gradient(135deg, #f97316 0%, #ec4899 55%, #8b5cf6 100%)',
-                    }}
-                    className="mica-no-touch-mark w-10 h-10 rounded-full p-[2.5px] flex items-center justify-center cursor-pointer transition-transform active:scale-95 shadow-[0_0_18px_rgba(236,72,153,0.35)]"
+                    className="mica-no-touch-mark w-10 h-10 rounded-full bg-white/[0.20] hover:bg-white/[0.30] backdrop-blur-xl border border-white/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.5),0_6px_18px_rgba(0,0,0,0.35)] text-white flex items-center justify-center cursor-pointer transition-all active:scale-95"
                   >
-                    <span className="w-full h-full rounded-full bg-[#18181c]/90 hover:bg-[#232329]/90 backdrop-blur-xl text-white flex items-center justify-center transition-colors">
-                      {isPlaying ? <MicaPauseIcon size={18} /> : <MicaPlayIcon size={18} className="ml-0.5" />}
-                    </span>
+                    {isPlaying ? <MicaPauseIcon size={18} /> : <MicaPlayIcon size={18} className="ml-0.5" />}
                   </button>
                   <button
                     type="button"
@@ -2577,7 +2580,7 @@ export const DesktopCinemaView: React.FC = () => {
                       seekBy(10);
                     }}
                     title="Forward 10s (Right Arrow)"
-                    className="mica-no-touch-mark w-8 h-8 rounded-lg flex items-center justify-center text-white/90 hover:bg-white/15 cursor-pointer"
+                    className="mica-no-touch-mark w-8 h-8 rounded-full flex items-center justify-center text-white/90 hover:bg-white/15 cursor-pointer transition-colors"
                   >
                     <MicaForward10Icon size={17} />
                   </button>
@@ -2588,7 +2591,7 @@ export const DesktopCinemaView: React.FC = () => {
                       playAdjacentVideo(1);
                     }}
                     title="Next Video"
-                    className="mica-no-touch-mark w-8 h-8 rounded-lg flex items-center justify-center text-white/90 hover:bg-white/15 cursor-pointer"
+                    className="mica-no-touch-mark w-8 h-8 rounded-full flex items-center justify-center text-white/90 hover:bg-white/15 cursor-pointer transition-colors"
                   >
                     <MicaNextIcon size={16} />
                   </button>
