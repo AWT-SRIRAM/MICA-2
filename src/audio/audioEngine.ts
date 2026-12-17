@@ -33,6 +33,10 @@ export class MicaAudioEngine {
   private activeTrack: Track | null = null;
   private unmuteCleanup: (() => void) | null = null;
   private visibilityCleanup: (() => void) | null = null;
+  private audioCtx: AudioContext | null = null;
+  private mediaSource: MediaElementAudioSourceNode | null = null;
+  private preampNode: GainNode | null = null;
+  private limiterNode: DynamicsCompressorNode | null = null;
 
   constructor(callbacks: AudioEngineCallbacks) {
     this.callbacks = callbacks;
@@ -231,6 +235,7 @@ export class MicaAudioEngine {
 
   private async startPlaybackWithAutoplayFallback(): Promise<void> {
     try {
+      this.ensureHeadroomLimiter();
       this.audio.muted = this.isMuted;
       await this.audio.play();
       if (this.autoplayMuted) {
@@ -269,7 +274,22 @@ export class MicaAudioEngine {
       this.hls = null;
     }
 
-    const src = resolveGatewayUrl(track.streamUrl);
+    const rawSrc = resolveGatewayUrl(track.streamUrl);
+    const isGatewayOrLocal =
+      rawSrc.startsWith('/') ||
+      rawSrc.startsWith('blob:') ||
+      rawSrc.includes('mica-gateway.tgbsri2006.workers.dev') ||
+      (typeof window !== 'undefined' && rawSrc.startsWith(window.location.origin));
+    const src =
+      !isGatewayOrLocal && this.audioCtx && rawSrc.startsWith('https://')
+        ? resolveGatewayUrl(`/api/music/stream?url=${encodeURIComponent(rawSrc)}`)
+        : rawSrc;
+    const canUseCors =
+      src.startsWith('/') ||
+      src.startsWith('blob:') ||
+      src.includes('mica-gateway.tgbsri2006.workers.dev') ||
+      (typeof window !== 'undefined' && src.startsWith(window.location.origin));
+    this.audio.crossOrigin = canUseCors ? 'anonymous' : null;
     const isHlsStream = Boolean(track.isHls || src.includes('.m3u8'));
 
     if (isHlsStream && Hls.isSupported()) {
@@ -353,8 +373,42 @@ export class MicaAudioEngine {
     }
   }
 
+  private ensureHeadroomLimiter(): void {
+    if (typeof window === 'undefined' || this.audio.crossOrigin !== 'anonymous') return;
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    try {
+      if (!this.audioCtx) {
+        const ctx = new Ctx();
+        const source = ctx.createMediaElementSource(this.audio);
+        // -1.5 dB clean headroom (~0.841) + -1.0 dBTP soft-knee peak limiter (Spotify-grade loudness protection)
+        const preamp = ctx.createGain();
+        preamp.gain.value = 0.841;
+        const limiter = ctx.createDynamicsCompressor();
+        limiter.threshold.value = -1.0;
+        limiter.knee.value = 6.0;
+        limiter.ratio.value = 12.0;
+        limiter.attack.value = 0.002;
+        limiter.release.value = 0.08;
+        source.connect(preamp);
+        preamp.connect(limiter);
+        limiter.connect(ctx.destination);
+        this.audioCtx = ctx;
+        this.mediaSource = source;
+        this.preampNode = preamp;
+        this.limiterNode = limiter;
+      }
+      if (this.audioCtx.state === 'suspended') {
+        void this.audioCtx.resume().catch(() => {});
+      }
+    } catch {
+      // Fall back to direct HTMLAudioElement output if WebAudio is unavailable
+    }
+  }
+
   public async play(): Promise<void> {
     this.shouldBePlaying = true;
+    this.ensureHeadroomLimiter();
     if (this.autoplayMuted) {
       this.clearAutoplayMute();
     }
@@ -415,6 +469,11 @@ export class MicaAudioEngine {
   public setPlaybackRate(rate: number): void {
     const clamped = Math.max(0.5, Math.min(2.0, rate));
     this.audio.playbackRate = clamped;
+    // Bypass time-stretch processing at normal 1.0x playback for cleaner vocals/transients
+    const isNormal = Math.abs(clamped - 1.0) < 0.01;
+    if ('preservesPitch' in this.audio) {
+      this.audio.preservesPitch = !isNormal;
+    }
     this.updatePositionState();
   }
 
@@ -433,5 +492,17 @@ export class MicaAudioEngine {
       this.hls.destroy();
       this.hls = null;
     }
+    try {
+      this.mediaSource?.disconnect();
+      this.preampNode?.disconnect();
+      this.limiterNode?.disconnect();
+      void this.audioCtx?.close();
+    } catch {
+      // ignore cleanup errors
+    }
+    this.mediaSource = null;
+    this.preampNode = null;
+    this.limiterNode = null;
+    this.audioCtx = null;
   }
 }
