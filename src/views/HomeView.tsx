@@ -149,18 +149,21 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
     const moodQuery = getTimeOfDayTamilMoodQuery();
 
     const homePromise = fetch('/api/music/home').then((r) => (r.ok ? r.json() : null));
+    const playlistsPromise = fetch('/api/music/playlists')
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
     const affinityPromise =
       topAffinities.length > 0
-        ? fetch(`/api/music/search?q=${encodeURIComponent(`${topAffinities[0]} Tamil`)}&limit=12`)
+        ? fetch(`/api/music/search?q=${encodeURIComponent(`${topAffinities[0]} Tamil`)}&limit=25`)
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null)
         : Promise.resolve(null);
-    const moodPromise = fetch(`/api/music/search?q=${encodeURIComponent(moodQuery)}&limit=12`)
+    const moodPromise = fetch(`/api/music/search?q=${encodeURIComponent(moodQuery)}&limit=25`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
 
-    Promise.all([homePromise, affinityPromise, moodPromise])
-      .then(([homeData, affinityData, moodData]) => {
+    Promise.all([homePromise, playlistsPromise, affinityPromise, moodPromise])
+      .then(([homeData, playlistsData, affinityData, moodData]) => {
         if (!active || !homeData) return;
         const rawTamil = Array.isArray(homeData.tamil) ? (homeData.tamil as Track[]) : [];
         const rawChart = Array.isArray(homeData.tamilChart) ? (homeData.tamilChart as Track[]) : rawTamil;
@@ -182,8 +185,17 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
         const apiPlaylists = Array.isArray(homeData.featuredPlaylists)
           ? (homeData.featuredPlaylists as OnlinePlaylist[])
           : [];
-        const rawPlaylists =
-          apiPlaylists.length > 0 ? apiPlaylists : buildCuratedFallbackPlaylists(resolvedChart);
+        const livePlaylists = Array.isArray(playlistsData?.playlists)
+          ? (playlistsData.playlists as OnlinePlaylist[])
+          : [];
+        const curated = buildCuratedFallbackPlaylists(resolvedChart);
+        const mergedPlMap = new Map<string, OnlinePlaylist>();
+        for (const pl of [...apiPlaylists, ...livePlaylists, ...curated]) {
+          if (!pl?.title) continue;
+          const key = pl.title.trim().toLowerCase();
+          if (!mergedPlMap.has(key)) mergedPlMap.set(key, pl);
+        }
+        const rawPlaylists = Array.from(mergedPlMap.values());
         const sortedPlaylists = [...rawPlaylists].sort((a, b) => {
           const aMatch = topAffinities.some((art) =>
             `${a.title} ${a.subtitle}`.toLowerCase().includes(art.toLowerCase())
@@ -299,13 +311,23 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
         ? resolveGatewayUrl(`/api/music/playlist?id=${encodeURIComponent(pl.id)}`)
         : resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(pl.searchQuery || pl.title)}&limit=35`);
       const res = await fetch(url);
+      let list: Track[] = [];
       if (res.ok) {
         const data = (await res.json()) as { tracks?: Track[]; songs?: Track[] };
-        const list = Array.isArray(data.tracks) ? data.tracks : Array.isArray(data.songs) ? data.songs : [];
-        if (list.length > 0) {
-          const tamilOnly = list.filter(isStrictlyTamilTrack);
-          setPlaylistTracks(tamilOnly.length > 0 ? tamilOnly : list);
+        list = Array.isArray(data.tracks) ? data.tracks : Array.isArray(data.songs) ? data.songs : [];
+      }
+      if (list.length === 0 && isRealId) {
+        const fbRes = await fetch(
+          resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(pl.searchQuery || pl.title)}&limit=35`)
+        );
+        if (fbRes.ok) {
+          const fbData = (await fbRes.json()) as { tracks?: Track[]; songs?: Track[] };
+          list = Array.isArray(fbData.tracks) ? fbData.tracks : Array.isArray(fbData.songs) ? fbData.songs : [];
         }
+      }
+      if (list.length > 0) {
+        const tamilOnly = list.filter(isStrictlyTamilTrack);
+        setPlaylistTracks(tamilOnly.length > 0 ? tamilOnly : list);
       }
     } finally {
       setPlaylistLoading(false);
