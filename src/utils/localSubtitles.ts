@@ -291,12 +291,19 @@ export function createBalancedBlocks(
   }
   if (allWords.length === 0) return [];
 
+  // Filter out Whisper decoder loops and YouTube outro hallucinations
+  const nonHallucinated = allWords.filter((w) => !isHallucinatedText(w.word));
+  if (nonHallucinated.length === 0) return [];
+
+  const maxTotalChars = maxCharsPerLine * 2;
+  const maxDuration = 5.5;
+  const maxPause = 0.55;
   const blocks: LocalSubtitleCue[] = [];
   let curWords: string[] = [];
   let curStart: number | null = null;
   let curEnd = 0;
 
-  for (const w of allWords) {
+  for (const w of nonHallucinated) {
     if (curStart === null) {
       curWords = [w.word];
       curStart = w.start;
@@ -304,25 +311,30 @@ export function createBalancedBlocks(
       continue;
     }
     const silenceGap = w.start - curEnd;
-    const candidate = [...curWords, w.word];
-    const split = splitBalancedTwoLines(candidate.join(' '), maxCharsPerLine);
+    const candidateText = [...curWords, w.word].join(' ');
+    const split = splitBalancedTwoLines(candidateText, maxCharsPerLine);
     const lines = split.split('\n');
     const fitsTwoLines =
-      lines.length <= 2 && lines.every((l) => l.length <= maxCharsPerLine);
-    const prevEndedSentence = /[.!?]$/.test(curWords[curWords.length - 1]);
-    const durationOk = w.end - curStart <= 7.0;
+      candidateText.length <= maxTotalChars &&
+      lines.length <= 2 &&
+      lines.every((l) => l.length <= maxCharsPerLine);
+    const prevEndedSentence = /[.!?。？！]$/.test(curWords[curWords.length - 1]);
+    const durationOk = w.end - curStart <= maxDuration;
 
     if (
-      silenceGap > 0.4 ||
+      silenceGap > maxPause ||
       !fitsTwoLines ||
       !durationOk ||
-      (prevEndedSentence && curWords.join(' ').length > 15)
+      (prevEndedSentence && curWords.join(' ').length >= 20)
     ) {
-      blocks.push({
-        startSec: curStart,
-        endSec: curEnd,
-        text: splitBalancedTwoLines(curWords.join(' '), maxCharsPerLine),
-      });
+      const cueText = curWords.join(' ');
+      if (!isHallucinatedText(cueText)) {
+        blocks.push({
+          startSec: curStart,
+          endSec: curEnd,
+          text: splitBalancedTwoLines(cueText, maxCharsPerLine),
+        });
+      }
       curWords = [w.word];
       curStart = w.start;
       curEnd = w.end;
@@ -333,18 +345,61 @@ export function createBalancedBlocks(
   }
 
   if (curWords.length > 0 && curStart !== null) {
-    blocks.push({
-      startSec: curStart,
-      endSec: curEnd,
-      text: splitBalancedTwoLines(curWords.join(' '), maxCharsPerLine),
-    });
+    const cueText = curWords.join(' ');
+    if (!isHallucinatedText(cueText)) {
+      blocks.push({
+        startSec: curStart,
+        endSec: curEnd,
+        text: splitBalancedTwoLines(cueText, maxCharsPerLine),
+      });
+    }
   }
   return applyTimingRules(blocks);
 }
 
+const HALLUCINATION_PATTERNS = [
+  /^(?:the end\.?\s*)+$/i,
+  /^thank you for watching\.?$/i,
+  /^thanks for watching\.?$/i,
+  /^subscribe\.?$/i,
+  /ご視聴ありがとうございました/,
+  /^[.,!?\-\s]+$/,
+];
+const REPETITION_LOOP_REGEX = /\b(\w+(?:\s+\w+){0,3})\b(?:\s+\1){2,}/i;
+
+export function isHallucinatedText(text: string): boolean {
+  const cleaned = (text || '').trim();
+  if (!cleaned) return true;
+  if (REPETITION_LOOP_REGEX.test(cleaned)) return true;
+  return HALLUCINATION_PATTERNS.some((p) => p.test(cleaned));
+}
+
+export function serializeCuesToAss(cues: LocalSubtitleCue[]): string {
+  const fmtAss = (sec: number) => {
+    const cs = Math.max(0, Math.round(sec * 100));
+    const c = cs % 100;
+    const totalSec = Math.floor(cs / 100);
+    const s = totalSec % 60;
+    const totalMin = Math.floor(totalSec / 60);
+    const m = totalMin % 60;
+    const h = Math.floor(totalMin / 60);
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(c).padStart(2, '0')}`;
+  };
+  const header =
+    '[Script Info]\nScriptType: v4.00+\nCollisions: Normal\nPlayResX: 1920\nPlayResY: 1080\nTimer: 100.0000\n\n' +
+    '[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n' +
+    'Style: Default,Montserrat,68,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,-1,0,0,100,100,0,0,1,3,1,2,40,40,45,1\n\n' +
+    '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n';
+  const lines = cues.map((cue) => {
+    const body = cue.text.replace(/[{}]/g, (ch) => (ch === '{' ? '(' : ')')).replace(/\r?\n/g, '\\N');
+    return `Dialogue: 0,${fmtAss(cue.startSec)},${fmtAss(cue.endSec)},Default,,0,0,0,,${body}`;
+  });
+  return header + lines.join('\n') + '\n';
+}
+
 export function applyTimingRules(
   blocks: LocalSubtitleCue[],
-  offset = 0.12,
+  offset = 0.0,
   maxCps = 20.0
 ): LocalSubtitleCue[] {
   if (blocks.length === 0) return [];

@@ -970,6 +970,8 @@ async fn media_transcribe_subtitles(
             "1",
             "-ar",
             "16000",
+            "-af",
+            "highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11",
             "-b:a",
             "64k",
         ])

@@ -1992,15 +1992,19 @@ export const DesktopCinemaView: React.FC = () => {
                             setTranscribing(true);
                             try {
                               const res = await platformAdapter.invokeDesktop<{
-                                srt: string;
+                                srt?: string;
+                                language?: string;
                                 segments?: SegmentItem[];
                               }>('media_transcribe_subtitles', {
                                 videoPath: activeVideo.path,
                                 provider: 'groq',
                                 apiKey: '',
                               });
+                              const isCjk = /^(ja|zh|ko)/i.test(res?.language || '');
+                              const isTamil = /^ta/i.test(res?.language || '');
+                              const lineLimit = isCjk ? 18 : isTamil ? 34 : 36;
                               const cues = res?.segments?.length
-                                ? createBalancedBlocks(res.segments)
+                                ? createBalancedBlocks(res.segments, lineLimit)
                                 : parseSubtitleText(res?.srt || '');
                               setPrimaryCues(cues);
                               setActiveSubName('SRM Auto-Transcribe');

@@ -2,6 +2,13 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
+## v1.2.18
+- **Upgraded Local Video Transcribe**: Added FFmpeg `highpass=f=80` + `loudnorm` acoustic preprocessing, repetition-loop and outro hallucination filtering, `0.55s` pause / `5.5s` max cue segmentation, language-aware line limits (`36` / `34` Tamil / `18` CJK), zero-drift `offset = 0.0` timing, and `1920x1080` `.ass` export
+- **Tamil Search & Synced Lyrics**: Prioritized Tamil tracks in `/api/music/search` and parsed real `[mm:ss.xx]` LRCLIB timestamps matched by track duration
+
+## v1.2.17
+- **Sync Reliability & Zero Duplicates**: Added an `applyCloudSnapshot` mutex, idempotent favorite writes (`putFavoriteTrack` / `deleteFavoriteTrack`), stripped base-title deduplication inside playlists, and fresh-IDB Force Sync
+
 ## v1.2.16
 - **Spotify-Grade Audio Headroom**: Added `-1.5 dB` preamp headroom + `-1.0 dBTP` soft-knee `DynamicsCompressor` peak limiter in `MicaAudioEngine`, plus clean `1.0x` playback with time-stretch disabled
 - **Cross-Device Sync Parity & Speed**: Added CORS `If-None-Match` / `ETag` support, `libraryReady` boot gating, single-transaction IndexedDB bulk writes, stripped base-title dedup, playlist deletion tombstones, and a live `Sync` button in **Your Library**
