@@ -9,6 +9,7 @@ import {
   Loader2,
   Play,
   Plus,
+  RefreshCw,
   Trash2,
   TrendingUp,
   Upload,
@@ -46,6 +47,9 @@ export const LibraryView: React.FC = () => {
     importPlaylistWithTracks,
     exportLibraryBackup,
     importLibraryBackup,
+    syncUsername,
+    syncBusy,
+    syncLibraryNow,
     notify,
   } = useMica();
 
@@ -142,7 +146,23 @@ export const LibraryView: React.FC = () => {
               {favorites.length} liked · {playlists.length} playlists · {offlineTracks.length} offline
             </p>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                if (syncUsername) {
+                  void syncLibraryNow();
+                } else {
+                  setActiveView('settings');
+                }
+              }}
+              disabled={syncBusy}
+              title={syncUsername ? `Sync library as @${syncUsername}` : 'Link cross-device sync username in Settings'}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full mica-surface text-xs font-medium text-[var(--mica-accent)] hover:brightness-110 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncBusy ? 'animate-spin' : ''}`} />
+              <span>{syncUsername ? `@${syncUsername}` : 'Sync'}</span>
+            </button>
             <button
               type="button"
               onClick={() => {

@@ -52,7 +52,9 @@ import {
   mergeCloudSync,
   normalizeSyncUsername,
   recordLikedState,
+  recordPlaylistDeleted,
   setStoredSyncUsername,
+  stripBaseTitle,
   type UsernameSyncSnapshot,
 } from '../storage/cloudSyncAdapter';
 import {
@@ -1351,12 +1353,16 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const deletePlaylist = useCallback(
     async (id: string) => {
+      const target = playlists.find((p) => p.id === id);
+      if (target?.name) {
+        recordPlaylistDeleted(target.name);
+      }
       await deleteExistingPlaylist(id);
       setPlaylists(await loadPlaylists());
       if (selectedPlaylistId === id) setSelectedPlaylistId(null);
       notify('Playlist deleted.');
     },
-    [notify, selectedPlaylistId]
+    [notify, playlists, selectedPlaylistId]
   );
 
   const addToPlaylist = useCallback(
@@ -1899,7 +1905,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const favIds = new Set(curFavs.map((t) => t.id));
         const favByNormTitle = new Map<string, Track>();
         for (const t of curFavs) {
-          const norm = (t.title || '').trim().toLowerCase().replace(/\s+/g, ' ');
+          const norm = stripBaseTitle(t.title);
           if (!norm) continue;
           const prev = favByNormTitle.get(norm);
           if (!prev) {
@@ -1920,7 +1926,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         for (const entry of Object.values(snap.liked || {})) {
           if (!entry?.track?.id) continue;
           const t = entry.track;
-          const norm = (t.title || '').trim().toLowerCase().replace(/\s+/g, ' ');
+          const norm = stripBaseTitle(t.title);
           const existing = norm ? favByNormTitle.get(norm) : undefined;
           if (entry.active) {
             recordLikedState(t, true, entry.updatedAt || Date.now());
@@ -1953,8 +1959,15 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const curPls = await loadPlaylists();
         const byName = new Map(curPls.map((p) => [p.name.trim().toLowerCase(), p]));
         for (const cpl of Object.values(snap.playlists || {})) {
-          if (!cpl?.name || cpl.deletedAt) continue;
+          if (!cpl?.name) continue;
           const existing = byName.get(cpl.name.trim().toLowerCase());
+          if (cpl.deletedAt) {
+            if (existing && (existing.updatedAt || existing.createdAt || 0) <= cpl.deletedAt) {
+              await deleteExistingPlaylist(existing.id);
+              byName.delete(cpl.name.trim().toLowerCase());
+            }
+            continue;
+          }
           if (!existing) {
             await createPlaylistWithTracks(cpl.name, cpl.tracks || [], cpl.description || '', {
               coverUrl: cpl.coverUrl,

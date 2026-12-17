@@ -73,7 +73,7 @@ export const SettingsView: React.FC = () => {
     notify,
   } = useMica();
   const [syncInput, setSyncInput] = useState(syncUsername);
-  const [syncOpen, setSyncOpen] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(() => !syncUsername);
   const [langOpen, setLangOpen] = useState(false);
   const [favAudioLangs, setFavAudioLangs] = useState<string[]>(() => {
     try {

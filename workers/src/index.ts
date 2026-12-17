@@ -160,7 +160,8 @@ function applyShieldHeaders(response: Response, strippedCount = 0, isHtmlDocumen
   }
   headers.set('Access-Control-Allow-Origin', '*');
   headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  headers.set('Access-Control-Allow-Headers', 'Content-Type, X-Requested-With, Range');
+  headers.set('Access-Control-Allow-Headers', 'Content-Type, X-Requested-With, Range, If-None-Match');
+  headers.set('Access-Control-Expose-Headers', 'ETag');
   headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
   return new Response(response.body, {
     status: response.status,
@@ -519,7 +520,8 @@ export default {
         headers: {
           'Access-Control-Allow-Origin': '*',
           'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type, X-Requested-With, Range',
+          'Access-Control-Allow-Headers': 'Content-Type, X-Requested-With, Range, If-None-Match',
+          'Access-Control-Expose-Headers': 'ETag',
           'Access-Control-Max-Age': '86400',
         },
       });
@@ -1294,8 +1296,14 @@ export class UserSyncStore {
   }
 
   private normalizeTitleKey(item: { track?: Record<string, unknown> }): string {
-    const t = String(item?.track?.title || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    return t;
+    const raw = String(item?.track?.title || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!raw) return '';
+    const stripped = raw
+      .replace(/\s*\([^)]*from\s+[^)]*\)/gi, '')
+      .replace(/\s*\[[^\]]*\]/g, '')
+      .replace(/\s+-\s+(?:from|ost|tamil|single|theme|version).*$/i, '')
+      .trim();
+    return stripped.length >= 3 ? stripped : raw;
   }
 
   private deduplicateLiked(

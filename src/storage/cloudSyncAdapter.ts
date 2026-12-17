@@ -69,6 +69,53 @@ export function registerCloudSyncAdapter(adapter: CloudSyncAdapter): void {
 export const SYNC_WORKER_BASE = 'https://mica-gateway.tgbsri2006.workers.dev';
 const SYNC_USER_KEY = 'mica:sync-username';
 const SYNC_LIKED_META_KEY = 'mica:sync-liked-meta';
+const SYNC_DELETED_PLAYLISTS_KEY = 'mica:sync-deleted-playlists';
+
+export function stripBaseTitle(title: string): string {
+  const raw = (title || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!raw) return '';
+  const stripped = raw
+    .replace(/\s*\([^)]*from\s+[^)]*\)/gi, '')
+    .replace(/\s*\[[^\]]*\]/g, '')
+    .replace(/\s+-\s+(?:from|ost|tamil|single|theme|version).*$/i, '')
+    .trim();
+  return stripped.length >= 3 ? stripped : raw;
+}
+
+export function getDeletedPlaylistsMeta(): Record<string, { name: string; deletedAt: number }> {
+  try {
+    const raw = localStorage.getItem(SYNC_DELETED_PLAYLISTS_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, { name: string; deletedAt: number }>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function recordPlaylistDeleted(name: string, deletedAt = Date.now()): void {
+  const slug = playlistSlug(name);
+  if (!slug) return;
+  try {
+    const meta = getDeletedPlaylistsMeta();
+    meta[slug] = { name, deletedAt };
+    localStorage.setItem(SYNC_DELETED_PLAYLISTS_KEY, JSON.stringify(meta));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearPlaylistDeleted(name: string): void {
+  const slug = playlistSlug(name);
+  if (!slug) return;
+  try {
+    const meta = getDeletedPlaylistsMeta();
+    if (meta[slug]) {
+      delete meta[slug];
+      localStorage.setItem(SYNC_DELETED_PLAYLISTS_KEY, JSON.stringify(meta));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface LikedMetaEntry {
   track: Track;
@@ -207,6 +254,17 @@ export function buildSyncPayload(
       tracks: cleanTracks,
       updatedAt: pl.updatedAt || pl.createdAt || now,
     };
+  }
+  const deletedPls = getDeletedPlaylistsMeta();
+  for (const [slug, del] of Object.entries(deletedPls)) {
+    if (!plMap[slug] && del?.name) {
+      plMap[slug] = {
+        name: del.name,
+        tracks: [],
+        updatedAt: del.deletedAt || now,
+        deletedAt: del.deletedAt || now,
+      };
+    }
   }
   const histMap: Record<string, CanonicalSyncHistoryItem> = {};
   for (const h of history.slice(0, 200)) {
