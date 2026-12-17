@@ -2282,6 +2282,15 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           loadPlaylists(),
           loadHistory(),
         ]);
+        if (freshFavs.length === 0 && freshPls.length === 0) {
+          const pulled = await fetchCloudSync(clean);
+          if (pulled.snapshot) {
+            syncEtagRef.current = pulled.etag;
+            await applyCloudSnapshot(pulled.snapshot);
+            notify(`Linked & synced library as @${clean}`, 'accent');
+            return true;
+          }
+        }
         const payload = buildSyncPayload(freshFavs, freshPls, freshHist);
         const { snapshot, etag } = await mergeCloudSync(clean, payload);
         syncEtagRef.current = etag;
@@ -2303,6 +2312,12 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setStoredSyncUsername(null);
     setSyncUsername('');
     syncEtagRef.current = null;
+    try {
+      localStorage.removeItem('mica:sync-liked-meta');
+      localStorage.removeItem('mica:sync-deleted-playlists');
+    } catch {
+      // ignore
+    }
     setSyncStatusText('Not linked');
     notify('Library sync unlinked');
   }, [notify]);
