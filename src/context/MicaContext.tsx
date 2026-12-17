@@ -45,6 +45,7 @@ import {
   saveResumeState,
   toggleFavoriteTrack,
   updateFavoriteTrack,
+  updatePlaylistTracksMeta,
 } from '../storage/libraryDb';
 import { applyAdaptiveMoodFromArtwork } from '../utils/moodColor';
 import {
@@ -2003,41 +2004,83 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setPlaylists(nextPls);
         setHistory(nextHist);
         setSyncStatusText(`Synced as @${snap.username || syncDataRef.current.syncUsername}`);
-        // Backfill missing artworkUrl for synced favorites
+        // Backfill missing artworkUrl for synced favorites & old playlist tracks
+        const fetchArtworkUpdate = async (t: Track): Promise<Track | null> => {
+          try {
+            const cleanTitle = t.title.replace(/\s*\(From\s+[^)]+\)/gi, '').trim() || t.title;
+            const queries = cleanTitle !== t.title ? [t.title, cleanTitle] : [t.title];
+            for (const q of queries) {
+              const r = await fetch(
+                resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(q)}&limit=1`)
+              );
+              if (!r.ok) continue;
+              const d = (await r.json()) as { tracks?: Track[] };
+              const hit = d?.tracks?.[0];
+              if (hit?.artworkUrl) {
+                return {
+                  ...t,
+                  artworkUrl: hit.artworkUrl,
+                  artist: t.artist === 'MICA' && hit.artist ? hit.artist : t.artist,
+                };
+              }
+            }
+            return null;
+          } catch {
+            return null;
+          }
+        };
+
         const missingArt = nextFavs.filter((t) => !t.artworkUrl?.trim() && String(t.provider) !== 'local');
         if (missingArt.length > 0) {
           void Promise.all(
             missingArt.slice(0, 12).map(async (t) => {
-              try {
-                const cleanTitle = t.title.replace(/\s*\(From\s+[^)]+\)/gi, '').trim() || t.title;
-                const queries = cleanTitle !== t.title ? [t.title, cleanTitle] : [t.title];
-                for (const q of queries) {
-                  const r = await fetch(
-                    resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(q)}&limit=1`)
-                  );
-                  if (!r.ok) continue;
-                  const d = (await r.json()) as { tracks?: Track[] };
-                  const hit = d?.tracks?.[0];
-                  if (hit?.artworkUrl) {
-                    const updated: Track = {
-                      ...t,
-                      artworkUrl: hit.artworkUrl,
-                      artist: t.artist === 'MICA' && hit.artist ? hit.artist : t.artist,
-                    };
-                    await updateFavoriteTrack(updated);
-                    return updated;
-                  }
-                }
-                return null;
-              } catch {
-                return null;
-              }
+              const updated = await fetchArtworkUpdate(t);
+              if (updated) await updateFavoriteTrack(updated);
+              return updated;
             })
           ).then((updates) => {
             const byId = new Map(updates.filter((u): u is NonNullable<typeof u> => Boolean(u)).map((u) => [u.id, u]));
             if (byId.size > 0) {
               setFavorites((prev) => prev.map((f) => byId.get(f.id) || f));
             }
+          });
+        }
+
+        const missingPlTracks: Track[] = [];
+        const seenPlTrackIds = new Set<string>();
+        for (const pl of nextPls) {
+          for (const tr of pl.tracks || []) {
+            if (!tr?.id || tr.artworkUrl?.trim() || String(tr.provider) === 'local' || seenPlTrackIds.has(tr.id)) {
+              continue;
+            }
+            seenPlTrackIds.add(tr.id);
+            missingPlTracks.push(tr);
+            if (missingPlTracks.length >= 25) break;
+          }
+          if (missingPlTracks.length >= 25) break;
+        }
+        if (missingPlTracks.length > 0) {
+          void Promise.all(missingPlTracks.map(fetchArtworkUpdate)).then(async (updates) => {
+            const byId = new Map(updates.filter((u): u is NonNullable<typeof u> => Boolean(u)).map((u) => [u.id, u]));
+            if (byId.size === 0) return;
+            await Promise.all(nextPls.map((pl) => updatePlaylistTracksMeta(pl.id, byId)));
+            setPlaylists((prev) =>
+              prev.map((pl) => {
+                let changed = false;
+                const tracks = pl.tracks.map((tr) => {
+                  const u = byId.get(tr.id);
+                  if (!u) return tr;
+                  changed = true;
+                  return u;
+                });
+                if (!changed) return pl;
+                return {
+                  ...pl,
+                  coverUrl: pl.coverUrl || tracks.find((t) => t.artworkUrl)?.artworkUrl,
+                  tracks,
+                };
+              })
+            );
           });
         }
       } finally {

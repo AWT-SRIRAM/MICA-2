@@ -204,6 +204,33 @@ export async function removeTrackFromExistingPlaylist(
   return updated;
 }
 
+export async function updatePlaylistTracksMeta(
+  playlistId: string,
+  updatedById: Map<string, Track>
+): Promise<Playlist | null> {
+  if (updatedById.size === 0) return null;
+  const db = await getDb();
+  const pl = await db.get('playlists', playlistId);
+  if (!pl) return null;
+  let changed = false;
+  const nextTracks = pl.tracks.map((tr) => {
+    const u = updatedById.get(tr.id);
+    if (!u) return tr;
+    changed = true;
+    return u;
+  });
+  if (!changed) return pl;
+  const firstArt = nextTracks.find((t) => t.artworkUrl)?.artworkUrl;
+  const updated: Playlist = {
+    ...pl,
+    coverUrl: pl.coverUrl || firstArt,
+    tracks: nextTracks,
+    updatedAt: Date.now(),
+  };
+  await db.put('playlists', updated);
+  return updated;
+}
+
 export async function loadHistory(limit = 40): Promise<HistoryEntry[]> {
   const db = await getDb();
   const rows = await db.getAllFromIndex('history', 'by-played');
