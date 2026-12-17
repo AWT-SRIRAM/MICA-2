@@ -552,7 +552,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
             </div>
           ) : filteredQuickPicks.length > 0 ? (
             <div className="space-y-2">
-              {filteredQuickPicks.slice(0, 10).map((track, idx) => (
+              {filteredQuickPicks.slice(0, 30).map((track, idx) => (
                 <TrackRow
                   key={`${track.id}-${idx}`}
                   track={track}
