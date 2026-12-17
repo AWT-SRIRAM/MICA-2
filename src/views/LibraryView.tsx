@@ -60,6 +60,13 @@ export const LibraryView: React.FC = () => {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const backupInputRef = useRef<HTMLInputElement | null>(null);
+  const contentSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollToContent = () => {
+    window.setTimeout(() => {
+      contentSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
 
   const activePlaylist = playlists.find((p) => p.id === selectedPlaylistId) || null;
 
@@ -142,9 +149,6 @@ export const LibraryView: React.FC = () => {
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--mica-text)]">
               Your Library
             </h1>
-            <p className="text-xs text-[var(--mica-text-muted)] font-tabular mt-0.5">
-              {favorites.length} liked · {playlists.length} playlists · {offlineTracks.length} offline
-            </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
             <button
@@ -161,7 +165,7 @@ export const LibraryView: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full mica-surface text-xs font-medium text-[var(--mica-accent)] hover:brightness-110 cursor-pointer disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncBusy ? 'animate-spin' : ''}`} />
-              <span>{syncUsername ? `@${syncUsername}` : 'Sync'}</span>
+              <span>Sync</span>
             </button>
             <button
               type="button"
@@ -216,6 +220,7 @@ export const LibraryView: React.FC = () => {
               dismissMobileKeypad();
               setTab('favorites');
               setSelectedPlaylistId(null);
+              scrollToContent();
             }}
             className="relative h-24 rounded-2xl bg-gradient-to-br from-violet-600 to-purple-700 p-4 text-left overflow-hidden shadow-md hover:brightness-110 transition-all cursor-pointer"
           >
@@ -230,6 +235,7 @@ export const LibraryView: React.FC = () => {
               dismissMobileKeypad();
               setTab('downloaded');
               setSelectedPlaylistId(null);
+              scrollToContent();
             }}
             className="relative h-24 rounded-2xl bg-gradient-to-br from-slate-700 to-slate-800 p-4 text-left overflow-hidden shadow-md hover:brightness-110 transition-all cursor-pointer"
           >
@@ -254,6 +260,7 @@ export const LibraryView: React.FC = () => {
               dismissMobileKeypad();
               setTab('history');
               setSelectedPlaylistId(null);
+              scrollToContent();
             }}
             className="relative h-24 rounded-2xl bg-gradient-to-br from-teal-600 to-emerald-700 p-4 text-left overflow-hidden shadow-md hover:brightness-110 transition-all cursor-pointer"
           >
@@ -285,6 +292,7 @@ export const LibraryView: React.FC = () => {
             onClick={() => {
               dismissMobileKeypad();
               setTab('playlists');
+              scrollToContent();
             }}
             className={`rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 p-4 text-left shadow-md hover:brightness-110 transition-all cursor-pointer ${
               tab === 'playlists' ? 'ring-2 ring-white/50' : ''
@@ -298,6 +306,7 @@ export const LibraryView: React.FC = () => {
       </div>
 
       {/* Favorites Tab */}
+      <div ref={contentSectionRef} className="scroll-mt-4">
       {tab === 'favorites' && (
         <div className="rounded-2xl mica-surface p-3">
           {favorites.length > 0 ? (
@@ -627,6 +636,7 @@ export const LibraryView: React.FC = () => {
           )}
         </div>
       )}
+      </div>
 
       {/* Mobile Library Footer Crest */}
       <div className="md:hidden pt-2">
