@@ -1063,27 +1063,121 @@ export default {
     }
 
     if (url.pathname === '/api/music/lyrics' && request.method === 'GET') {
-      const title = (url.searchParams.get('title') || '').trim();
-      const artist = (url.searchParams.get('artist') || '').trim();
-      if (!title) return applyShieldHeaders(Response.json({ synced: false, lines: [], source: 'Unavailable' }));
+      const rawTitle = (url.searchParams.get('title') || '').trim();
+      const rawArtist = (url.searchParams.get('artist') || '').trim();
+      const targetDuration = Number(url.searchParams.get('duration') || '0') || 0;
+      if (!rawTitle) return applyShieldHeaders(Response.json({ synced: false, lines: [], source: 'Unavailable' }));
+
+      const cleanTitle = rawTitle
+        .split(/[•·|]/)[0]
+        .replace(/\s*\([^)]*from\s+[^)]*\)/gi, '')
+        .replace(/\s*\[[^\]]*\]/g, '')
+        .replace(/['"`]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim() || rawTitle;
+      const primaryArtist = rawArtist
+        .split(/[,&]/)[0]
+        .replace(/\b(MICA|Opened files)\b/gi, '')
+        .trim();
+
+      const parseLrc = (lrc: string): Array<{ timeSec: number; text: string }> => {
+        const out: Array<{ timeSec: number; text: string }> = [];
+        for (const rawLine of lrc.split(/\r?\n/)) {
+          const matches = Array.from(rawLine.matchAll(/\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g));
+          if (matches.length === 0) continue;
+          const text = rawLine.replace(/\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g, '').trim();
+          if (!text) continue;
+          for (const m of matches) {
+            const mins = Number(m[1]);
+            const secs = Number(m[2]);
+            const fracRaw = m[3] || '0';
+            const frac = Number(fracRaw) / Math.pow(10, fracRaw.length);
+            out.push({ timeSec: Math.round((mins * 60 + secs + frac) * 100) / 100, text });
+          }
+        }
+        return out.sort((a, b) => a.timeSec - b.timeSec);
+      };
+
+      type LrcEntry = {
+        trackName?: string;
+        artistName?: string;
+        duration?: number;
+        syncedLyrics?: string;
+        plainLyrics?: string;
+      };
+
       try {
-        const res = await fetch(
-          `https://lrclib.net/api/search?q=${encodeURIComponent(`${title} ${artist}`)}`,
-          { signal: AbortSignal.timeout(4000) }
+        const queries = Array.from(
+          new Set(
+            [
+              `${cleanTitle} ${primaryArtist}`.trim(),
+              cleanTitle,
+            ].filter(Boolean)
+          )
         );
-        const list = (await res.json()) as Array<{ syncedLyrics?: string; plainLyrics?: string }>;
-        const first = Array.isArray(list) ? list.find((x) => x.syncedLyrics) || list[0] : null;
-        if (!first?.plainLyrics && !first?.syncedLyrics) {
+        let candidates: LrcEntry[] = [];
+        for (const q of queries) {
+          const res = await fetch(
+            `https://lrclib.net/api/search?q=${encodeURIComponent(q)}`,
+            { signal: AbortSignal.timeout(4500) }
+          );
+          if (!res.ok) continue;
+          const list = (await res.json()) as LrcEntry[];
+          if (Array.isArray(list) && list.length > 0) {
+            candidates = candidates.concat(list);
+            if (candidates.some((c) => Boolean(c.syncedLyrics))) break;
+          }
+        }
+
+        const normTitle = cleanTitle.toLowerCase();
+        const scored = candidates
+          .filter((c) => Boolean(c.syncedLyrics || c.plainLyrics))
+          .map((c) => {
+            let score = 0;
+            if (c.syncedLyrics) score += 20;
+            const cTitle = (c.trackName || '').toLowerCase();
+            if (cTitle === normTitle) score += 15;
+            else if (cTitle.includes(normTitle) || normTitle.includes(cTitle)) score += 8;
+            if (primaryArtist && (c.artistName || '').toLowerCase().includes(primaryArtist.toLowerCase())) {
+              score += 8;
+            }
+            if (targetDuration > 0 && typeof c.duration === 'number' && c.duration > 0) {
+              const diff = Math.abs(c.duration - targetDuration);
+              if (diff <= 3) score += 15;
+              else if (diff <= 8) score += 8;
+              else if (diff > 20) score -= 12;
+            }
+            return { c, score };
+          })
+          .sort((a, b) => b.score - a.score);
+
+        const best = scored[0]?.c;
+        if (!best) {
           return applyShieldHeaders(Response.json({ synced: false, lines: [], source: 'Unavailable' }));
         }
+
+        const syncedLines = best.syncedLyrics ? parseLrc(best.syncedLyrics) : [];
+        if (syncedLines.length > 0) {
+          return applyShieldHeaders(
+            Response.json({
+              synced: true,
+              lines: syncedLines,
+              plainLyrics: best.plainLyrics || syncedLines.map((l) => l.text).join('\n'),
+              source: 'LRCLIB',
+            })
+          );
+        }
+
+        const plainLines = (best.plainLyrics || '')
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((text, idx) => ({ timeSec: idx * 4, text }));
         return applyShieldHeaders(
           Response.json({
-            synced: Boolean(first.syncedLyrics),
-            lines: (first.plainLyrics || '')
-              .split('\n')
-              .filter(Boolean)
-              .map((text, idx) => ({ timeSec: idx * 4, text })),
-            plainLyrics: first.plainLyrics,
+            synced: false,
+            lines: plainLines,
+            plainLyrics: best.plainLyrics,
             source: 'LRCLIB',
           })
         );
