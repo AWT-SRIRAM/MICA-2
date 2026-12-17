@@ -168,6 +168,26 @@ export async function addTrackToExistingPlaylist(
   return updated;
 }
 
+export async function bulkAddTracksToPlaylist(
+  playlistId: string,
+  tracks: Track[]
+): Promise<Playlist | null> {
+  if (tracks.length === 0) return null;
+  const db = await getDb();
+  const pl = await db.get('playlists', playlistId);
+  if (!pl) return null;
+  const seen = new Set(pl.tracks.map((t) => t.id));
+  const toAdd = tracks.filter((t) => t?.id && !seen.has(t.id));
+  if (toAdd.length === 0) return pl;
+  const updated: Playlist = {
+    ...pl,
+    tracks: [...pl.tracks, ...toAdd],
+    updatedAt: Date.now(),
+  };
+  await db.put('playlists', updated);
+  return updated;
+}
+
 export async function removeTrackFromExistingPlaylist(
   playlistId: string,
   trackId: string
@@ -207,6 +227,32 @@ export async function appendHistoryTrack(track: Track): Promise<void> {
       await tx.store.delete(item.id);
     }
     await tx.done;
+  }
+}
+
+export async function bulkAppendHistoryTracks(
+  items: Array<{ track: Track; playedAt?: number }>
+): Promise<void> {
+  if (items.length === 0) return;
+  const db = await getDb();
+  const tx = db.transaction('history', 'readwrite');
+  for (const { track, playedAt } of items.slice(-80)) {
+    if (!track?.id) continue;
+    await tx.store.put({
+      id: `${track.id}`,
+      track,
+      playedAt: playedAt || Date.now(),
+    });
+  }
+  await tx.done;
+  const all = await db.getAllFromIndex('history', 'by-played');
+  if (all.length > 80) {
+    const excess = all.slice(0, all.length - 80);
+    const delTx = db.transaction('history', 'readwrite');
+    for (const item of excess) {
+      await delTx.store.delete(item.id);
+    }
+    await delTx.done;
   }
 }
 

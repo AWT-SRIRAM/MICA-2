@@ -30,6 +30,8 @@ import type {
 import {
   addTrackToExistingPlaylist,
   appendHistoryTrack,
+  bulkAddTracksToPlaylist,
+  bulkAppendHistoryTracks,
   clearAllHistory,
   createNewPlaylist,
   createPlaylistWithTracks,
@@ -441,6 +443,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Offline-first IndexedDB Library & Personalization
   const [favorites, setFavorites] = useState<Track[]>([]);
+  const [libraryReady, setLibraryReady] = useState(false);
   const [offlineTracks, setOfflineTracks] = useState<Track[]>(() =>
     typeof window !== 'undefined' ? loadOfflineTracks() : []
   );
@@ -723,6 +726,8 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } catch {
         // IndexedDB unavailable in private sandbox; continue with memory state
+      } finally {
+        if (active) setLibraryReady(true);
       }
     })();
     return () => {
@@ -1974,24 +1979,19 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
             });
           } else {
             const existingIds = new Set(existing.tracks.map((t) => t.id));
-            for (const tr of cpl.tracks || []) {
-              if (tr?.id && !existingIds.has(tr.id)) {
-                await addTrackToExistingPlaylist(existing.id, tr);
-                existingIds.add(tr.id);
-              }
+            const missingTracks = (cpl.tracks || []).filter((tr) => tr?.id && !existingIds.has(tr.id));
+            if (missingTracks.length > 0) {
+              await bulkAddTracksToPlaylist(existing.id, missingTracks);
             }
           }
         }
         const curHist = await loadHistory();
         const histIds = new Set(curHist.map((h) => h.track.id));
-        const incomingHist = Object.values(snap.history || {}).sort(
-          (a, b) => (a.playedAt || 0) - (b.playedAt || 0)
-        );
-        for (const h of incomingHist) {
-          if (h?.track?.id && !histIds.has(h.track.id)) {
-            await appendHistoryTrack(h.track);
-            histIds.add(h.track.id);
-          }
+        const incomingHist = Object.values(snap.history || {})
+          .filter((h) => h?.track?.id && !histIds.has(h.track.id))
+          .sort((a, b) => (a.playedAt || 0) - (b.playedAt || 0));
+        if (incomingHist.length > 0) {
+          await bulkAppendHistoryTracks(incomingHist);
         }
         const [nextFavs, nextPls, nextHist] = await Promise.all([
           loadFavorites(),
@@ -2104,7 +2104,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     const user = normalizeSyncUsername(syncUsername);
-    if (!user || applyingCloudRef.current) return;
+    if (!libraryReady || !user || applyingCloudRef.current) return;
     if (skipNextAutoMergeRef.current) {
       skipNextAutoMergeRef.current = false;
       return;
@@ -2118,11 +2118,11 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .catch(() => {});
     }, 150);
     return () => window.clearTimeout(t);
-  }, [favorites, history, playlists, syncUsername]);
+  }, [favorites, history, libraryReady, playlists, syncUsername]);
 
   useEffect(() => {
     const user = normalizeSyncUsername(syncUsername);
-    if (!user) return;
+    if (!libraryReady || !user) return;
     let disposed = false;
     let ws: WebSocket | null = null;
     let reconnectTimer: number | null = null;
@@ -2177,7 +2177,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [applyCloudSnapshot, syncUsername]);
+  }, [applyCloudSnapshot, libraryReady, syncUsername]);
 
   const value: MicaContextValue = {
     activeView,
