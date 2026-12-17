@@ -52,7 +52,9 @@ import {
 import { applyAdaptiveMoodFromArtwork } from '../utils/moodColor';
 import {
   buildSyncPayload,
+  canonicalTrackKey,
   fetchCloudSync,
+  getLikedSyncMeta,
   getStoredSyncUsername,
   mergeCloudSync,
   normalizeSyncUsername,
@@ -1937,10 +1939,30 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
               }
             }
           }
+          const localMeta = getLikedSyncMeta();
+          const localMetaByNorm = new Map<string, { active: boolean; updatedAt: number }>();
+          for (const m of Object.values(localMeta)) {
+            if (!m?.track?.title) continue;
+            const n = stripBaseTitle(m.track.title);
+            if (!n) continue;
+            const prevM = localMetaByNorm.get(n);
+            if (!prevM || m.updatedAt > prevM.updatedAt) {
+              localMetaByNorm.set(n, { active: m.active, updatedAt: m.updatedAt });
+            }
+          }
           for (const entry of Object.values(snap.liked || {})) {
             if (!entry?.track?.id) continue;
             const t = entry.track;
             const norm = stripBaseTitle(t.title);
+            const serverTs = entry.updatedAt || 0;
+            const localExact = localMeta[canonicalTrackKey(t)];
+            const localNorm = norm ? localMetaByNorm.get(norm) : undefined;
+            const newerLocal =
+              (localExact && localExact.updatedAt > serverTs ? localExact : null) ||
+              (localNorm && localNorm.updatedAt > serverTs ? localNorm : null);
+            if (newerLocal && newerLocal.active !== entry.active) {
+              continue;
+            }
             const existing = norm ? favByNormTitle.get(norm) : undefined;
             if (entry.active) {
               recordLikedState(t, true, entry.updatedAt || Date.now());
