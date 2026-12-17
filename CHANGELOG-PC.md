@@ -2,6 +2,11 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
+## v1.2.16
+- **Spotify-Grade Audio Headroom**: Added `-1.5 dB` preamp headroom + `-1.0 dBTP` soft-knee `DynamicsCompressor` peak limiter in `MicaAudioEngine`, plus clean `1.0x` playback with time-stretch disabled
+- **Cross-Device Sync Parity & Speed**: Added CORS `If-None-Match` / `ETag` support, `libraryReady` boot gating, single-transaction IndexedDB bulk writes, stripped base-title dedup, playlist deletion tombstones, and a live `Sync` button in **Your Library**
+- **Playlists & Discovery**: Added WhatsApp-style **All / Songs / Playlists** filter chips with in-search playlist song viewer, expanded Home chips to 25+ personalized Tamil songs & 32 playlists, and improved artwork/duration backfill accuracy
+
 ## v1.2.15
 - **Crisp Rounded Overlay Cutouts**: Updated the native Win32 `SetWindowRgn` cutout pipeline (`CreateRoundRectRgn`) so floating Liquid Glass bars, pills, and popovers over local video have clean rounded edges without square corner notches
 - **Persistent Liked Songs Thumbnails**: Saved backfilled artwork URLs to IndexedDB (`updateFavoriteTrack`) so Liked Songs thumbnails persist across refreshes and restarts
