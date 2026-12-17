@@ -546,7 +546,7 @@ export default {
       if (!/^[a-zA-Z0-9._-]{3,32}$/.test(rawUser)) {
         return applyShieldHeaders(Response.json({ error: 'Invalid sync username' }, { status: 400 }));
       }
-      const id = env.USER_SYNC.idFromName(rawUser);
+      const id = env.USER_SYNC.idFromName(rawUser.toLowerCase());
       const stub = env.USER_SYNC.get(id);
       const doUrl = new URL(request.url);
       doUrl.searchParams.set('username', rawUser);

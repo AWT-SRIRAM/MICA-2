@@ -1886,6 +1886,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
   const syncEtagRef = useRef<string | null>(null);
   const applyingCloudRef = useRef(false);
+  const skipNextAutoMergeRef = useRef(false);
   const retriedStreamIdRef = useRef<string | null>(null);
   const syncDataRef = useRef({ favorites, playlists, history, syncUsername });
   syncDataRef.current = { favorites, playlists, history, syncUsername };
@@ -1984,6 +1985,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           loadPlaylists(),
           loadHistory(),
         ]);
+        skipNextAutoMergeRef.current = true;
         setFavorites(nextFavs);
         setPlaylists(nextPls);
         setHistory(nextHist);
@@ -2090,6 +2092,10 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const user = normalizeSyncUsername(syncUsername);
     if (!user || applyingCloudRef.current) return;
+    if (skipNextAutoMergeRef.current) {
+      skipNextAutoMergeRef.current = false;
+      return;
+    }
     const t = window.setTimeout(() => {
       void mergeCloudSync(user, buildSyncPayload(favorites, playlists, history))
         .then(({ snapshot: _snapshot, etag }) => {
