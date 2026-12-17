@@ -150,7 +150,7 @@ export function getTimeOfDayTamilMoodQuery(date = new Date()): string {
 const COMPILATION_ALBUM_PATTERN =
   /\b(best of|patriotic|top \d+|hits of|evergreen|non[- ]?stop|jukebox|superhits|mashup|collection|special)\b/i;
 
-export function rankTamilTop10(candidates: Track[], profile = loadTamilTasteProfile()): Track[] {
+export function rankTamilTop10(candidates: Track[], profile = loadTamilTasteProfile(), limit = 25): Track[] {
   const now = Date.now();
   const recentSet = new Set(
     profile.recentPlayed.filter((p) => now - p.at < DAY_MS).map((p) => p.id)
@@ -186,24 +186,25 @@ export function rankTamilTop10(candidates: Track[], profile = loadTamilTasteProf
   const artistCounts = new Map<string, number>();
   const seenArtwork = new Set<string>();
 
+  const maxPerArtist = limit > 15 ? 4 : 2;
   for (const item of scored) {
     const count = artistCounts.get(item.primaryArtist) ?? 0;
-    if (count >= 2) continue;
+    if (count >= maxPerArtist) continue;
     const artKey = (item.track.artworkUrl || '').trim();
     if (artKey && seenArtwork.has(artKey)) continue;
     artistCounts.set(item.primaryArtist, count + 1);
     if (artKey) seenArtwork.add(artKey);
     selected.push(item.track);
-    if (selected.length >= 10) break;
+    if (selected.length >= limit) break;
   }
 
   // Backfill if diversity cap filtered too many
-  if (selected.length < 10) {
+  if (selected.length < limit) {
     const pickedIds = new Set(selected.map((t) => t.id));
     for (const item of scored) {
       if (pickedIds.has(item.track.id)) continue;
       selected.push(item.track);
-      if (selected.length >= 10) break;
+      if (selected.length >= limit) break;
     }
   }
 

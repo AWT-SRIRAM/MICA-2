@@ -170,14 +170,14 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
 
         const strictChart = rawChart.filter(isStrictlyTamilTrack);
         const pool = [...affinityTracks, ...moodTracks, ...rawQuick, ...strictChart, ...rawTamil];
-        const top10 = rankTamilTop10(pool, profile);
+        const top25 = rankTamilTop10(pool, profile, 25);
 
         const resolvedChart = strictChart.length > 0 ? strictChart : rawChart.length > 0 ? rawChart : rawTamil;
         setTamilChart(resolvedChart);
-        const homeTop10 = top10.length > 0 ? top10 : rawTamil.slice(0, 10);
-        chipCacheRef.current['Home'] = homeTop10;
+        const homeTop25 = top25.length > 0 ? top25 : rawTamil.slice(0, 25);
+        chipCacheRef.current['Home'] = homeTop25;
         if (activePill === 'Home') {
-          setQuickPicks(homeTop10);
+          setQuickPicks(homeTop25);
         }
         const apiPlaylists = Array.isArray(homeData.featuredPlaylists)
           ? (homeData.featuredPlaylists as OnlinePlaylist[])
@@ -232,9 +232,9 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
               ? `${query} ${topArtists[0]}`
               : query;
         const [moodRes, affinityRes] = await Promise.all([
-          fetch(`/api/music/search?q=${encodeURIComponent(query)}&limit=20`),
+          fetch(`/api/music/search?q=${encodeURIComponent(query)}&limit=35`),
           personalizedQuery !== query
-            ? fetch(`/api/music/search?q=${encodeURIComponent(personalizedQuery)}&limit=12`).catch(() => null)
+            ? fetch(`/api/music/search?q=${encodeURIComponent(personalizedQuery)}&limit=20`).catch(() => null)
             : Promise.resolve(null),
         ]);
         const moodData = moodRes.ok ? ((await moodRes.json()) as { tracks?: Track[] }) : { tracks: [] };
@@ -252,14 +252,20 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
             ? basePool
             : basePool.filter((t) => !chartIds.has(t.id));
         const finalPool = deduped.length >= 6 ? deduped : basePool;
-        const ranked = rankTamilTop10(finalPool, profile);
-        let picks = (ranked.length > 0 ? ranked : finalPool).slice(0, 15);
-        if (picks.length === 0 && tamilChart.length > 0) {
-          const offset = Math.abs(id.split('').reduce((a, c) => a + c.charCodeAt(0), 0)) % Math.max(1, tamilChart.length - 10);
-          picks = tamilChart.slice(offset, offset + 12);
+        const ranked = rankTamilTop10(finalPool, profile, 30);
+        const picks = [...(ranked.length > 0 ? ranked : finalPool)];
+        if (picks.length < 25 && tamilChart.length > 0) {
+          const pickedIds = new Set(picks.map((t) => t.id));
+          for (const ct of tamilChart) {
+            if (!ct?.id || pickedIds.has(ct.id)) continue;
+            pickedIds.add(ct.id);
+            picks.push(ct);
+            if (picks.length >= 25) break;
+          }
         }
-        chipCacheRef.current[id] = picks;
-        setQuickPicks(picks);
+        const finalPicks = picks.slice(0, 30);
+        chipCacheRef.current[id] = finalPicks;
+        setQuickPicks(finalPicks);
       } finally {
         setQuickPicksLoading(false);
       }
