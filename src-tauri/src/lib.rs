@@ -970,8 +970,8 @@ fn build_speech_mask_8k(pcm_bytes: &[u8]) -> Vec<bool> {
     let mut mask = vec![false; num_frames];
     for (i, &active) in bridged.iter().enumerate() {
         if active {
-            let from = i.saturating_sub(5); // 100 ms pre-roll for quiet narration
-            let to = (i + 8).min(num_frames - 1); // 160 ms hangover
+            let from = i.saturating_sub(1); // 20 ms pre-roll (prevents early subtitle display)
+            let to = (i + 6).min(num_frames - 1); // 120 ms hangover
             for m in &mut mask[from..=to] {
                 *m = true;
             }
@@ -988,12 +988,17 @@ fn align_words_with_vad(words: &mut [TranscribeWord], mask: &[bool]) {
     let last_idx = mask.len() - 1;
     let len = words.len();
 
-    // Pass 1: Collapse Whisper stretched-silence runs into the active speech burst inside that span
+    // Pass 1: Collapse Whisper stretched-silence / linear-split runs into tight natural speech pacing
     let mut idx = 0;
     while idx < len {
+        let d0 = words[idx].end - words[idx].start;
         let f0 = ((words[idx].start / FRAME_SEC) as usize).min(last_idx);
-        let is_stretched = (words[idx].end - words[idx].start) > 1.5 && !mask[f0];
-        if !is_stretched {
+        let is_linear_run = idx + 1 < len
+            && d0 > 1.2
+            && (words[idx + 1].end - words[idx + 1].start) > 1.2
+            && (words[idx + 1].start - words[idx].end) <= 0.35;
+        let is_stretched_silence = d0 > 1.5 && !mask[f0];
+        if !is_linear_run && !is_stretched_silence {
             idx += 1;
             continue;
         }
@@ -1002,7 +1007,7 @@ fn align_words_with_vad(words: &mut [TranscribeWord], mask: &[bool]) {
             let next = &words[end_run + 1];
             let f_next = ((next.start / FRAME_SEC) as usize).min(last_idx);
             let gap = next.start - words[end_run].end;
-            if gap <= 0.35 && ((next.end - next.start) > 1.3 || !mask[f_next]) {
+            if gap <= 0.35 && ((next.end - next.start) > 1.2 || !mask[f_next]) {
                 end_run += 1;
             } else {
                 break;
@@ -1010,9 +1015,10 @@ fn align_words_with_vad(words: &mut [TranscribeWord], mask: &[bool]) {
         }
         let span_start = words[idx].start;
         let span_end = words[end_run].end;
+        let count = (end_run - idx + 1) as f64;
         let f_from = ((span_start / FRAME_SEC) as usize).min(last_idx);
         let f_to = ((span_end / FRAME_SEC) as usize).clamp(f_from, last_idx);
-        if let Some(last_speech) = (f_from..=f_to).rev().find(|&f| mask[f]) {
+        let (burst_start, burst_end) = if let Some(last_speech) = (f_from..=f_to).rev().find(|&f| mask[f]) {
             let mut first_speech = last_speech;
             let mut silent_run = 0usize;
             for f in (f_from..=last_speech).rev() {
@@ -1026,15 +1032,19 @@ fn align_words_with_vad(words: &mut [TranscribeWord], mask: &[bool]) {
                     }
                 }
             }
-            let count = (end_run - idx + 1) as f64;
-            let burst_start = span_start.max(first_speech as f64 * FRAME_SEC);
-            let burst_end = (burst_start + 0.35 * count).max(span_end.min(last_speech as f64 * FRAME_SEC + 0.12));
-            let word_dur = ((burst_end - burst_start) / count).max(0.18);
-            for k in idx..=end_run {
-                let s = burst_start + (k - idx) as f64 * word_dur;
-                words[k].start = s;
-                words[k].end = s + word_dur;
-            }
+            let b_start = span_start.max(first_speech as f64 * FRAME_SEC);
+            let b_end = (b_start + 0.25 * count).max(span_end.min(last_speech as f64 * FRAME_SEC + 0.12));
+            (b_start, b_end)
+        } else {
+            let natural_span = (count * 0.38).min(span_end - span_start);
+            (span_start.max(span_end - natural_span), span_end)
+        };
+        let word_dur = ((burst_end - burst_start) / count).clamp(0.18, 0.42);
+        let packed_start = span_start.max(burst_end - count * word_dur);
+        for k in idx..=end_run {
+            let s = packed_start + (k - idx) as f64 * word_dur;
+            words[k].start = s;
+            words[k].end = s + word_dur;
         }
         idx = end_run + 1;
     }
@@ -1049,19 +1059,11 @@ fn align_words_with_vad(words: &mut [TranscribeWord], mask: &[bool]) {
         if is_onset {
             let f_start = ((w_start / FRAME_SEC) as usize).min(last_idx);
             if !mask[f_start] {
-                let f_limit = (((w_end - 0.06).min(w_start + 1.50) / FRAME_SEC).max(0.0) as usize)
+                let f_limit = (((w_end - 0.06).min(w_start + 2.00) / FRAME_SEC).max(0.0) as usize)
                     .clamp(f_start, last_idx);
                 if let Some(found) = (f_start..=f_limit).find(|&f| mask[f]) {
                     new_start = (prev_end + 0.02).max(found as f64 * FRAME_SEC);
                 }
-            } else {
-                let f_min = (((prev_end + 0.02).max(w_start - 0.12) / FRAME_SEC).max(0.0) as usize)
-                    .min(f_start);
-                let mut first_active = f_start;
-                while first_active > f_min && mask[first_active - 1] {
-                    first_active -= 1;
-                }
-                new_start = (prev_end + 0.02).max(first_active as f64 * FRAME_SEC);
             }
         }
         let next_start = if i + 1 < len { words[i + 1].start } else { f64::MAX };
