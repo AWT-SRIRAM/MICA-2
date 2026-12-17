@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { Clock, Flame, Headphones, Heart, ListMusic, ListPlus, Loader2, Play, Search, Shield, Sparkles, Tv, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Clock, Flame, Headphones, Heart, ListMusic, ListPlus, Loader2, Play, Search, Shield, Sparkles, Tv, X } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import type { MusicProvider, OnlinePlaylist, SpotifyImportResult, Track } from '../shared/types';
+import { resolveGatewayUrl } from '../platform/adapter';
 import { TrackArtwork } from '../components/TrackArtwork';
 import { TrackRow } from '../components/TrackRow';
 import { dismissMobileKeypad } from '../utils/keypad';
@@ -25,6 +26,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
   const {
     playTrack,
     importPlaylistWithTracks,
+    playlists: savedPlaylists,
     setSelectedPlaylistId,
     setActiveView,
     openHomeChip,
@@ -40,6 +42,16 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
   } = useMica();
   const [query, setQuery] = useState(initialQuery);
   const [provider, setProvider] = useState<'all' | MusicProvider>('all');
+  const [searchFilter, setSearchFilter] = useState<'all' | 'songs' | 'playlists'>('all');
+  const [defaultPlaylists, setDefaultPlaylists] = useState<OnlinePlaylist[]>([]);
+  const [openedPlaylist, setOpenedPlaylist] = useState<{
+    title: string;
+    subtitle: string;
+    coverUrl?: string;
+    tracks: Track[];
+    loading: boolean;
+    onlinePl?: OnlinePlaylist;
+  } | null>(null);
   const [decodingShare, setDecodingShare] = useState(false);
   const [loading, setLoading] = useState(false);
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -189,6 +201,149 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
       };
     }, [query, provider, isMicaShareCode, isYouTubePlaylistUrl, addSearchHistory]);
 
+  useEffect(() => {
+    if (searchFilter !== 'playlists' || defaultPlaylists.length > 0) return;
+    let active = true;
+    void fetch(resolveGatewayUrl('/api/music/playlists'))
+      .then((r) => (r.ok ? r.json() : { playlists: [] }))
+      .then((d: { playlists?: OnlinePlaylist[] }) => {
+        if (active && Array.isArray(d.playlists)) {
+          setDefaultPlaylists(d.playlists);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [searchFilter, defaultPlaylists.length]);
+
+  const displayPlaylists = useMemo(() => {
+    const qLower = query.trim().toLowerCase();
+    const map = new Map<
+      string,
+      {
+        key: string;
+        title: string;
+        subtitle: string;
+        coverUrl?: string;
+        onlinePl?: OnlinePlaylist;
+        savedTracks?: Track[];
+      }
+    >();
+
+    for (const pl of savedPlaylists) {
+      if (qLower && !pl.name.toLowerCase().includes(qLower)) continue;
+      map.set(`saved:${pl.name.trim().toLowerCase()}`, {
+        key: `saved:${pl.id}`,
+        title: pl.name,
+        subtitle: `${pl.tracks.length} tracks · Your Playlist`,
+        coverUrl: pl.coverUrl || pl.tracks[0]?.artworkUrl,
+        savedTracks: pl.tracks,
+      });
+    }
+
+    const onlineSource = query.trim().length >= 2 ? matchingPlaylists : defaultPlaylists;
+    for (const pl of onlineSource) {
+      if (qLower && !pl.title.toLowerCase().includes(qLower)) continue;
+      const normKey = `saved:${pl.title.trim().toLowerCase()}`;
+      if (map.has(normKey)) {
+        const existing = map.get(normKey)!;
+        if (!existing.onlinePl) existing.onlinePl = pl;
+        if (!existing.coverUrl && pl.coverUrl) existing.coverUrl = pl.coverUrl;
+        continue;
+      }
+      map.set(pl.key, {
+        key: pl.key,
+        title: pl.title,
+        subtitle: pl.subtitle || (pl.songCount ? `${pl.songCount} songs` : 'Playlist'),
+        coverUrl: pl.coverUrl,
+        onlinePl: pl,
+      });
+    }
+
+    return Array.from(map.values());
+  }, [defaultPlaylists, matchingPlaylists, query, savedPlaylists]);
+
+  const openPlaylistDetails = async (item: {
+    key: string;
+    title: string;
+    subtitle: string;
+    coverUrl?: string;
+    onlinePl?: OnlinePlaylist;
+    savedTracks?: Track[];
+  }) => {
+    if (item.savedTracks && item.savedTracks.length > 0) {
+      setOpenedPlaylist({
+        title: item.title,
+        subtitle: item.subtitle,
+        coverUrl: item.coverUrl || item.savedTracks[0]?.artworkUrl,
+        tracks: item.savedTracks,
+        loading: false,
+        onlinePl: item.onlinePl,
+      });
+      return;
+    }
+    if (!item.onlinePl) {
+      setOpenedPlaylist({
+        title: item.title,
+        subtitle: item.subtitle,
+        coverUrl: item.coverUrl,
+        tracks: [],
+        loading: false,
+      });
+      return;
+    }
+    setOpenedPlaylist({
+      title: item.title,
+      subtitle: item.subtitle,
+      coverUrl: item.coverUrl,
+      tracks: [],
+      loading: true,
+      onlinePl: item.onlinePl,
+    });
+    try {
+      const params = new URLSearchParams({
+        id: item.onlinePl.id,
+        title: item.onlinePl.title,
+        q: item.onlinePl.searchQuery || item.onlinePl.title,
+        limit: '50',
+      });
+      const res = await fetch(resolveGatewayUrl(`/api/music/playlist?${params.toString()}`));
+      let loadedTracks: Track[] = [];
+      if (res.ok) {
+        const data = (await res.json()) as { tracks?: Track[] };
+        loadedTracks = Array.isArray(data.tracks) ? data.tracks : [];
+      }
+      if (loadedTracks.length === 0) {
+        const cleanQ = item.onlinePl.title.replace(/[-–—]/g, ' ').replace(/\s+/g, ' ').trim();
+        const fbRes = await fetch(
+          resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(cleanQ)}&limit=30`)
+        );
+        if (fbRes.ok) {
+          const fbData = (await fbRes.json()) as { tracks?: Track[] };
+          loadedTracks = Array.isArray(fbData.tracks) ? fbData.tracks : [];
+        }
+      }
+      setOpenedPlaylist({
+        title: item.title,
+        subtitle: item.subtitle,
+        coverUrl: item.coverUrl || loadedTracks[0]?.artworkUrl,
+        tracks: loadedTracks,
+        loading: false,
+        onlinePl: item.onlinePl,
+      });
+    } catch {
+      setOpenedPlaylist({
+        title: item.title,
+        subtitle: item.subtitle,
+        coverUrl: item.coverUrl,
+        tracks: [],
+        loading: false,
+        onlinePl: item.onlinePl,
+      });
+    }
+  };
+
   return (
     <div className="space-y-4 pb-10">
       {/* Search Bar */}
@@ -214,7 +369,11 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
             onBlur={() => {
               window.setTimeout(() => setShowSuggestions(false), 160);
             }}
-            placeholder="What do you want to listen or watch?"
+            placeholder={
+              searchFilter === 'playlists'
+                ? 'Search playlists by title...'
+                : 'What do you want to listen or watch?'
+            }
             aria-label="Search music"
             className="w-full pl-11 pr-10 py-3 rounded-xl mica-surface text-sm text-[var(--mica-text)] placeholder:text-[var(--mica-text-muted)] focus:outline-none focus:border-[var(--mica-accent)]"
           />
@@ -262,6 +421,39 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
         </div>
       </div>
 
+      {/* WhatsApp-style Filter Chips: All · Songs · Playlists */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        {(
+          [
+            { id: 'all', label: 'All' },
+            { id: 'songs', label: 'Songs' },
+            { id: 'playlists', label: 'Playlists' },
+          ] as const
+        ).map((chip) => {
+          const active = searchFilter === chip.id;
+          return (
+            <button
+              key={chip.id}
+              type="button"
+              onClick={() => {
+                setSearchFilter(chip.id);
+                setOpenedPlaylist(null);
+              }}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                active
+                  ? 'bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] border-[var(--mica-accent)] shadow-sm'
+                  : 'mica-surface text-[var(--mica-text-secondary)] border-[var(--mica-border)] hover:text-[var(--mica-text)]'
+              }`}
+            >
+              {chip.label}
+              {chip.id === 'playlists' && active && displayPlaylists.length > 0
+                ? ` ${displayPlaylists.length}`
+                : ''}
+            </button>
+          );
+        })}
+      </div>
+
       {/* Smart Action Banners for Pasted MICA Share Codes or YouTube/Stream Links */}
       {isMicaShareCode ? (
         <div className="rounded-2xl mica-selected-glass p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -307,7 +499,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
       ) : null}
 
       {/* Recent Search History & Quick Suggestions */}
-      {!query.trim() ? (
+      {!query.trim() && searchFilter !== 'playlists' && !openedPlaylist ? (
         <div className="space-y-5">
           {searchHistory.length > 0 ? (
             <div className="space-y-2.5">
@@ -528,50 +720,138 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
         <div className="text-xs text-[var(--mica-accent)]">Matched from Spotify link</div>
       ) : null}
 
-      {matchingPlaylists.length > 0 ? (
+      {openedPlaylist ? (
+        <section className="rounded-2xl mica-surface p-4 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setOpenedPlaylist(null)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full mica-surface text-xs font-medium text-[var(--mica-text)] hover:text-[var(--mica-accent)] cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back to Playlists
+            </button>
+            {openedPlaylist.onlinePl ? (
+              <button
+                type="button"
+                disabled={savingOnlinePlaylistKeys.has(openedPlaylist.onlinePl.key)}
+                onClick={() =>
+                  void toggleLikeOnlinePlaylist(openedPlaylist.onlinePl!, openedPlaylist.tracks)
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full mica-surface text-xs font-medium text-[var(--mica-text)] hover:text-pink-400 cursor-pointer"
+              >
+                <Heart
+                  className={`w-3.5 h-3.5 ${
+                    likedOnlinePlaylistKeys.has(openedPlaylist.onlinePl.key)
+                      ? 'fill-pink-500 text-pink-500'
+                      : ''
+                  }`}
+                />
+                {likedOnlinePlaylistKeys.has(openedPlaylist.onlinePl.key) ? 'Saved' : 'Save Playlist'}
+              </button>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-4">
+            <TrackArtwork
+              src={openedPlaylist.coverUrl || openedPlaylist.tracks[0]?.artworkUrl}
+              alt={openedPlaylist.title}
+              size="lg"
+              className="w-16 h-16 rounded-xl shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <h3 className="font-display text-lg font-bold text-[var(--mica-text)] truncate">
+                {openedPlaylist.title}
+              </h3>
+              <p className="text-xs text-[var(--mica-text-secondary)] mt-0.5">
+                {openedPlaylist.loading
+                  ? 'Loading tracks…'
+                  : `${openedPlaylist.tracks.length} tracks · ${openedPlaylist.subtitle}`}
+              </p>
+            </div>
+            {openedPlaylist.tracks.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => playTrack(openedPlaylist.tracks[0], openedPlaylist.tracks)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] text-xs font-semibold shrink-0 cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                Play All
+              </button>
+            ) : null}
+          </div>
+          {openedPlaylist.loading ? (
+            <div className="space-y-2">
+              {[1, 2, 3, 4].map((n) => (
+                <div key={n} className="h-12 rounded-xl bg-[var(--mica-surface-hover)] animate-pulse" />
+              ))}
+            </div>
+          ) : openedPlaylist.tracks.length > 0 ? (
+            <div className="space-y-0.5">
+              {openedPlaylist.tracks.map((track, idx) => (
+                <TrackRow
+                  key={track.id}
+                  track={track}
+                  index={idx}
+                  contextQueue={openedPlaylist.tracks}
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-[var(--mica-text-muted)] py-6 text-center">
+              No tracks found in this playlist.
+            </p>
+          )}
+        </section>
+      ) : searchFilter !== 'songs' && displayPlaylists.length > 0 ? (
         <section className="space-y-2.5">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--mica-text-muted)]">
             <ListMusic className="w-3.5 h-3.5 text-[var(--mica-accent)]" />
-            Playlists
+            Playlists ({displayPlaylists.length})
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {matchingPlaylists.map((pl) => {
-              const isLiked = likedOnlinePlaylistKeys.has(pl.key);
-              const isSaving = savingOnlinePlaylistKeys.has(pl.key);
+            {displayPlaylists.map((item) => {
+              const isLiked = item.onlinePl ? likedOnlinePlaylistKeys.has(item.onlinePl.key) : true;
+              const isSaving = item.onlinePl ? savingOnlinePlaylistKeys.has(item.onlinePl.key) : false;
               return (
                 <div
-                  key={pl.key}
+                  key={item.key}
                   className="rounded-xl mica-surface p-2.5 flex items-center justify-between gap-3"
                 >
                   <button
                     type="button"
-                    onClick={() => setQuery(pl.searchQuery)}
+                    onClick={() => void openPlaylistDetails(item)}
                     className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                   >
-                    <TrackArtwork src={pl.coverUrl} alt={pl.title} className="w-11 h-11 rounded-lg shrink-0" />
+                    <TrackArtwork src={item.coverUrl} alt={item.title} className="w-11 h-11 rounded-lg shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[var(--mica-text)] truncate">{pl.title}</div>
-                      <div className="text-[11px] text-[var(--mica-text-secondary)] truncate">{pl.subtitle}</div>
+                      <div className="text-xs font-semibold text-[var(--mica-text)] truncate">{item.title}</div>
+                      <div className="text-[11px] text-[var(--mica-text-secondary)] truncate">{item.subtitle}</div>
                     </div>
                   </button>
-                  <button
-                    type="button"
-                    disabled={isSaving}
-                    onClick={() => void toggleLikeOnlinePlaylist(pl)}
-                    aria-label={isLiked ? `Unlike ${pl.title}` : `Like ${pl.title}`}
-                    className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-[var(--mica-surface-hover)] shrink-0 cursor-pointer"
-                  >
-                    {isSaving ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-[var(--mica-accent)]" />
-                    ) : (
-                      <Heart className={`w-4 h-4 ${isLiked ? 'fill-pink-500 text-pink-500' : 'text-[var(--mica-text-secondary)]'}`} />
-                    )}
-                  </button>
+                  {item.onlinePl ? (
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => void toggleLikeOnlinePlaylist(item.onlinePl!)}
+                      aria-label={isLiked ? `Unlike ${item.title}` : `Like ${item.title}`}
+                      className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-[var(--mica-surface-hover)] shrink-0 cursor-pointer"
+                    >
+                      {isSaving ? (
+                        <Loader2 className="w-4 h-4 animate-spin text-[var(--mica-accent)]" />
+                      ) : (
+                        <Heart className={`w-4 h-4 ${isLiked ? 'fill-pink-500 text-pink-500' : 'text-[var(--mica-text-secondary)]'}`} />
+                      )}
+                    </button>
+                  ) : null}
                 </div>
               );
             })}
           </div>
         </section>
+      ) : searchFilter === 'playlists' ? (
+        <div className="rounded-2xl mica-surface py-12 px-6 text-center text-xs text-[var(--mica-text-muted)]">
+          No playlists matching &ldquo;{query}&rdquo;.
+        </div>
       ) : null}
 
       {error ? (
@@ -581,7 +861,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
       ) : null}
 
       {/* Results List */}
-      {loading ? (
+      {searchFilter === 'playlists' || openedPlaylist ? null : loading ? (
         <div className="rounded-2xl mica-surface p-3 space-y-2">
           <div className="flex items-center gap-2 px-2 py-1 text-xs text-[var(--mica-text-secondary)]">
             <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--mica-accent)]" />
