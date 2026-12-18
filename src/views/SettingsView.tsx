@@ -629,14 +629,19 @@ export const SettingsView: React.FC = () => {
             </p>
           </div>
           <ChevronDown
-            className={`w-4 h-4 text-[var(--mica-text-secondary)] transition-transform duration-200 shrink-0 ${
+            className={`w-4 h-4 text-[var(--mica-text-secondary)] transition-transform duration-300 ease-out shrink-0 ${
               langOpen ? 'rotate-180' : ''
             }`}
           />
         </button>
 
-        {langOpen ? (
-          <div className="px-5 pb-5 pt-2 space-y-4 border-t border-[var(--mica-border)]">
+        <div
+          className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${
+            langOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+          }`}
+        >
+          <div className="overflow-hidden">
+            <div className="px-5 pb-5 pt-2 space-y-4 border-t border-[var(--mica-border)]">
             <div className="space-y-2">
               <div className="text-xs font-semibold text-[var(--mica-text)]">Favorite audio languages</div>
               <div className="flex flex-wrap gap-2">
@@ -696,8 +701,9 @@ export const SettingsView: React.FC = () => {
                 })}
               </div>
             </div>
+            </div>
           </div>
-        ) : null}
+        </div>
       </section>
 
       {/* 5. Cross-Device Library Sync (Collapsible Dropdown Card) */}
@@ -726,15 +732,20 @@ export const SettingsView: React.FC = () => {
               {syncUsername ? `@${syncUsername}` : 'Not Linked'}
             </span>
             <ChevronDown
-              className={`w-4 h-4 text-[var(--mica-text-secondary)] transition-transform duration-200 ${
+              className={`w-4 h-4 text-[var(--mica-text-secondary)] transition-transform duration-300 ease-out ${
                 syncOpen ? 'rotate-180' : ''
               }`}
             />
           </div>
         </button>
 
-        {syncOpen ? (
-          <div className="px-5 pb-5 pt-1 space-y-3 border-t border-[var(--mica-border)]">
+        <div
+          className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${
+            syncOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+          }`}
+        >
+          <div className="overflow-hidden">
+            <div className="px-5 pb-5 pt-1 space-y-3 border-t border-[var(--mica-border)]">
             <p className="text-xs text-[var(--mica-text-secondary)]">
               Enter the same username on Phone, Web, and PC to auto-merge Liked Songs, Playlists &amp; Recent Tracks.
             </p>
@@ -778,8 +789,9 @@ export const SettingsView: React.FC = () => {
               ) : null}
             </div>
             <div className="text-[11px] text-[var(--mica-text-muted)]">{syncStatusText}</div>
+            </div>
           </div>
-        ) : null}
+        </div>
       </section>
 
       {/* 6. About MICA */}

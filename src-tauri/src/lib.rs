@@ -1084,6 +1084,75 @@ fn align_words_with_vad(words: &mut [TranscribeWord], mask: &[bool]) {
     }
 }
 
+async fn detect_scene_cuts(ffmpeg: &PathBuf, video_path: &str) -> Vec<f64> {
+    let output = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        tokio::process::Command::new(ffmpeg)
+            .args([
+                "-hide_banner",
+                "-i",
+                video_path,
+                "-an",
+                "-vf",
+                "scale=160:-1,select='gt(scene,0.35)',showinfo",
+                "-f",
+                "null",
+                "-",
+            ])
+            .output(),
+    )
+    .await;
+    let Ok(Ok(out)) = output else {
+        return Vec::new();
+    };
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let mut cuts = Vec::new();
+    for line in stderr.lines() {
+        if let Some(pos) = line.find("pts_time:") {
+            let rest = &line[pos + 9..];
+            let num_str: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '.')
+                .collect();
+            if let Ok(sec) = num_str.parse::<f64>() {
+                if sec.is_finite() && sec > 0.1 {
+                    cuts.push(sec);
+                }
+            }
+        }
+    }
+    cuts
+}
+
+fn snap_words_to_scene_cuts(words: &mut [TranscribeWord], cuts: &[f64]) {
+    if cuts.is_empty() || words.is_empty() {
+        return;
+    }
+    const CLEARANCE: f64 = 0.083; // 2-frame Netflix TTSG shot-change clearance
+    const WINDOW: f64 = 0.18;
+    let len = words.len();
+    for i in 0..len {
+        let prev_end = if i > 0 { words[i - 1].end } else { 0.0 };
+        let next_start = if i + 1 < len { words[i + 1].start } else { f64::MAX };
+        let is_onset = i == 0 || (words[i].start - prev_end) > 0.22;
+        let is_end = i + 1 == len || (next_start - words[i].end) > 0.30;
+        for &cut in cuts {
+            if is_onset && (words[i].start - cut).abs() <= WINDOW && words[i].start < cut + CLEARANCE {
+                let snapped = cut + CLEARANCE;
+                if snapped + 0.08 < words[i].end {
+                    words[i].start = snapped;
+                }
+            }
+            if is_end && (words[i].end - cut).abs() <= WINDOW && words[i].end > cut - CLEARANCE {
+                let snapped = cut - CLEARANCE;
+                if snapped > words[i].start + 0.08 {
+                    words[i].end = snapped;
+                }
+            }
+        }
+    }
+}
+
 #[tauri::command]
 async fn media_transcribe_subtitles(
     video_path: String,
@@ -1154,6 +1223,7 @@ async fn media_transcribe_subtitles(
         .map(|pcm| build_speech_mask_8k(&pcm))
         .unwrap_or_default();
     let _ = std::fs::remove_file(&vad_path);
+    let scene_cuts = detect_scene_cuts(&ffmpeg, &video_path).await;
 
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(180))
@@ -1209,6 +1279,7 @@ async fn media_transcribe_subtitles(
             })
             .collect();
         align_words_with_vad(&mut words, &speech_mask);
+        snap_words_to_scene_cuts(&mut words, &scene_cuts);
         let text = alt["transcript"].as_str().unwrap_or("").to_string();
         let start = words.first().map(|w| w.start).unwrap_or(0.0);
         let end = words.last().map(|w| w.end).unwrap_or(0.0);
@@ -1275,6 +1346,7 @@ async fn media_transcribe_subtitles(
         })
         .collect();
     align_words_with_vad(&mut words, &speech_mask);
+    snap_words_to_scene_cuts(&mut words, &scene_cuts);
 
     let segments = if !words.is_empty() {
         let start = words.first().map(|w| w.start).unwrap_or(0.0);
@@ -1531,6 +1603,7 @@ fn window_set_pip(app: AppHandle, enabled: bool) -> Result<(), String> {
             let _ = win.set_fullscreen(false);
             let _ = win.set_decorations(false);
             let _ = win.set_always_on_top(true);
+            let _ = win.set_min_size(Some(tauri::Size::Logical(tauri::LogicalSize::new(320.0, 180.0))));
             let pip_w = 420.0;
             let pip_h = 236.0;
             let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize::new(pip_w, pip_h)));
@@ -1548,6 +1621,7 @@ fn window_set_pip(app: AppHandle, enabled: bool) -> Result<(), String> {
         } else {
             let _ = win.set_always_on_top(false);
             let _ = win.set_decorations(true);
+            let _ = win.set_min_size(Some(tauri::Size::Logical(tauri::LogicalSize::new(900.0, 580.0))));
             let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize::new(1120.0, 700.0)));
             clamp_window_to_work_area(&win);
         }

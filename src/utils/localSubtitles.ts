@@ -297,8 +297,8 @@ export function createBalancedBlocks(
   const nonHallucinated = allWords.filter((w) => !isHallucinatedText(w.word));
   if (nonHallucinated.length === 0) return [];
 
-  const maxTotalChars = maxCharsPerLine * 2;
-  const maxDuration = 5.5;
+  const maxTotalChars = Math.min(72, maxCharsPerLine * 2);
+  const maxDuration = 5.0; // cap unpunctuated continuous speech at 5.0s
   const maxPause = 0.55;
   const blocks: LocalSubtitleCue[] = [];
   let curWords: string[] = [];
@@ -333,6 +333,10 @@ export function createBalancedBlocks(
       lines.length <= 2 &&
       lines.every((l) => l.length <= maxCharsPerLine);
     const prevEndedSentence = /[.!?。？！]$/.test(curWords[curWords.length - 1]);
+    const prevWord = curWords[curWords.length - 1] || '';
+    const softClauseSplit =
+      curJoined.length >= 38 &&
+      (/[,;]$/.test(prevWord) || /^(and|but|or|so|because|when|while|if)$/i.test(w.word));
     const durationOk = w.end - curStart <= maxDuration;
 
     if (
@@ -340,6 +344,7 @@ export function createBalancedBlocks(
       (silenceGap > maxPause && curJoined.length >= 12) ||
       !fitsTwoLines ||
       !durationOk ||
+      softClauseSplit ||
       (prevEndedSentence && curJoined.length >= 20)
     ) {
       const cueText = curWords.join(' ');
@@ -378,7 +383,8 @@ const HALLUCINATION_PATTERNS = [
   /^thanks for watching\.?$/i,
   /^subscribe\.?$/i,
   /^[A-Za-z]*([A-Za-z])\1{3,}[!?]*$/,
-  /ご視聴ありがとうございました/,
+  /ご\s*視\s*聴\s*あ\s*り\s*が\s*と\s*う\s*ご\s*ざ\s*い\s*ま\s*し\s*た/,
+  /^(?:ah|oh|ha|uh|eh|hm|gah|ugh|agh|nngh)[!?.…,\s]*(?:\b(?:ah|oh|ha|uh|eh|hm|gah|ugh|agh|nngh)[!?.…,\s]*){2,}$/i,
   /^[.,!?\-\s]+$/,
 ];
 const REPETITION_LOOP_REGEX = /\b(\w+(?:\s+\w+){0,3})\b(?:\s+\1){2,}/i;
@@ -408,7 +414,8 @@ export async function refineCuesWithGemini(
     const prompt =
       `You are a senior Netflix subtitle editor. ${showContext ? `Media: ${showContext}. ` : ''}` +
       `Fix ASR typos, proper nouns, punctuation, and casing in the edit cues. ` +
-      `Set text to "" for pure ASR hallucinations/loops. Condense filler if >20 CPS. Keep <= ${maxLineChars * 2} chars. ` +
+      `If two speakers exchange rapid turns in one cue, format as "- Line 1\\n- Line 2". ` +
+      `Set text to "" for pure ASR hallucinations/loops. Condense filler if >20 CPS. Keep <= ${Math.min(72, maxLineChars * 2)} chars. ` +
       `Return ONLY a JSON array of {"id": number, "text": string}.\n` +
       (contextCues.length ? `Read-only context:\n${JSON.stringify(contextCues)}\n` : '') +
       `Edit these cues:\n${JSON.stringify(editCues)}`;
