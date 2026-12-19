@@ -6,6 +6,44 @@
 
 export const DEFAULT_MICA_CLOUD_URL = 'https://sriiiii7777-srm-online-bot.hf.space';
 
+const PREF_CLOUD_URL = 'mica_cloud_url';
+const PREF_HF_TOKEN = 'mica_hf_token';
+const PREF_API_TOKEN = 'mica_api_token';
+
+export interface CloudSubtitleConfig {
+  baseUrl: string;
+  hfToken: string;
+  apiToken: string;
+}
+
+export function loadCloudSubtitleConfig(): CloudSubtitleConfig {
+  try {
+    return {
+      baseUrl: (localStorage.getItem(PREF_CLOUD_URL) || '').trim() || DEFAULT_MICA_CLOUD_URL,
+      hfToken: (localStorage.getItem(PREF_HF_TOKEN) || '').trim(),
+      apiToken: (localStorage.getItem(PREF_API_TOKEN) || '').trim(),
+    };
+  } catch {
+    return { baseUrl: DEFAULT_MICA_CLOUD_URL, hfToken: '', apiToken: '' };
+  }
+}
+
+export function saveCloudSubtitleConfig(cfg: Partial<CloudSubtitleConfig>): void {
+  try {
+    if (cfg.baseUrl !== undefined) {
+      localStorage.setItem(PREF_CLOUD_URL, cfg.baseUrl.trim() || DEFAULT_MICA_CLOUD_URL);
+    }
+    if (cfg.hfToken !== undefined) {
+      localStorage.setItem(PREF_HF_TOKEN, cfg.hfToken.trim());
+    }
+    if (cfg.apiToken !== undefined) {
+      localStorage.setItem(PREF_API_TOKEN, cfg.apiToken.trim());
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export interface CloudSubtitleOptions {
   baseUrl?: string;
   apiToken?: string;
@@ -108,7 +146,11 @@ export async function checkCloudSubtitleCache(
     const raw = await callGradioSse(base, 'mica_cache_check', [audioSha256, fmt], opts);
     const parsed = JSON.parse(raw) as { hit?: boolean; subtitle?: string | null };
     return parsed.hit && parsed.subtitle ? parsed.subtitle : null;
-  } catch {
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/unauthorized|http 401|http 403/i.test(msg)) {
+      throw err;
+    }
     return null;
   }
 }
@@ -165,5 +207,8 @@ export async function transcribeAudioViaCloud(
     opts
   );
   opts.onStatus?.('done');
+  if (!subtitle || !subtitle.trim()) {
+    throw new Error('SRM Cloud returned an empty subtitle payload.');
+  }
   return subtitle;
 }

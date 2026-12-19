@@ -48,15 +48,17 @@ import { MicaSeekBar } from '../components/MicaSeekBar';
 import { platformAdapter } from '../platform/adapter';
 import { mpvClient } from '../platform/mpvClient';
 import {
-  createBalancedBlocks,
+  loadCloudSubtitleConfig,
+  saveCloudSubtitleConfig,
+  transcribeAudioViaCloud,
+} from '../utils/cloudSubtitles';
+import {
   DEFAULT_SUBTITLE_STYLE,
   findActiveSubtitleText,
   parseSubtitleText,
-  refineCuesWithGemini,
   serializeCuesToSrt,
   SUBTITLE_PRESETS,
   type LocalSubtitleCue,
-  type SegmentItem,
   type SubtitleStyleConfig,
 } from '../utils/localSubtitles';
 
@@ -178,6 +180,13 @@ export const DesktopCinemaView: React.FC = () => {
   const [transcribing, setTranscribing] = useState(false);
   const [transcribeProgress, setTranscribeProgress] = useState(0);
   const [transcribeStage, setTranscribeStage] = useState('Ready');
+  const [transcribeError, setTranscribeError] = useState('');
+  const [cloudHfToken, setCloudHfToken] = useState(() => loadCloudSubtitleConfig().hfToken);
+  const [cloudApiToken, setCloudApiToken] = useState(() => loadCloudSubtitleConfig().apiToken);
+  const [showCloudTokens, setShowCloudTokens] = useState(() => {
+    const cfg = loadCloudSubtitleConfig();
+    return !cfg.hfToken || !cfg.apiToken;
+  });
 
   // Cinema playback state
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1985,53 +1994,139 @@ export const DesktopCinemaView: React.FC = () => {
                         <div className="space-y-2">
                           <button
                             type="button"
+                            onClick={() => setShowCloudTokens((v) => !v)}
+                            className="mica-no-touch-mark text-[10px] font-medium cursor-pointer text-left w-full"
+                            style={{ color: cloudHfToken.trim() && cloudApiToken.trim() ? '#7CE8A6' : '#FFB74D' }}
+                          >
+                            {showCloudTokens
+                              ? 'SRM Cloud v1.0 Tokens (Hide)'
+                              : cloudHfToken.trim() && cloudApiToken.trim()
+                                ? 'SRM Cloud v1.0 Tokens: Configured (Edit)'
+                                : 'SRM Cloud v1.0 Tokens: Missing (Click to set)'}
+                          </button>
+                          {showCloudTokens && (
+                            <div className="space-y-1.5 p-2 rounded-lg bg-white/5 border border-white/10">
+                              <input
+                                type="password"
+                                placeholder="HF Token (hf_...)"
+                                value={cloudHfToken}
+                                onChange={(e) => setCloudHfToken(e.target.value)}
+                                className="w-full px-2 py-1 rounded bg-black/40 border border-white/15 text-[11px] text-white outline-none"
+                              />
+                              <input
+                                type="password"
+                                placeholder="MICA API Key (X-Mica-Key)"
+                                value={cloudApiToken}
+                                onChange={(e) => setCloudApiToken(e.target.value)}
+                                className="w-full px-2 py-1 rounded bg-black/40 border border-white/15 text-[11px] text-white outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  saveCloudSubtitleConfig({
+                                    hfToken: cloudHfToken,
+                                    apiToken: cloudApiToken,
+                                  });
+                                  setShowCloudTokens(false);
+                                  setTranscribeError('');
+                                  showFeedback('SRM Cloud tokens saved');
+                                }}
+                                className="mica-no-touch-mark w-full py-1 rounded bg-sky-500/80 hover:bg-sky-500 text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                Save Tokens
+                              </button>
+                            </div>
+                          )}
+                          <button
+                            type="button"
                             disabled={transcribing}
                             onClick={async () => {
                               if (!activeVideo || !aiUnlocked) return;
+                              const cfg = loadCloudSubtitleConfig();
+                              const hfTok = (cloudHfToken || cfg.hfToken).trim();
+                              const apiTok = (cloudApiToken || cfg.apiToken).trim();
+                              if (!hfTok || !apiTok) {
+                                const msg = 'Set both HF Token and MICA API Key to use SRM Cloud v1.0.';
+                                setTranscribeError(msg);
+                                setShowCloudTokens(true);
+                                showFeedback(msg);
+                                return;
+                              }
+                              setTranscribeError('');
                               setTranscribing(true);
-                              setTranscribeProgress(4);
-                              setTranscribeStage('Extracting & normalizing audio…');
-                              let ceiling = 42;
+                              setTranscribeProgress(5);
+                              setTranscribeStage('Extracting local FLAC audio…');
+                              let ceiling = 36;
                               const ticker = window.setInterval(() => {
                                 setTranscribeProgress((prev) => (prev < ceiling ? prev + 1 : prev));
-                              }, 220);
+                              }, 240);
                               try {
-                                const resPromise = platformAdapter.invokeDesktop<{
-                                  srt?: string;
-                                  language?: string;
-                                  segments?: SegmentItem[];
-                                }>('media_transcribe_subtitles', {
-                                  videoPath: activeVideo.path,
-                                  provider: 'groq',
-                                  apiKey: '',
-                                });
-                                const stageTimer = window.setTimeout(() => {
-                                  ceiling = 76;
-                                  setTranscribeProgress((p) => Math.max(p, 44));
-                                  setTranscribeStage('Transcribing speech (Whisper)…');
-                                }, 2500);
-                                const res = await resPromise;
-                                window.clearTimeout(stageTimer);
-                                ceiling = 96;
-                                setTranscribeProgress((p) => Math.max(p, 78));
-                                setTranscribeStage('Polishing with Gemini…');
-                                const isCjk = /^(ja|zh|ko)/i.test(res?.language || '');
-                                const isTamil = /^ta/i.test(res?.language || '');
-                                const lineLimit = isCjk ? 18 : isTamil ? 34 : 42;
-                                const rawCues = res?.segments?.length
-                                  ? createBalancedBlocks(res.segments, lineLimit)
-                                  : parseSubtitleText(res?.srt || '');
-                                const cues = await refineCuesWithGemini(rawCues, activeVideo.title, lineLimit);
+                                const [audioBytes, shotCuts] = await Promise.all([
+                                  platformAdapter.invokeDesktop<number[]>(
+                                    'extract_audio_bytes_for_mica',
+                                    { videoPath: activeVideo.path }
+                                  ),
+                                  platformAdapter
+                                    .invokeDesktop<number[]>('detect_shot_cuts_local', {
+                                      videoPath: activeVideo.path,
+                                    })
+                                    .catch(() => [] as number[]),
+                                ]);
+                                if (!audioBytes || !audioBytes.length) {
+                                  throw new Error('Failed to extract local FLAC audio from video.');
+                                }
+                                const u8 = new Uint8Array(audioBytes);
+                                const hashBuf = await crypto.subtle.digest('SHA-256', u8);
+                                const audioSha256 = Array.from(new Uint8Array(hashBuf))
+                                  .map((b) => b.toString(16).padStart(2, '0'))
+                                  .join('');
+                                const audioBlob = new Blob([u8], { type: 'audio/flac' });
+
+                                const assText = await transcribeAudioViaCloud(
+                                  audioBlob,
+                                  activeVideo.title,
+                                  {
+                                    baseUrl: cfg.baseUrl,
+                                    hfToken: hfTok,
+                                    apiToken: apiTok,
+                                    audioSha256,
+                                    shotCuts,
+                                    outputFormat: 'ass',
+                                    onStatus: (st) => {
+                                      if (st === 'checking-cache') {
+                                        ceiling = 48;
+                                        setTranscribeProgress((p) => Math.max(p, 38));
+                                        setTranscribeStage('Checking SRM Cloud cache…');
+                                      } else if (st === 'uploading') {
+                                        ceiling = 68;
+                                        setTranscribeProgress((p) => Math.max(p, 50));
+                                        setTranscribeStage('Uploading audio to SRM Cloud…');
+                                      } else if (st === 'processing') {
+                                        ceiling = 95;
+                                        setTranscribeProgress((p) => Math.max(p, 70));
+                                        setTranscribeStage('Transcribing (Deepgram + Gemini + QC)…');
+                                      } else if (st === 'done') {
+                                        ceiling = 100;
+                                        setTranscribeProgress(98);
+                                        setTranscribeStage('Loading verified subtitles…');
+                                      }
+                                    },
+                                  }
+                                );
+
+                                const cues = parseSubtitleText(assText);
+                                if (!cues.length) {
+                                  throw new Error('SRM Cloud returned no readable subtitle cues.');
+                                }
                                 setTranscribeProgress(100);
                                 setTranscribeStage('Complete');
                                 setPrimaryCues(cues);
-                                setActiveSubName('SRM Auto-Transcribe');
+                                setActiveSubName('SRM Cloud v1.0 (.ass)');
                                 setSubtitlesEnabled(true);
-                                if (useNativeVlc && cues.length > 0) {
-                                  const srtText = serializeCuesToSrt(cues);
+                                if (useNativeVlc) {
                                   const tmpPath = await platformAdapter.invokeDesktop<string>(
                                     'library_write_temp_subtitle',
-                                    { content: srtText }
+                                    { content: assText }
                                   );
                                   if (tmpPath) {
                                     void platformAdapter.invokeDesktop('vlc_command', {
@@ -2040,9 +2135,12 @@ export const DesktopCinemaView: React.FC = () => {
                                     });
                                   }
                                 }
-                                showFeedback(`Transcribed ${cues.length} cues`);
-                              } catch {
-                                showFeedback('Transcribe failed');
+                                showFeedback(`SRM Cloud ready (${cues.length} cues)`);
+                              } catch (err) {
+                                const msg = err instanceof Error ? err.message : String(err);
+                                setTranscribeError(msg);
+                                setTranscribeStage('Failed');
+                                showFeedback(`SRM Cloud error: ${msg}`);
                               } finally {
                                 window.clearInterval(ticker);
                                 setTranscribing(false);
@@ -2052,6 +2150,11 @@ export const DesktopCinemaView: React.FC = () => {
                           >
                             {transcribing ? `Transcribing ${transcribeProgress}%` : 'Transcribe Video'}
                           </button>
+                          {transcribeError && !transcribing && (
+                            <div className="px-2 py-1.5 rounded bg-red-500/15 border border-red-400/30 text-[10px] text-red-200 break-words">
+                              {transcribeError}
+                            </div>
+                          )}
                           {transcribing ? (
                             <div className="space-y-1">
                               <div className="flex items-center justify-between text-[10px] text-white/70">

@@ -67,3 +67,25 @@ pub async fn detect_shot_cuts_local(video_path: String) -> Result<Vec<f64>, Stri
     }
     Ok(cuts)
 }
+
+/// Extract lossless 16 kHz mono FLAC to a temp path and return the raw bytes + cleanup.
+#[tauri::command]
+pub async fn extract_audio_bytes_for_mica(video_path: String) -> Result<Vec<u8>, String> {
+    let temp_name = format!(
+        "mica_cloud_{}.flac",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    );
+    let out_path = std::env::temp_dir().join(temp_name);
+    let out_str = out_path.to_string_lossy().to_string();
+    let res = extract_audio_for_mica(video_path, out_str).await;
+    if let Err(e) = res {
+        let _ = std::fs::remove_file(&out_path);
+        return Err(e);
+    }
+    let bytes = std::fs::read(&out_path).map_err(|e| format!("Failed reading extracted FLAC: {e}"));
+    let _ = std::fs::remove_file(&out_path);
+    bytes
+}

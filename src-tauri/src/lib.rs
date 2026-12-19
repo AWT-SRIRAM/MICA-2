@@ -2026,6 +2026,7 @@ pub fn run() {
             library_write_temp_subtitle,
             media_transcribe_subtitles,
             transcribe::extract_audio_for_mica,
+            transcribe::extract_audio_bytes_for_mica,
             transcribe::detect_shot_cuts_local,
             shield_embed_open,
             shield_embed_set_bounds,
