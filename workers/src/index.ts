@@ -339,7 +339,82 @@ function mapSumitSong(item: Record<string, unknown>): EdgeTrack | null {
   };
 }
 
+const BLOCKED_SAAVN_KEYWORDS = [
+  'karaoke',
+  'tribute',
+  'originally performed',
+  'instrumental',
+  'cover version',
+  '8d audio',
+  'slowed',
+  'reverb',
+  'ringtone',
+];
+
+function normalizeMatchTokens(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .replace(/\(.*?\)|\[.*?\]/g, ' ')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((t) => t.length > 1)
+  );
+}
+
+function isValidJioSaavnMatch(
+  expectedTitle: string,
+  expectedArtist: string,
+  expectedDurationSec: number | undefined,
+  candidateTitle: string,
+  candidateArtist: string,
+  candidateDurationSec: number | undefined
+): boolean {
+  const combined = `${candidateTitle.toLowerCase()} ${candidateArtist.toLowerCase()}`;
+  const queryCombined = `${expectedTitle.toLowerCase()} ${expectedArtist.toLowerCase()}`;
+
+  if (BLOCKED_SAAVN_KEYWORDS.some((kw) => combined.includes(kw) && !queryCombined.includes(kw))) {
+    return false;
+  }
+
+  const expectedTitleTokens = normalizeMatchTokens(expectedTitle);
+  const candidateTitleTokens = normalizeMatchTokens(candidateTitle);
+  if (expectedTitleTokens.size > 0) {
+    let hits = 0;
+    for (const tok of expectedTitleTokens) {
+      if (candidateTitleTokens.has(tok)) hits++;
+    }
+    if (hits / expectedTitleTokens.size < 0.6) return false;
+  }
+
+  const expectedArtistTokens = normalizeMatchTokens(expectedArtist);
+  const candidateArtistTokens = normalizeMatchTokens(candidateArtist);
+  if (expectedArtistTokens.size > 0) {
+    let artistHit = false;
+    for (const tok of expectedArtistTokens) {
+      if (candidateArtistTokens.has(tok)) {
+        artistHit = true;
+        break;
+      }
+    }
+    if (!artistHit) return false;
+  }
+
+  if (
+    expectedDurationSec &&
+    candidateDurationSec &&
+    expectedDurationSec > 0 &&
+    candidateDurationSec > 0 &&
+    Math.abs(expectedDurationSec - candidateDurationSec) > 12
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
 async function searchSaavnSongs(query: string, limit = 16): Promise<EdgeTrack[]> {
+  const lowerQuery = query.toLowerCase();
   const mirrors = [
     `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&page=0&limit=${limit}`,
     `https://jiosaavn-api-privatecvc2.vercel.app/search/songs?query=${encodeURIComponent(query)}&page=1&limit=${limit}`,
@@ -354,7 +429,13 @@ async function searchSaavnSongs(query: string, limit = 16): Promise<EdgeTrack[]>
       const json = (await res.json()) as { data?: { results?: Array<Record<string, unknown>> } };
       const results = Array.isArray(json?.data?.results) ? json.data.results : [];
       const tracks = dedupeEdgeTracks(
-        results.map(mapSumitSong).filter((t): t is EdgeTrack => Boolean(t))
+        results
+          .map(mapSumitSong)
+          .filter((t): t is EdgeTrack => Boolean(t))
+          .filter((t) => {
+            const combined = `${t.title.toLowerCase()} ${t.artist.toLowerCase()}`;
+            return !BLOCKED_SAAVN_KEYWORDS.some((kw) => combined.includes(kw) && !lowerQuery.includes(kw));
+          })
       );
       if (tracks.length > 0) return tracks.slice(0, limit);
     } catch {
@@ -946,9 +1027,23 @@ export default {
           const titles = (json.videos || []).slice(0, 20);
           const resolved = await Promise.all(
             titles.map(async (v) => {
-              const q = `${v.title || ''} ${v.author || ''}`.trim();
-              const hits = q ? await searchSaavnSongs(q, 1) : [];
-              return hits[0] || null;
+              const expectedTitle = v.title || '';
+              const expectedArtist = v.author || '';
+              const q = `${expectedTitle} ${expectedArtist}`.trim();
+              const hits = q ? await searchSaavnSongs(q, 5) : [];
+              const matched = hits.find(
+                (cand) =>
+                  cand.bitrate === '320kbps' &&
+                  isValidJioSaavnMatch(
+                    expectedTitle,
+                    expectedArtist,
+                    undefined,
+                    cand.title,
+                    cand.artist,
+                    cand.durationSec
+                  )
+              );
+              return matched || null;
             })
           );
           const tracks = dedupeEdgeTracks(resolved.filter((t): t is EdgeTrack => Boolean(t)));
