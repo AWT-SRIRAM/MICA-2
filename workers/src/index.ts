@@ -161,7 +161,7 @@ function applyShieldHeaders(response: Response, strippedCount = 0, isHtmlDocumen
   headers.set('Access-Control-Allow-Origin', '*');
   headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   headers.set('Access-Control-Allow-Headers', 'Content-Type, X-Requested-With, Range, If-None-Match');
-  headers.set('Access-Control-Expose-Headers', 'ETag');
+  headers.set('Access-Control-Expose-Headers', 'ETag, Content-Range, Content-Length, Accept-Ranges');
   headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
   return new Response(response.body, {
     status: response.status,
@@ -521,7 +521,7 @@ export default {
           'Access-Control-Allow-Origin': '*',
           'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
           'Access-Control-Allow-Headers': 'Content-Type, X-Requested-With, Range, If-None-Match',
-          'Access-Control-Expose-Headers': 'ETag',
+          'Access-Control-Expose-Headers': 'ETag, Content-Range, Content-Length, Accept-Ranges',
           'Access-Control-Max-Age': '86400',
         },
       });
@@ -754,6 +754,7 @@ export default {
 
       const headers = new Headers(res.headers);
       headers.set('Access-Control-Allow-Origin', '*');
+      headers.set('Access-Control-Expose-Headers', 'ETag, Content-Range, Content-Length, Accept-Ranges');
       headers.set(
         'Cache-Control',
         isKodaiSegment

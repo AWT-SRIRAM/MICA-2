@@ -36,7 +36,11 @@ export class MicaAudioEngine {
   private audioCtx: AudioContext | null = null;
   private mediaSource: MediaElementAudioSourceNode | null = null;
   private preampNode: GainNode | null = null;
+  private lowShelfNode: BiquadFilterNode | null = null;
+  private mudCutNode: BiquadFilterNode | null = null;
+  private highShelfNode: BiquadFilterNode | null = null;
   private limiterNode: DynamicsCompressorNode | null = null;
+  private currentLoudnessDb: number | null = null;
 
   constructor(callbacks: AudioEngineCallbacks) {
     this.callbacks = callbacks;
@@ -266,6 +270,8 @@ export class MicaAudioEngine {
     const gen = ++this.loadGen;
     this.activeTrack = track;
     this.shouldBePlaying = autoPlay;
+    const maybeLoudness = (track as Track & { loudnessDb?: number | null }).loudnessDb;
+    this.setTrackLoudnessDb(typeof maybeLoudness === 'number' ? maybeLoudness : 0);
     this.callbacks.onBufferingChange(true);
     this.updateMediaSessionMetadata(track);
 
@@ -373,30 +379,82 @@ export class MicaAudioEngine {
     }
   }
 
+  private computeTargetPreampGain(loudnessDb: number | null): number {
+    // Base headroom: 0.794 (-2.0 dB) so +2.0 dB low-shelf boost never slams the limiter
+    const baseHeadroom = 0.794;
+    if (loudnessDb === null || !Number.isFinite(loudnessDb)) {
+      return baseHeadroom;
+    }
+    const clampedDb = Math.max(-12, Math.min(6, -loudnessDb));
+    return baseHeadroom * Math.pow(10, clampedDb / 20);
+  }
+
+  public setTrackLoudnessDb(loudnessDb?: number | null): void {
+    this.currentLoudnessDb =
+      typeof loudnessDb === 'number' && Number.isFinite(loudnessDb) ? loudnessDb : null;
+    if (this.audioCtx && this.preampNode) {
+      const target = this.computeTargetPreampGain(this.currentLoudnessDb);
+      this.preampNode.gain.setTargetAtTime(target, this.audioCtx.currentTime, 0.02);
+    }
+  }
+
   private ensureHeadroomLimiter(): void {
     if (typeof window === 'undefined' || this.audio.crossOrigin !== 'anonymous') return;
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return;
     try {
       if (!this.audioCtx) {
-        const ctx = new Ctx();
+        let ctx: AudioContext;
+        try {
+          ctx = new Ctx({ sampleRate: 48000, latencyHint: 'playback' });
+        } catch {
+          ctx = new Ctx({ latencyHint: 'playback' });
+        }
         const source = ctx.createMediaElementSource(this.audio);
-        // -0.5 dB true-peak safety headroom (~0.944) + hard-knee -0.3 dBFS brickwall ceiling
-        // (knee = 0 avoids compressing normal -7..0 dBFS music transients/mids like a soft-knee compressor does)
+
+        // -2.0 dB base headroom (0.794) * -14 LUFS normalization linear gain
         const preamp = ctx.createGain();
-        preamp.gain.value = 0.944;
+        preamp.gain.value = this.computeTargetPreampGain(this.currentLoudnessDb);
+
+        // 3-band mastering EQ (between GainNode and Limiter)
+        const lowShelf = ctx.createBiquadFilter();
+        lowShelf.type = 'lowshelf';
+        lowShelf.frequency.value = 80;
+        lowShelf.gain.value = 2.0;
+
+        const mudCut = ctx.createBiquadFilter();
+        mudCut.type = 'peaking';
+        mudCut.frequency.value = 300;
+        mudCut.Q.value = 1.2;
+        mudCut.gain.value = -1.2;
+
+        const highShelf = ctx.createBiquadFilter();
+        highShelf.type = 'highshelf';
+        highShelf.frequency.value = 10500;
+        highShelf.gain.value = 1.5;
+
+        // Soft-knee brickwall limiter preventing ISPs and sub-bass pumping
         const limiter = ctx.createDynamicsCompressor();
-        limiter.threshold.value = -0.3;
-        limiter.knee.value = 0.0;
+        limiter.threshold.value = -1.5;
+        limiter.knee.value = 2.0;
         limiter.ratio.value = 20.0;
-        limiter.attack.value = 0.001;
-        limiter.release.value = 0.05;
+        limiter.attack.value = 0.002;
+        limiter.release.value = 0.15;
+
+        // Signal chain: MediaElementSource -> GainNode -> LowShelf -> MudCut -> HighShelf -> Limiter -> destination
         source.connect(preamp);
-        preamp.connect(limiter);
+        preamp.connect(lowShelf);
+        lowShelf.connect(mudCut);
+        mudCut.connect(highShelf);
+        highShelf.connect(limiter);
         limiter.connect(ctx.destination);
+
         this.audioCtx = ctx;
         this.mediaSource = source;
         this.preampNode = preamp;
+        this.lowShelfNode = lowShelf;
+        this.mudCutNode = mudCut;
+        this.highShelfNode = highShelf;
         this.limiterNode = limiter;
       }
       if (this.audioCtx.state === 'suspended') {
@@ -496,6 +554,9 @@ export class MicaAudioEngine {
     try {
       this.mediaSource?.disconnect();
       this.preampNode?.disconnect();
+      this.lowShelfNode?.disconnect();
+      this.mudCutNode?.disconnect();
+      this.highShelfNode?.disconnect();
       this.limiterNode?.disconnect();
       void this.audioCtx?.close();
     } catch {
@@ -503,6 +564,9 @@ export class MicaAudioEngine {
     }
     this.mediaSource = null;
     this.preampNode = null;
+    this.lowShelfNode = null;
+    this.mudCutNode = null;
+    this.highShelfNode = null;
     this.limiterNode = null;
     this.audioCtx = null;
   }
