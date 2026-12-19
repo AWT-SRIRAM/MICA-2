@@ -15,39 +15,50 @@ const DIRECT_CDN_HOSTS = [
   'i.ytimg.com/',
   'c.saavncdn.com/',
   'lh3.googleusercontent.com/',
-  'yt3.ggpht.com/',
   'mzstatic.com/',
 ];
 
+const ARTIST_PORTRAIT_FRAGMENTS = [
+  '/artists/',
+  'yt3.ggpht.com',
+  'yt3.googleusercontent.com',
+];
+
+function isArtistPortraitUrl(url: string): boolean {
+  const lower = url.toLowerCase();
+  return ARTIST_PORTRAIT_FRAGMENTS.some((frag) => lower.includes(frag));
+}
+
 function isDirectCdn(url: string): boolean {
   const lower = url.toLowerCase();
-  return DIRECT_CDN_HOSTS.some((h) => lower.includes(h));
+  return !isArtistPortraitUrl(url) && DIRECT_CDN_HOSTS.some((h) => lower.includes(h));
 }
 
 function resolveArtworkCandidate(src?: string, trackId?: string, stage = 0): string {
-  if (src) {
+  const safeSrc = src && !isArtistPortraitUrl(src) ? src : undefined;
+  if (safeSrc) {
     if (stage === 0) {
-      if (src.startsWith('/api/')) {
-        return resolveGatewayUrl(src);
+      if (safeSrc.startsWith('/api/')) {
+        return resolveGatewayUrl(safeSrc);
       }
       if (
-        src.startsWith('/') ||
-        src.startsWith('data:') ||
-        src.startsWith('blob:') ||
-        isDirectCdn(src)
+        safeSrc.startsWith('/') ||
+        safeSrc.startsWith('data:') ||
+        safeSrc.startsWith('blob:') ||
+        isDirectCdn(safeSrc)
       ) {
-        return src;
+        return safeSrc;
       }
-      if (src.startsWith('https://') || src.startsWith('http://')) {
-        return resolveGatewayUrl(`/api/music/artwork?url=${encodeURIComponent(src)}`);
+      if (safeSrc.startsWith('https://') || safeSrc.startsWith('http://')) {
+        return resolveGatewayUrl(`/api/music/artwork?url=${encodeURIComponent(safeSrc)}`);
       }
-      return src;
+      return safeSrc;
     }
 
-    if (stage === 1 && (src.startsWith('https://') || src.startsWith('http://'))) {
-      return isDirectCdn(src)
-        ? resolveGatewayUrl(`/api/music/artwork?url=${encodeURIComponent(src)}`)
-        : src;
+    if (stage === 1 && (safeSrc.startsWith('https://') || safeSrc.startsWith('http://'))) {
+      return isDirectCdn(safeSrc)
+        ? resolveGatewayUrl(`/api/music/artwork?url=${encodeURIComponent(safeSrc)}`)
+        : safeSrc;
     }
   }
 

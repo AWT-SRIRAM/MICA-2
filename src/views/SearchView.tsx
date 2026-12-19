@@ -84,7 +84,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
     !isMicaShareCode &&
     /youtube\.com\/playlist\?list=/i.test(trimmedQuery);
 
-  // 250ms debounced live search autocomplete suggestions
+  // 140ms debounced live search autocomplete suggestions (gateway-routed for Web + Tauri Desktop)
   useEffect(() => {
     const trimmed = query.trim();
     if (trimmed.length < 2 || isMicaShareCode || isDirectVideoOrStreamUrl || isYouTubePlaylistUrl) {
@@ -94,9 +94,10 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const res = await fetch(`/api/music/suggestions?q=${encodeURIComponent(trimmed)}`, {
-          signal: controller.signal,
-        });
+        const res = await fetch(
+          resolveGatewayUrl(`/api/music/suggestions?q=${encodeURIComponent(trimmed)}`),
+          { signal: controller.signal }
+        );
         if (!res.ok) return;
         const data = (await res.json()) as { suggestions?: string[] };
         if (Array.isArray(data.suggestions)) {
@@ -105,7 +106,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
       } catch {
         // Ignore aborted suggestion lookups
       }
-    }, 250);
+    }, 140);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
