@@ -876,24 +876,20 @@ export const DesktopCinemaView: React.FC = () => {
       const nextPaused = isPlaying;
       void mpvClient.setPaused(nextPaused);
       setIsPlaying(!nextPaused);
-      showFeedback(nextPaused ? 'Pause' : 'Play');
       return;
     }
     if (useNativeVlc) {
       void platformAdapter.invokeDesktop('vlc_command', { cmd: 'toggle' }).catch(() => {});
-      showFeedback(isPlaying ? 'Pause' : 'Play');
       return;
     }
     const v = videoRef.current;
     if (!v) return;
     if (v.paused) {
       void v.play();
-      showFeedback('Play');
     } else {
       v.pause();
-      showFeedback('Pause');
     }
-  }, [isPlaying, showFeedback, useNativeMpv, useNativeVlc]);
+  }, [isPlaying, useNativeMpv, useNativeVlc]);
 
   const seekBy = useCallback(
     (delta: number) => {
@@ -1077,12 +1073,11 @@ export const DesktopCinemaView: React.FC = () => {
   }, [saveResumePosition, setIsVideoFullscreen]);
 
   const togglePiP = useCallback(async () => {
-    if (useNativeMpv || useNativeVlc) {
+    if (platformAdapter.isDesktop) {
       const nextPip = !isPipWindow;
       try {
         await platformAdapter.invokeDesktop('window_set_pip', { enabled: nextPip });
         setIsPipWindow(nextPip);
-        showFeedback(nextPip ? 'Floating PiP Mode' : 'Restored Cinema');
       } catch {
         notify('Unable to toggle PiP window.', 'error');
       }
@@ -1376,11 +1371,11 @@ export const DesktopCinemaView: React.FC = () => {
               : 'rounded-2xl border border-white/10'
           }`}
         >
-          {/* Non-blocking Top-Center Feedback Pill */}
+          {/* Non-blocking Top-Center Liquid Glass Feedback Pill */}
           {feedbackToast ? (
             <div
               data-mica-overlay="true"
-              className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-xs font-semibold text-white shadow-lg"
+              className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full bg-white/[0.14] backdrop-blur-2xl border border-white/25 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_10px_28px_rgba(0,0,0,0.35)]"
             >
               {feedbackToast}
             </div>
@@ -1517,12 +1512,6 @@ export const DesktopCinemaView: React.FC = () => {
                   >
                     {activeSubtitleText}
                   </span>
-                </div>
-              ) : null}
-
-              {feedbackToast ? (
-                <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-black/75 border border-white/15 text-xs font-semibold text-white backdrop-blur-md pointer-events-none">
-                  {feedbackToast}
                 </div>
               ) : null}
 

@@ -436,6 +436,11 @@ html.cinema-active .mica-dock {
   background-color: var(--mica-canvas) !important;
 }
 
+html.mica-cinema-transparent .mica-sidebar,
+html.mica-cinema-transparent .mica-dock {
+  display: none !important;
+}
+
 @keyframes mica-art-breathe {
   0%, 100% {
     transform: scale(1);

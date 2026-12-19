@@ -1,5 +1,6 @@
 mod shield_engine;
 mod thumbs;
+mod transcribe;
 mod vlc_engine;
 
 use rusqlite::{params, Connection};
@@ -1596,11 +1597,20 @@ fn window_get_work_area(app: AppHandle) -> WorkAreaInfo {
 }
 
 #[tauri::command]
-fn window_set_pip(app: AppHandle, enabled: bool) -> Result<(), String> {
+async fn window_set_pip(app: AppHandle, enabled: bool) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("main") {
         if enabled {
-            let _ = win.unmaximize();
-            let _ = win.set_fullscreen(false);
+            let was_max = win.is_maximized().unwrap_or(false);
+            let was_fs = win.is_fullscreen().unwrap_or(false);
+            if was_fs {
+                let _ = win.set_fullscreen(false);
+            }
+            if was_max {
+                let _ = win.unmaximize();
+            }
+            if was_fs || was_max {
+                tokio::time::sleep(std::time::Duration::from_millis(90)).await;
+            }
             let _ = win.set_decorations(false);
             let _ = win.set_always_on_top(true);
             let _ = win.set_min_size(Some(tauri::Size::Logical(tauri::LogicalSize::new(320.0, 180.0))));
@@ -2015,6 +2025,8 @@ pub fn run() {
             library_read_subtitle,
             library_write_temp_subtitle,
             media_transcribe_subtitles,
+            transcribe::extract_audio_for_mica,
+            transcribe::detect_shot_cuts_local,
             shield_embed_open,
             shield_embed_set_bounds,
             shield_embed_hide,

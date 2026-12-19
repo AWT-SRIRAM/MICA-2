@@ -406,16 +406,21 @@ export async function refineCuesWithGemini(
       id: ctxStart + idx,
       text: c.text.replace(/\n/g, ' '),
     }));
-    const editCues = out.slice(start, end).map((c, idx) => ({
-      id: start + idx,
-      text: c.text.replace(/\n/g, ' '),
-    }));
+    const editCues = out.slice(start, end).map((c, idx) => {
+      const txt = c.text.replace(/\n/g, ' ');
+      const dur = Math.max(0.1, c.endSec - c.startSec);
+      return txt.length / dur > 20.0
+        ? { id: start + idx, text: txt, condense: true }
+        : { id: start + idx, text: txt };
+    });
 
     const prompt =
       `You are a senior Netflix subtitle editor. ${showContext ? `Media: ${showContext}. ` : ''}` +
       `Fix ASR typos, proper nouns, punctuation, and casing in the edit cues. ` +
+      `PHONETIC RULE: Only replace a misspelled proper noun/lore word with one that sounds phonetically similar (e.g. Lumi->Illumi, Kewa->Killua, Kinoa->Killua, God->Gon, Home->Palm, hand->ant); NEVER replace a word that is already a valid character name (e.g. Gon, Killua, Kite, Palm, Knov) with a different character's name, and never map Kinoa->Gon. ` +
+      `STRICTLY 1-to-1 per ID: NEVER fold cue N+1 into cue N and clear N+1. Never drop a separate speaker's reaction/question or a sentence subject like 'I'. ` +
       `If two speakers exchange rapid turns in one cue, format as "- Line 1\\n- Line 2". ` +
-      `Set text to "" for pure ASR hallucinations/loops. Condense filler if >20 CPS. Keep <= ${Math.min(72, maxLineChars * 2)} chars. ` +
+      `Set text to "" ONLY for pure ASR hallucinations/loops. Keep normal cues verbatim; for cues with condense:true, MUST trim filler/redundant words to stay <=20 CPS, but NEVER delete trailing words that connect grammatically to the next ID. Keep <= ${Math.min(72, maxLineChars * 2)} chars. ` +
       `Return ONLY a JSON array of {"id": number, "text": string}.\n` +
       (contextCues.length ? `Read-only context:\n${JSON.stringify(contextCues)}\n` : '') +
       `Edit these cues:\n${JSON.stringify(editCues)}`;
@@ -435,9 +440,10 @@ export async function refineCuesWithGemini(
       for (const item of parsed) {
         if (typeof item?.id !== 'number' || item.id < start || item.id >= end) continue;
         const nextText = (item.text || '').trim();
+        const dual = nextText ? normalizeDualSpeaker(nextText, maxLineChars) : null;
         out[item.id] = {
           ...out[item.id],
-          text: nextText ? splitBalancedTwoLines(nextText, maxLineChars) : '',
+          text: nextText ? (dual ?? splitBalancedTwoLines(nextText, maxLineChars)) : '',
         };
       }
     } catch {
@@ -445,6 +451,33 @@ export async function refineCuesWithGemini(
     }
   }
   return out.filter((c) => c.text.trim().length > 0);
+}
+
+const SHORT_FILLER_REGEX = /^(?:h+m+|u+h+|u+m+|a+h+|e+h+|o+h+|m+h+m+)[.!?…]*$/i;
+
+function normalizeDualSpeaker(text: string, cpl = 42): string | null {
+  const norm = text.replace(/\\N/g, '\n').trim();
+  if (norm.includes('\n- ')) {
+    const idx = norm.indexOf('\n');
+    const p1 = norm.slice(0, idx).trim();
+    const p2 = norm.slice(idx + 1).trim();
+    if (p1 && p2) {
+      const l1 = p1.startsWith('- ') ? p1 : `- ${p1.replace(/^-\s*/, '')}`;
+      const l2 = p2.startsWith('- ') ? p2 : `- ${p2.replace(/^-\s*/, '')}`;
+      if (l1.length <= cpl && l2.length <= cpl) return `${l1}\n${l2}`;
+    }
+  }
+  const m = norm.match(/([.!?…"'])\s+-\s*(.+)$/);
+  if (m && m.index !== undefined) {
+    const p1 = norm.slice(0, m.index + 1).trim();
+    const p2 = m[2].trim();
+    if (p1 && p2) {
+      const l1 = p1.startsWith('- ') ? p1 : `- ${p1.replace(/^-\s*/, '')}`;
+      const l2 = p2.startsWith('- ') ? p2 : `- ${p2.replace(/^-\s*/, '')}`;
+      if (l1.length <= cpl && l2.length <= cpl) return `${l1}\n${l2}`;
+    }
+  }
+  return null;
 }
 
 export function isHallucinatedText(text: string): boolean {
@@ -471,8 +504,10 @@ export function serializeCuesToAss(cues: LocalSubtitleCue[]): string {
     'Style: Default,Montserrat,68,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,-1,0,0,100,100,0,0,1,3,1,2,40,40,45,1\n\n' +
     '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n';
   const lines = cues.map((cue) => {
-    const body = cue.text.replace(/[{}]/g, (ch) => (ch === '{' ? '(' : ')')).replace(/\r?\n/g, '\\N');
-    return `Dialogue: 0,${fmtAss(cue.startSec)},${fmtAss(cue.endSec)},Default,,0,0,0,,${body}`;
+    const hasTop = cue.text.startsWith('{\\an8}');
+    const rawBody = hasTop ? cue.text.slice(6) : cue.text;
+    const body = rawBody.replace(/[{}]/g, (ch) => (ch === '{' ? '(' : ')')).replace(/\r?\n/g, '\\N');
+    return `Dialogue: 0,${fmtAss(cue.startSec)},${fmtAss(cue.endSec)},Default,,0,0,0,,${hasTop ? '{\\an8}' : ''}${body}`;
   });
   return header + lines.join('\n') + '\n';
 }
@@ -483,13 +518,33 @@ export function applyTimingRules(
   maxCps = 20.0
 ): LocalSubtitleCue[] {
   if (blocks.length === 0) return [];
-  const adjusted = blocks
+  const sorted = blocks
     .map((b) => {
+      const raw = b.text.trim();
+      const dual = normalizeDualSpeaker(raw, 42);
+      const wrapped = dual
+        ? dual
+        : splitBalancedTwoLines(raw.replace(/\n+/g, ' ').replace(/\s{2,}/g, ' ').trim(), 42);
       const s = Math.max(0, b.startSec + offset);
       const e = Math.max(s + 0.1, b.endSec + offset + 0.15);
-      return { startSec: s, endSec: e, text: b.text };
+      return { startSec: s, endSec: e, text: wrapped };
     })
+    .filter((b) => b.text.length > 0 && !isHallucinatedText(b.text))
     .sort((a, b) => a.startSec - b.startSec);
+
+  const adjusted: LocalSubtitleCue[] = [];
+  for (const item of sorted) {
+    const prev = adjusted[adjusted.length - 1];
+    if (prev) {
+      const prevNorm = prev.text.replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+      const curNorm = item.text.replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (prevNorm === curNorm && item.startSec - prev.endSec <= 2.5) {
+        prev.endSec = Math.min(prev.startSec + 7.0, Math.max(prev.endSec, item.endSec));
+        continue;
+      }
+    }
+    adjusted.push(item);
+  }
 
   for (let i = 0; i < adjusted.length; i++) {
     const cur = adjusted[i];
@@ -502,10 +557,14 @@ export function applyTimingRules(
       const extra = Math.min(1.5, needed - dur);
       e += Math.max(0, extra);
     }
-    if (e - cur.startSec < 1.0) e = cur.startSec + 1.0;
+    const hasCjk = /[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/.test(cur.text);
+    if (!hasCjk && cur.text.replace(/\n/g, ' ').trim().split(/\s+/).length < 3 && e - cur.startSec > 2.5) {
+      e = cur.startSec + 1.5;
+    }
+    if (e - cur.startSec < 0.833) e = cur.startSec + 0.833;
     if (e - cur.startSec > 7.0) e = cur.startSec + 7.0;
     if (nextStart !== null) {
-      const maxEnd = nextStart - 0.08;
+      const maxEnd = nextStart - 0.083;
       if (e > maxEnd) {
         if (maxEnd > cur.startSec + 0.15) e = maxEnd;
         else if (nextStart > cur.startSec + 0.05) e = nextStart - 0.02;
@@ -514,7 +573,24 @@ export function applyTimingRules(
     }
     cur.endSec = e;
   }
-  return adjusted;
+
+  // Trailing-silence CPS extender (up to +0.50s) & sub-0.5s filler pruning
+  for (let i = 0; i < adjusted.length; i++) {
+    const cur = adjusted[i];
+    const plainLen = cur.text.replace(/\n/g, ' ').replace(/\{\\an8\}/g, '').length;
+    const neededDur = maxCps > 0 ? plainLen / maxCps : 0;
+    if (neededDur > cur.endSec - cur.startSec) {
+      const nextCap = i + 1 < adjusted.length ? adjusted[i + 1].startSec - 0.083 : cur.endSec + 0.5;
+      const hardCap = Math.min(cur.endSec + 0.5, cur.startSec + 7.0, nextCap);
+      if (hardCap > cur.endSec) {
+        cur.endSec = Math.min(cur.startSec + neededDur, hardCap);
+      }
+    }
+  }
+
+  return adjusted.filter(
+    (c) => !(c.endSec - c.startSec < 0.5 && SHORT_FILLER_REGEX.test(c.text.replace(/\n/g, ' ').trim()))
+  );
 }
 
 export function serializeCuesToSrt(cues: LocalSubtitleCue[]): string {
