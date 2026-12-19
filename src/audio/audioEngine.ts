@@ -45,6 +45,18 @@ export class MicaAudioEngine {
   private deckBGainNode: GainNode | null = null;
   private deckBSource: MediaElementAudioSourceNode | null = null;
   private isCrossfading = false;
+  private static readonly FADE_OUT_CURVE: Float32Array = (() => {
+    const n = 64;
+    const arr = new Float32Array(n);
+    for (let i = 0; i < n; i++) arr[i] = Math.cos((i / (n - 1)) * (Math.PI / 2));
+    return arr;
+  })();
+  private static readonly FADE_IN_CURVE: Float32Array = (() => {
+    const n = 64;
+    const arr = new Float32Array(n);
+    for (let i = 0; i < n; i++) arr[i] = Math.sin((i / (n - 1)) * (Math.PI / 2));
+    return arr;
+  })();
 
   constructor(callbacks: AudioEngineCallbacks) {
     this.callbacks = callbacks;
@@ -488,24 +500,34 @@ export class MicaAudioEngine {
 
   public pause(): void {
     this.shouldBePlaying = false;
+    this.cancelCrossfade();
     this.audio.pause();
+    if (this.isCrossfading) {
+      this.preloadAudio.pause();
+      this.isCrossfading = false;
+    }
   }
 
   public stop(): void {
     this.loadGen++;
     this.shouldBePlaying = false;
+    this.cancelCrossfade();
     if (this.hls) {
       this.hls.destroy();
       this.hls = null;
     }
     this.audio.pause();
     this.audio.removeAttribute('src');
+    this.preloadAudio.pause();
+    this.preloadAudio.removeAttribute('src');
+    this.isCrossfading = false;
     this.callbacks.onBufferingChange(false);
     this.callbacks.onPlayStateChange(false);
   }
 
   public seek(seconds: number): void {
     if (!Number.isFinite(seconds) || seconds < 0) return;
+    this.cancelCrossfade();
     const max = Number.isFinite(this.audio.duration) ? this.audio.duration : seconds;
     this.audio.currentTime = Math.min(seconds, max);
   }
@@ -541,8 +563,9 @@ export class MicaAudioEngine {
   }
 
   /**
-   * Phase 6B-2: Dual-deck equal-power crossfade (cos/sin curve) with per-deck
-   * -14 LUFS gain compensation feeding the shared 48 kHz mastering bus.
+   * Phase 6B-2: Dual-deck equal-power crossfade using sample-accurate
+   * 64-point setValueCurveAtTime() cos/sin curves with per-deck -14 LUFS gain.
+   * Disabled on tracks shorter than 15s and safe in background browser tabs.
    */
   public async crossfadeToNext(
     nextStreamUrl: string,
@@ -550,6 +573,9 @@ export class MicaAudioEngine {
     durationMs = 3000
   ): Promise<void> {
     if (!nextStreamUrl || this.isCrossfading) return;
+    if (Number.isFinite(this.audio.duration) && this.audio.duration > 0 && this.audio.duration < 15) {
+      return;
+    }
     this.cancelCrossfade();
     this.isCrossfading = true;
 
@@ -563,12 +589,12 @@ export class MicaAudioEngine {
     this.preloadAudio.src = resolvedUrl;
     this.preloadAudio.currentTime = 0;
 
-    // Equal-power normalization gain for Deck B matching Phase 3A headroom (-2.0 dB)
+    // Equal-power normalization gain matching Phase 3A headroom (-2.0 dB)
     const deckBTargetGain = 0.794 * Math.pow(10, -(nextLoudnessDb || 0) / 20);
     const deckATargetGain = 0.794 * Math.pow(10, -(this.currentLoudnessDb || 0) / 20);
 
     try {
-      if (this.audioCtx && this.lowShelfNode) {
+      if (this.audioCtx && this.preampNode && this.lowShelfNode) {
         if (!this.deckBSource) {
           this.deckBSource = this.audioCtx.createMediaElementSource(this.preloadAudio);
         }
@@ -577,40 +603,51 @@ export class MicaAudioEngine {
           this.deckBSource.connect(this.deckBGainNode);
           this.deckBGainNode.connect(this.lowShelfNode);
         }
-        this.deckBGainNode.gain.setValueAtTime(0, this.audioCtx.currentTime);
+        const now = this.audioCtx.currentTime;
+        this.preampNode.gain.cancelScheduledValues(now);
+        this.deckBGainNode.gain.cancelScheduledValues(now);
+        this.deckBGainNode.gain.setValueAtTime(0, now);
+
+        await this.preloadAudio.play();
+
+        const startAt = this.audioCtx.currentTime;
+        const scaledOut = new Float32Array(64);
+        const scaledIn = new Float32Array(64);
+        for (let i = 0; i < 64; i++) {
+          scaledOut[i] = MicaAudioEngine.FADE_OUT_CURVE[i] * deckATargetGain;
+          scaledIn[i] = MicaAudioEngine.FADE_IN_CURVE[i] * deckBTargetGain;
+        }
+        this.preampNode.gain.setValueCurveAtTime(scaledOut, startAt, fadeSec);
+        this.deckBGainNode.gain.setValueCurveAtTime(scaledIn, startAt, fadeSec);
+
+        await new Promise<void>((resolve) => {
+          this.crossfadeTimer = window.setTimeout(() => {
+            this.crossfadeTimer = null;
+            resolve();
+          }, Math.round(fadeSec * 1000));
+        });
       } else {
         this.preloadAudio.volume = 0;
+        await this.preloadAudio.play();
+        const steps = Math.max(12, Math.round(fadeSec * 20));
+        const stepMs = (fadeSec * 1000) / steps;
+        let step = 0;
+        await new Promise<void>((resolve) => {
+          this.crossfadeTimer = window.setInterval(() => {
+            step++;
+            const t = Math.min(1, step / steps);
+            const baseVol = this.isMuted ? 0 : this.currentVolume;
+            this.audio.volume = baseVol * Math.cos(t * (Math.PI / 2));
+            this.preloadAudio.volume = baseVol * Math.sin(t * (Math.PI / 2));
+            if (t >= 1) {
+              this.cancelCrossfade();
+              resolve();
+            }
+          }, stepMs);
+        });
       }
 
-      await this.preloadAudio.play();
-
-      const steps = Math.max(12, Math.round(fadeSec * 20));
-      const stepMs = (fadeSec * 1000) / steps;
-      let step = 0;
-
-      await new Promise<void>((resolve) => {
-        this.crossfadeTimer = window.setInterval(() => {
-          step++;
-          const t = Math.min(1, step / steps);
-          const fadeOut = Math.cos(t * (Math.PI / 2));
-          const fadeIn = Math.sin(t * (Math.PI / 2));
-
-          if (this.audioCtx && this.preampNode && this.deckBGainNode) {
-            const now = this.audioCtx.currentTime;
-            this.preampNode.gain.setTargetAtTime(deckATargetGain * fadeOut, now, 0.02);
-            this.deckBGainNode.gain.setTargetAtTime(deckBTargetGain * fadeIn, now, 0.02);
-          } else {
-            const baseVol = this.isMuted ? 0 : this.currentVolume;
-            this.audio.volume = baseVol * fadeOut;
-            this.preloadAudio.volume = baseVol * fadeIn;
-          }
-
-          if (t >= 1) {
-            this.cancelCrossfade();
-            resolve();
-          }
-        }, stepMs);
-      });
+      if (!this.isCrossfading) return;
 
       // Swap Deck B into primary Deck A slot seamlessly
       const prevA = this.audio;
@@ -623,6 +660,8 @@ export class MicaAudioEngine {
 
       if (this.audioCtx && this.preampNode && this.deckBGainNode) {
         const now = this.audioCtx.currentTime;
+        this.preampNode.gain.cancelScheduledValues(now);
+        this.deckBGainNode.gain.cancelScheduledValues(now);
         this.preampNode.gain.setTargetAtTime(deckBTargetGain, now, 0.02);
         this.deckBGainNode.gain.setTargetAtTime(0, now, 0.02);
       } else {
@@ -638,8 +677,14 @@ export class MicaAudioEngine {
 
   private cancelCrossfade(): void {
     if (this.crossfadeTimer !== null) {
+      window.clearTimeout(this.crossfadeTimer);
       window.clearInterval(this.crossfadeTimer);
       this.crossfadeTimer = null;
+    }
+    if (this.audioCtx) {
+      const now = this.audioCtx.currentTime;
+      this.preampNode?.gain.cancelScheduledValues(now);
+      this.deckBGainNode?.gain.cancelScheduledValues(now);
     }
   }
 
