@@ -2,7 +2,7 @@
 
 Simple, easy-to-read release notes for the MICA Web application (`https://mica-gateway.tgbsri2006.workers.dev`).
 
-## Unreleased (main)
+## v1.2.27
 - **Separate Libraries per Username**: Switching sync usernames now loads only that account's songs instead of merging the previous username's library into it
 - **Better Movie OST Covers**: Penalized `on-repeat`, `Think Indie`, `patriotic`, and regional compilation albums/URLs so official movie covers win
 - **Framed Logo**: Added the `#7DD3FC → #818CF8 → #F43F5E` intro gradient border ring to the MICA logo

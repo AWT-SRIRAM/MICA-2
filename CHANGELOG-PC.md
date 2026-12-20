@@ -2,9 +2,10 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
-## Unreleased (main)
+## v1.2.27
 - **Separate Libraries per Username**: Switching sync usernames now loads only that account's songs instead of merging the previous username's library into it
 - **Better Movie OST Covers**: Penalized `on-repeat`, `Think Indie`, `patriotic`, and regional compilation albums/URLs so official movie covers win
+- **Cinema Popover Animations**: Added blooming open animations and spring press feedback to Subtitles/Audio, Volume, Fullscreen, PiP, and 3-dots popovers
 - **Framed Logo**: Added the `#7DD3FC → #818CF8 → #F43F5E` intro gradient border ring to the MICA logo
 
 ## v1.2.26
