@@ -95,6 +95,16 @@ export const NowPlayingModal: React.FC = () => {
     return list;
   }, [currentTrack, favorites, queue]);
 
+  const isSubDrawerOpen = activeDrawer === 'lyrics' || activeDrawer === 'queue';
+
+  useEffect(() => {
+    if (isSubDrawerOpen) {
+      setIsDragging(false);
+      setDragY(0);
+      setDragX(0);
+    }
+  }, [isSubDrawerOpen]);
+
   if (!nowPlayingOpen || !currentTrack) return null;
 
   const isFav = favoriteIds.has(currentTrack.id);
@@ -109,16 +119,6 @@ export const NowPlayingModal: React.FC = () => {
         ? resolveGatewayUrl(`/api/music/artwork?url=${encodeURIComponent(currentTrack.artworkUrl)}`)
         : currentTrack.artworkUrl
     : '';
-
-  const isSubDrawerOpen = activeDrawer === 'lyrics' || activeDrawer === 'queue';
-
-  useEffect(() => {
-    if (isSubDrawerOpen) {
-      setIsDragging(false);
-      setDragY(0);
-      setDragX(0);
-    }
-  }, [isSubDrawerOpen]);
 
   const handleTouchStart = (e: React.TouchEvent) => {
     if (isSubDrawerOpen) return;
