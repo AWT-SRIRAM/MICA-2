@@ -279,7 +279,6 @@ export const NowPlayingModal: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setMoreMenuOpen(false);
-                    setNowPlayingOpen(false);
                     toggleDrawer('queue');
                   }}
                   className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-white hover:bg-white/10 cursor-pointer"
@@ -454,7 +453,6 @@ export const NowPlayingModal: React.FC = () => {
                     if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
                       setRightTab('lyrics');
                     } else {
-                      setNowPlayingOpen(false);
                       toggleDrawer('lyrics');
                     }
                   }}
@@ -516,7 +514,6 @@ export const NowPlayingModal: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setNowPlayingOpen(false);
                 toggleDrawer('queue');
               }}
               className="lg:hidden w-full rounded-2xl bg-white/[0.08] border border-white/12 px-4 py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-white/[0.12] transition-colors"
