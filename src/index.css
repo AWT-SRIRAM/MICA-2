@@ -396,6 +396,14 @@ input[type="range"].mica-range:hover::-webkit-slider-thumb {
     inset 0 -1px 0 rgba(255, 255, 255, 0.05);
 }
 
+.mica-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.mica-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .mica-liquid-pill {
   background: linear-gradient(
     180deg,

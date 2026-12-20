@@ -615,7 +615,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
       </form>
 
       {/* 2. Monochrome-Icon Category Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="flex items-center gap-2 overflow-x-auto pb-1 mica-no-scrollbar">
         {MICA_PILLS.map(({ id, label, icon: Icon }) => {
           const active = activePill === id;
           return (

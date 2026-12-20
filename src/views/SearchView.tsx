@@ -433,7 +433,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
       </div>
 
       {/* WhatsApp-style Filter Chips: All · Songs · Playlists */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="flex items-center gap-2 overflow-x-auto pb-1 mica-no-scrollbar">
         {(
           [
             { id: 'all', label: 'All' },
@@ -555,7 +555,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
           ) : null}
 
           {/* Home Mood Chips — Redirects Straight to Personalized Home Chip */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 mica-no-scrollbar">
             {SEARCH_HOME_CHIPS.map((chip) => (
               <button
                 key={chip}

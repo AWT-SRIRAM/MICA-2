@@ -277,6 +277,7 @@ export const LibraryView: React.FC = () => {
               dismissMobileKeypad();
               setTab('jam');
               setSelectedPlaylistId(null);
+              scrollToContent();
             }}
             className={`rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 p-4 text-left shadow-md hover:brightness-110 transition-all cursor-pointer ${
               tab === 'jam' ? 'ring-2 ring-white/50' : ''
