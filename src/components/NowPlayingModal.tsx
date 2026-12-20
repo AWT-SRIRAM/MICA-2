@@ -96,8 +96,14 @@ export const NowPlayingModal: React.FC = () => {
   }, [currentTrack, favorites, queue]);
 
   const isSubDrawerOpen = activeDrawer === 'lyrics' || activeDrawer === 'queue';
+  const prevDrawerOpenRef = useRef(false);
+  const drawerClosedAtRef = useRef(0);
 
   useEffect(() => {
+    if (prevDrawerOpenRef.current && !isSubDrawerOpen) {
+      drawerClosedAtRef.current = Date.now();
+    }
+    prevDrawerOpenRef.current = isSubDrawerOpen;
     if (isSubDrawerOpen) {
       setIsDragging(false);
       setDragY(0);
@@ -121,7 +127,7 @@ export const NowPlayingModal: React.FC = () => {
     : '';
 
   const handleTouchStart = (e: React.TouchEvent) => {
-    if (isSubDrawerOpen) return;
+    if (isSubDrawerOpen || Date.now() - drawerClosedAtRef.current < 260) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('[data-mica-seekbar], button, input, [data-scrollable-pane]')) return;
     touchStartXRef.current = e.touches[0].clientX;
@@ -139,7 +145,7 @@ export const NowPlayingModal: React.FC = () => {
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
-    if (!isDragging || isSubDrawerOpen) return;
+    if (!isDragging || isSubDrawerOpen || Date.now() - drawerClosedAtRef.current < 260) return;
     const dx = e.touches[0].clientX - touchStartXRef.current;
     const dy = Math.max(0, e.touches[0].clientY - touchStartYRef.current);
     touchDeltaXRef.current = dx;
@@ -151,7 +157,12 @@ export const NowPlayingModal: React.FC = () => {
   };
 
   const handleTouchEnd = () => {
-    if (!isDragging) return;
+    if (!isDragging || isSubDrawerOpen || Date.now() - drawerClosedAtRef.current < 260) {
+      setIsDragging(false);
+      setDragY(0);
+      setDragX(0);
+      return;
+    }
     const dx = touchDeltaXRef.current;
     const elapsed = Math.max(1, Date.now() - touchStartTimeRef.current);
     const velocity = dragY / elapsed;
@@ -171,7 +182,7 @@ export const NowPlayingModal: React.FC = () => {
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
-    if (e.pointerType === 'touch' || isSubDrawerOpen) return;
+    if (e.pointerType === 'touch' || isSubDrawerOpen || Date.now() - drawerClosedAtRef.current < 260) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('[data-mica-seekbar], button, input, [data-scrollable-pane]')) return;
     touchStartXRef.current = e.clientX;
@@ -182,7 +193,7 @@ export const NowPlayingModal: React.FC = () => {
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (!isDragging || e.pointerType === 'touch' || isSubDrawerOpen) return;
+    if (!isDragging || e.pointerType === 'touch' || isSubDrawerOpen || Date.now() - drawerClosedAtRef.current < 260) return;
     const dx = e.clientX - touchStartXRef.current;
     const dy = Math.max(0, e.clientY - touchStartYRef.current);
     touchDeltaXRef.current = dx;
