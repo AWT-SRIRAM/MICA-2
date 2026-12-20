@@ -2,6 +2,11 @@
 
 Simple, easy-to-read release notes for the MICA Web application (`https://mica-gateway.tgbsri2006.workers.dev`).
 
+## Unreleased (main)
+- **Separate Libraries per Username**: Switching sync usernames now loads only that account's songs instead of merging the previous username's library into it
+- **Better Movie OST Covers**: Penalized `on-repeat`, `Think Indie`, `patriotic`, and regional compilation albums/URLs so official movie covers win
+- **Framed Logo**: Added the `#7DD3FC → #818CF8 → #F43F5E` intro gradient border ring to the MICA logo
+
 ## v1.2.26
 - **Liquid Glass (iOS) Theme**: Upgraded White Liquid Glass to a cleaner Apple-style `#F2F2F7` Liquid Glass theme, soft shadows, hairline borders, and `#007AFF` accent
 - **Smoother Motion**: Added GPU-smooth tab transitions, rotating Settings gear, spring-animated left sidebar indicator, row glide, blooming 3-dot menus, and Play/Pause icon bounce

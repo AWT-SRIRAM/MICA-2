@@ -148,7 +148,7 @@ export function getTimeOfDayTamilMoodQuery(date = new Date()): string {
 }
 
 const COMPILATION_ALBUM_PATTERN =
-  /\b(best of|patriotic|top \d+|hits of|evergreen|non[- ]?stop|jukebox|superhits|mashup|collection|special)\b/i;
+  /(best[- ]of|patriotic|on[- ]?repeat|think[- ]?indie|kollywood[- ]|tollywood[- ]|bollywood[- ]|mollywood[- ]|sandalwood[- ]|songs[- ]20|hits[- ]20|love[- ]songs|sad[- ]songs|dance[- ]songs|party[- ]songs|mass[- ]songs|top[- ]\d+|hits[- ]of|evergreen|non[- ]?stop|jukebox|superhits|mashup|collection|special|romantic|melody)/i;
 
 export function rankTamilTop10(candidates: Track[], profile = loadTamilTasteProfile(), limit = 25): Track[] {
   const now = Date.now();
@@ -174,7 +174,7 @@ export function rankTamilTop10(candidates: Track[], profile = loadTamilTasteProf
     const skipTs = profile.skippedAt[track.id];
     const skipPenalty = skipTs && now - skipTs < 3 * DAY_MS ? 6 : 0;
     const repeatPenalty = recentSet.has(track.id) ? 1.5 : 0;
-    const compilationPenalty = COMPILATION_ALBUM_PATTERN.test(track.album || '') ? 3.5 : 0;
+    const compilationPenalty = COMPILATION_ALBUM_PATTERN.test(`${track.album || ''} ${track.artworkUrl || ''}`) ? 4.5 : 0;
     // Slight tie-breaker preserving curated order on cold-start
     const score = affinity - skipPenalty - repeatPenalty - compilationPenalty - idx * 0.02;
     return { track, score, primaryArtist: (tokens[0] || track.artist || 'unknown').toLowerCase() };
