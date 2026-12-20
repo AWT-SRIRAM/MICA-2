@@ -30,8 +30,23 @@ function isDirectCdn(url: string): boolean {
   return !isArtistPortraitUrl(url) && DIRECT_CDN_HOSTS.some((h) => lower.includes(h));
 }
 
+function unwrapArtworkProxy(url?: string): string | undefined {
+  if (!url) return undefined;
+  try {
+    if (url.startsWith('/api/music/artwork?')) {
+      const params = new URLSearchParams(url.slice(url.indexOf('?') + 1));
+      const inner = params.get('url');
+      if (inner && /^https?:\/\//i.test(inner)) return inner;
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return undefined;
+}
+
 function resolveArtworkCandidate(src?: string, trackId?: string, stage = 0): string {
   const safeSrc = src && !isArtistPortraitUrl(src) ? src : undefined;
+  const directInner = unwrapArtworkProxy(safeSrc);
   if (safeSrc) {
     if (stage === 0) {
       if (safeSrc.startsWith('/api/')) {
@@ -51,10 +66,15 @@ function resolveArtworkCandidate(src?: string, trackId?: string, stage = 0): str
       return safeSrc;
     }
 
-    if (stage === 1 && (safeSrc.startsWith('https://') || safeSrc.startsWith('http://'))) {
-      return isDirectCdn(safeSrc)
-        ? resolveGatewayUrl(`/api/music/artwork?url=${encodeURIComponent(safeSrc)}`)
-        : safeSrc;
+    if (stage === 1) {
+      if (directInner && !isArtistPortraitUrl(directInner)) {
+        return directInner;
+      }
+      if (safeSrc.startsWith('https://') || safeSrc.startsWith('http://')) {
+        return isDirectCdn(safeSrc)
+          ? resolveGatewayUrl(`/api/music/artwork?url=${encodeURIComponent(safeSrc)}`)
+          : safeSrc;
+      }
     }
   }
 
@@ -107,9 +127,9 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
       loading="lazy"
       referrerPolicy="no-referrer"
       onError={() => {
-        if (stage === 0 && src && (src.startsWith('https://') || src.startsWith('http://'))) {
+        if (stage === 0 && src && (src.startsWith('/api/music/artwork?') || src.startsWith('https://') || src.startsWith('http://'))) {
           setStage(1);
-        } else if (stage < 2 && trackId && /(?:yt:|ytmusic:)[a-zA-Z0-9_-]{11}/.test(trackId)) {
+        } else if (stage < 2 && trackId && /(?:yt:|ytmusic:)?[a-zA-Z0-9_-]{11}$/.test(trackId)) {
           setStage(2);
         } else {
           setStage(3);
