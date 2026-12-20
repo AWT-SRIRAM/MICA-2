@@ -89,37 +89,67 @@ export const PlayerDrawers: React.FC = () => {
   };
 
   return (
-    <aside
-      aria-label="Audio utility drawer"
-      onTouchStart={(e) => {
-        if (e.touches[0]) {
-          beginDrawerDrag(e.touches[0].clientX, e.touches[0].clientY, e.target as HTMLElement | null);
-        }
-      }}
-      onTouchMove={(e) => {
-        if (e.touches[0]) moveDrawerDrag(e.touches[0].clientX, e.touches[0].clientY);
-      }}
-      onTouchEnd={endDrawerDrag}
-      onTouchCancel={endDrawerDrag}
-      onPointerDown={(e) => {
-        if (e.pointerType === 'touch') return;
-        beginDrawerDrag(e.clientX, e.clientY, e.target as HTMLElement | null);
-      }}
-      onPointerMove={(e) => {
-        if (e.pointerType === 'touch') return;
-        moveDrawerDrag(e.clientX, e.clientY);
-      }}
-      onPointerUp={endDrawerDrag}
-      onPointerCancel={endDrawerDrag}
-      style={{
-        transform: drawerDragY > 0 ? `translateY(${drawerDragY}px)` : undefined,
-        opacity: drawerDragY > 200 ? Math.max(0.55, 1 - (drawerDragY - 200) / 500) : 1,
-        transition: isDrawerDragging
-          ? 'none'
-          : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease',
-      }}
-      className="fixed right-0 top-0 bottom-0 sm:bottom-20 z-[105] w-full sm:w-[400px] mica-surface-elevated border-l border-[var(--mica-border)] flex flex-col select-none"
-    >
+    <>
+      {/* Dimmed scrim behind bottom sheet on mobile; tapping closes only the sheet */}
+      <div
+        aria-hidden="true"
+        onClick={(e) => {
+          e.stopPropagation();
+          closeDrawer();
+        }}
+        onTouchStart={(e) => e.stopPropagation()}
+        onTouchMove={(e) => e.stopPropagation()}
+        onTouchEnd={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        className="sm:hidden fixed inset-0 z-[104] bg-black/55 backdrop-blur-sm"
+      />
+      <aside
+        aria-label="Audio utility drawer"
+        onTouchStart={(e) => {
+          e.stopPropagation();
+          if (e.touches[0]) {
+            beginDrawerDrag(e.touches[0].clientX, e.touches[0].clientY, e.target as HTMLElement | null);
+          }
+        }}
+        onTouchMove={(e) => {
+          e.stopPropagation();
+          if (e.touches[0]) moveDrawerDrag(e.touches[0].clientX, e.touches[0].clientY);
+        }}
+        onTouchEnd={(e) => {
+          e.stopPropagation();
+          endDrawerDrag();
+        }}
+        onTouchCancel={(e) => {
+          e.stopPropagation();
+          endDrawerDrag();
+        }}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          if (e.pointerType === 'touch') return;
+          beginDrawerDrag(e.clientX, e.clientY, e.target as HTMLElement | null);
+        }}
+        onPointerMove={(e) => {
+          e.stopPropagation();
+          if (e.pointerType === 'touch') return;
+          moveDrawerDrag(e.clientX, e.clientY);
+        }}
+        onPointerUp={(e) => {
+          e.stopPropagation();
+          endDrawerDrag();
+        }}
+        onPointerCancel={(e) => {
+          e.stopPropagation();
+          endDrawerDrag();
+        }}
+        style={{
+          transform: drawerDragY > 0 ? `translateY(${drawerDragY}px)` : undefined,
+          opacity: drawerDragY > 200 ? Math.max(0.55, 1 - (drawerDragY - 200) / 500) : 1,
+          transition: isDrawerDragging
+            ? 'none'
+            : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease',
+        }}
+        className="fixed inset-x-0 bottom-0 h-[76vh] max-h-[76vh] rounded-t-[28px] border-t sm:inset-x-auto sm:right-0 sm:top-0 sm:bottom-20 sm:h-auto sm:max-h-none sm:w-[400px] sm:rounded-none sm:border-t-0 sm:border-l z-[105] mica-surface-elevated border-[var(--mica-border)] shadow-2xl flex flex-col select-none overflow-hidden"
+      >
       {/* Mobile Swipe-Down Pill Handle + Header (touch-none for buttery-smooth swipe) */}
       <div className="touch-none shrink-0">
         <div className="sm:hidden pt-2.5 flex justify-center">
@@ -333,5 +363,6 @@ export const PlayerDrawers: React.FC = () => {
         )}
       </div>
     </aside>
+    </>
   );
 };
