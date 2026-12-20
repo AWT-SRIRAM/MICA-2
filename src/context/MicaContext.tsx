@@ -56,6 +56,7 @@ import {
   fetchCloudSync,
   getLikedSyncMeta,
   getStoredSyncUsername,
+  isSyncableOnlineTrack,
   mergeCloudSync,
   normalizeSyncUsername,
   recordLikedState,
@@ -2272,11 +2273,52 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         notify('Username must be 3-32 characters (a-z, A-Z, 0-9, ., _, -).', 'error');
         return false;
       }
+      const previousUser = normalizeSyncUsername(syncDataRef.current.syncUsername);
+      const isSwitchingUser = Boolean(
+        previousUser && previousUser.toLowerCase() !== clean.toLowerCase()
+      );
       skipNextMountSyncRef.current = true;
-      setStoredSyncUsername(clean);
-      setSyncUsername(clean);
       setSyncBusy(true);
       try {
+        if (isSwitchingUser) {
+          // Isolate accounts: never merge previousUser's local online library into clean's cloud account.
+          syncEtagRef.current = null;
+          try {
+            localStorage.removeItem('mica:sync-liked-meta');
+            localStorage.removeItem('mica:sync-deleted-playlists');
+          } catch {
+            // ignore
+          }
+          const [curFavs, curPls] = await Promise.all([loadFavorites(), loadPlaylists()]);
+          for (const fav of curFavs) {
+            if (isSyncableOnlineTrack(fav)) {
+              await deleteFavoriteTrack(fav.id);
+            }
+          }
+          for (const pl of curPls) {
+            const hasOnlySyncable = (pl.tracks || []).length === 0 || (pl.tracks || []).every((t) => isSyncableOnlineTrack(t));
+            if (hasOnlySyncable) {
+              await deleteExistingPlaylist(pl.id);
+            }
+          }
+          setStoredSyncUsername(clean);
+          setSyncUsername(clean);
+          const pulled = await fetchCloudSync(clean);
+          if (pulled.snapshot) {
+            syncEtagRef.current = pulled.etag;
+            await applyCloudSnapshot(pulled.snapshot);
+          } else {
+            const [nextFavs, nextPls] = await Promise.all([loadFavorites(), loadPlaylists()]);
+            skipNextAutoMergeRef.current = true;
+            setFavorites(nextFavs);
+            setPlaylists(nextPls);
+            setSyncStatusText(`Synced as @${clean}`);
+          }
+          notify(`Switched library to @${clean}`, 'accent');
+          return true;
+        }
+        setStoredSyncUsername(clean);
+        setSyncUsername(clean);
         const [freshFavs, freshPls, freshHist] = await Promise.all([
           loadFavorites(),
           loadPlaylists(),
