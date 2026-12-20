@@ -413,6 +413,51 @@ function isValidJioSaavnMatch(
   return true;
 }
 
+const COMPILATION_ALBUM_KEYWORDS = [
+  'hits',
+  'best of',
+  'top ',
+  'melody',
+  'patriotic',
+  'non-stop',
+  'nonstop',
+  'collection',
+  'evergreen',
+  'playlist',
+  'vol.',
+  'essentials',
+  'romantic ',
+  'konjam paatu',
+  'party mix',
+  'super hits',
+  'golden ',
+  'classics',
+  'chartbusters',
+  'trending',
+  'love songs',
+  'sad songs',
+  'songs 20',
+];
+
+function scoreAlbumPreference(track: EdgeTrack, expectedTitle: string): number {
+  const albumLower = (track.album || '').toLowerCase();
+  const artLower = (track.artworkUrl || '').toLowerCase();
+  const combined = `${albumLower} ${artLower}`;
+  let score = 0;
+  const fromMatch = expectedTitle.match(/from\s+["']([^"']+)["']/i)?.[1]?.toLowerCase().trim();
+  if (fromMatch && (albumLower.includes(fromMatch) || artLower.includes(fromMatch.replace(/\s+/g, '-')))) {
+    score += 100;
+  }
+  if (COMPILATION_ALBUM_KEYWORDS.some((kw) => combined.includes(kw))) {
+    score -= 80;
+  }
+  const cleanTitle = expectedTitle.replace(/\(.*?\)|\[.*?\]/g, '').toLowerCase().trim();
+  if (cleanTitle.length >= 4 && albumLower.includes(cleanTitle)) {
+    score += 40;
+  }
+  return score;
+}
+
 async function searchSaavnSongs(query: string, limit = 16): Promise<EdgeTrack[]> {
   const lowerQuery = query.toLowerCase();
   const mirrors = [
@@ -436,7 +481,7 @@ async function searchSaavnSongs(query: string, limit = 16): Promise<EdgeTrack[]>
             const combined = `${t.title.toLowerCase()} ${t.artist.toLowerCase()}`;
             return !BLOCKED_SAAVN_KEYWORDS.some((kw) => combined.includes(kw) && !lowerQuery.includes(kw));
           })
-      );
+      ).sort((a, b) => scoreAlbumPreference(b, query) - scoreAlbumPreference(a, query));
       if (tracks.length > 0) return tracks.slice(0, limit);
     } catch {
       // try next mirror
