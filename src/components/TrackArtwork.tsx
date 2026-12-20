@@ -88,6 +88,32 @@ function resolveArtworkCandidate(src?: string, trackId?: string, stage = 0): str
   return '';
 }
 
+const titleArtworkCache = new Map<string, string>();
+const titleArtworkInFlight = new Map<string, Promise<string>>();
+
+function lookupArtworkByTitle(title: string): Promise<string> {
+  const clean = title.split(/[•·|]/)[0].trim();
+  if (clean.length < 2) return Promise.resolve('');
+  const key = clean.toLowerCase();
+  if (titleArtworkCache.has(key)) return Promise.resolve(titleArtworkCache.get(key) || '');
+  const existing = titleArtworkInFlight.get(key);
+  if (existing) return existing;
+
+  const task = fetch(resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(clean)}&limit=1`))
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data: { tracks?: Array<{ artworkUrl?: string }> } | null) => {
+      const found = data?.tracks?.[0]?.artworkUrl || '';
+      titleArtworkCache.set(key, found);
+      return found;
+    })
+    .catch(() => '')
+    .finally(() => {
+      titleArtworkInFlight.delete(key);
+    });
+  titleArtworkInFlight.set(key, task);
+  return task;
+}
+
 export const TrackArtwork: React.FC<TrackArtworkProps> = ({
   src,
   alt,
@@ -96,13 +122,31 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
   size = 'md',
 }) => {
   const [stage, setStage] = useState(0);
+  const [fetchedSrc, setFetchedSrc] = useState<string>('');
 
   useEffect(() => {
     setStage(0);
-  }, [src, trackId]);
+    setFetchedSrc('');
+  }, [src, trackId, alt]);
 
   const iconSize = size === 'sm' ? 'w-4 h-4' : size === 'lg' ? 'w-8 h-8' : 'w-5 h-5';
-  const candidate = resolveArtworkCandidate(src, trackId, stage);
+  const effectiveSrc = src || fetchedSrc || undefined;
+  const candidate = resolveArtworkCandidate(effectiveSrc, trackId, stage);
+
+  // Self-heal history entries synced with empty artworkUrl (e.g. legacy Android CloudLibrarySync)
+  useEffect(() => {
+    if (candidate || fetchedSrc || !alt || alt.length < 2) return;
+    let cancelled = false;
+    void lookupArtworkByTitle(alt).then((found) => {
+      if (!cancelled && found) {
+        setStage(0);
+        setFetchedSrc(found);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [candidate, fetchedSrc, alt]);
 
   if (!candidate) {
     const initial = (alt || 'M').trim().charAt(0).toUpperCase() || 'M';
