@@ -2,7 +2,7 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
-## Unreleased (In `main`)
+## v1.2.26
 - **Liquid Glass (iOS) Theme**: Replaced White Liquid Glass with a cleaner Apple-style `#F2F2F7` Liquid Glass theme, soft shadows, hairline borders, and `#007AFF` accent
 - **Smoother Motion**: Added GPU-smooth tab transitions, rotating Settings gear, spring-animated left sidebar indicator, row glide, blooming 3-dot menus, and Play/Pause icon bounce
 

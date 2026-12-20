@@ -2,7 +2,7 @@
 
 Simple, easy-to-read release notes for the MICA Web application (`https://mica-gateway.tgbsri2006.workers.dev`).
 
-## Unreleased (Live on Web)
+## v1.2.26
 - **Liquid Glass (iOS) Theme**: Upgraded White Liquid Glass to a cleaner Apple-style `#F2F2F7` Liquid Glass theme, soft shadows, hairline borders, and `#007AFF` accent
 - **Smoother Motion**: Added GPU-smooth tab transitions, rotating Settings gear, spring-animated left sidebar indicator, row glide, blooming 3-dot menus, and Play/Pause icon bounce
 - **Unmute Pill**: Added a clear "Tap here to unmute audio" button inside Now Playing for muted browser autoplay links
