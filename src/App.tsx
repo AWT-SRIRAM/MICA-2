@@ -268,13 +268,17 @@ const MicaShell: React.FC = () => {
               onClick={() => setActiveView('settings')}
               aria-label="Open Settings"
               title="Settings & App Updates"
-              className={`w-9 h-9 flex items-center justify-center rounded-full mica-surface cursor-pointer transition-colors ${
+              className={`w-9 h-9 flex items-center justify-center rounded-full mica-surface mica-press cursor-pointer transition-colors ${
                 activeView === 'settings'
                   ? 'text-[var(--mica-accent)] border-[var(--mica-accent)]'
                   : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)]'
               }`}
             >
-              <MicaSettingsIcon className="w-4 h-4" />
+              <MicaSettingsIcon
+                className={`w-4 h-4 transition-transform duration-300 ${
+                  activeView === 'settings' ? 'rotate-90' : 'rotate-0'
+                }`}
+              />
             </button>
           </div>
         </header>
@@ -396,7 +400,10 @@ const MicaShell: React.FC = () => {
             </button>
           ) : null}
 
-          <div className={isCinemaView ? 'h-full w-full' : 'max-w-[1220px] mx-auto space-y-5'}>
+          <div
+            key={isCinemaView ? 'cinema' : activeView}
+            className={isCinemaView ? 'h-full w-full' : 'max-w-[1220px] mx-auto space-y-5 mica-view-enter'}
+          >
             {activeView === 'home' && <HomeView onQuickSearch={handleQuickSearch} />}
             {activeView === 'search' && <SearchView initialQuery={quickSearchQuery} />}
             {activeView === 'radio' && <RadioView />}

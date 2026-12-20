@@ -494,6 +494,73 @@ html.mica-cinema-transparent .mica-dock {
   animation: mica-slide-in-left 280ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* ============================================================================
+   MICA iOS / OriginOS 7 Unified Motion System (GPU compositor-only)
+   Zero layout thrash — animates strictly transform & opacity at 60/120/144 Hz.
+   ============================================================================ */
+:root {
+  --mica-spring-liquid: cubic-bezier(0.22, 1.18, 0.36, 1);
+  --mica-spring-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+  --mica-spring-snappy: cubic-bezier(0.34, 1.42, 0.64, 1);
+  --mica-spring-jelly: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes mica-view-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.978);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mica-menu-bloom {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.62);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mica-icon-morph {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.68);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.mica-view-enter {
+  animation: mica-view-enter 280ms var(--mica-spring-smooth) both;
+  will-change: transform, opacity;
+}
+
+.mica-menu-bloom {
+  transform-origin: 100% 0%;
+  animation: mica-menu-bloom 260ms var(--mica-spring-liquid) both;
+  will-change: transform, opacity;
+}
+
+.mica-icon-morph {
+  animation: mica-icon-morph 210ms var(--mica-spring-snappy) both;
+}
+
+.mica-press {
+  transition: transform 220ms var(--mica-spring-jelly), opacity 160ms ease;
+  will-change: transform;
+}
+
+.mica-press:active {
+  transform: scale(0.93);
+}
 
 @media (prefers-reduced-motion: reduce) {
   *,
