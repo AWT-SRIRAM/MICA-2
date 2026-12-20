@@ -563,6 +563,45 @@ html.mica-cinema-transparent .mica-dock {
   transform: scale(0.93);
 }
 
+.mica-btn-hero {
+  transition: transform 240ms var(--mica-spring-jelly), background-color 180ms ease, box-shadow 220ms ease;
+  will-change: transform;
+}
+
+.mica-btn-hero:hover:not(:disabled) {
+  transform: scale(1.07);
+}
+
+.mica-btn-hero:active:not(:disabled) {
+  transform: scale(0.90);
+}
+
+.mica-row-interactive {
+  transition: transform 200ms var(--mica-spring-smooth), background-color 160ms ease, border-color 160ms ease;
+  will-change: transform;
+}
+
+.mica-row-interactive:hover {
+  transform: translate3d(2px, 0, 0);
+}
+
+.mica-row-interactive:active {
+  transform: scale(0.986);
+}
+
+.mica-card-interactive {
+  transition: transform 240ms var(--mica-spring-smooth), box-shadow 240ms ease, border-color 180ms ease;
+  will-change: transform;
+}
+
+.mica-card-interactive:hover {
+  transform: translate3d(0, -2px, 0) scale(1.012);
+}
+
+.mica-card-interactive:active {
+  transform: scale(0.972);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

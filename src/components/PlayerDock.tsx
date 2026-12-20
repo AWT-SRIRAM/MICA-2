@@ -309,14 +309,14 @@ export const PlayerDock: React.FC = () => {
               onClick={togglePlay}
               disabled={listenerLocked}
               aria-label={autoplayMuted ? 'Tap to Unmute' : isPlaying ? 'Pause' : 'Play'}
-              className="w-9 h-9 flex items-center justify-center rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] hover:bg-[var(--mica-accent-hover)] disabled:opacity-40 cursor-pointer"
+              className="w-9 h-9 flex items-center justify-center rounded-full bg-[var(--mica-accent)] text-[var(--mica-accent-contrast)] hover:bg-[var(--mica-accent-hover)] disabled:opacity-40 cursor-pointer mica-btn-hero"
             >
               {isBuffering ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : isPlaying && !autoplayMuted ? (
-                <Pause className="w-4 h-4 fill-current" />
+                <Pause key="pause" className="w-4 h-4 fill-current mica-icon-morph" />
               ) : (
-                <Play className="w-4 h-4 fill-current ml-0.5" />
+                <Play key="play" className="w-4 h-4 fill-current ml-0.5 mica-icon-morph" />
               )}
             </button>
             <button
@@ -324,7 +324,7 @@ export const PlayerDock: React.FC = () => {
               onClick={() => setRightPanelOpen(true)}
               aria-label="Open Now Playing panel"
               title="Open Right Panel"
-              className="px-2.5 h-8 rounded-lg mica-surface text-xs font-medium text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 h-8 rounded-lg mica-surface mica-press text-xs font-medium text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] flex items-center gap-1.5 cursor-pointer"
             >
               <PanelRight className="w-3.5 h-3.5" />
               <span>Now Playing</span>

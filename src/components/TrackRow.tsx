@@ -86,7 +86,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
 
   return (
     <div
-      className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-2xl transition-colors duration-150 ${
+      className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-2xl mica-row-interactive ${
         isCurrent
           ? 'mica-selected-glass'
           : 'bg-[var(--mica-surface)]/70 border border-[var(--mica-border)] hover:bg-[var(--mica-surface-hover)] hover:border-[var(--mica-border-strong)]'
@@ -239,7 +239,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
                 onClick={() => setMenuOpen(false)}
                 aria-hidden="true"
               />
-              <div className="absolute right-0 top-10 z-40 w-60 rounded-xl mica-surface-elevated p-2">
+              <div className="absolute right-0 top-10 z-40 w-60 rounded-xl mica-surface-elevated mica-menu-bloom p-2">
                 <div className="px-2 py-1.5 text-xs font-medium text-[var(--mica-text-secondary)]">
                   Add to playlist
                 </div>
