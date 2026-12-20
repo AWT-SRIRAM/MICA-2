@@ -249,8 +249,10 @@ const MicaShell: React.FC = () => {
               onClick={() => setActiveView('home')}
               className="flex items-center gap-2.5 text-left cursor-pointer shrink-0 group"
             >
-              <div className="w-8 h-8 rounded-xl overflow-hidden bg-black border border-[var(--mica-border-strong)] group-hover:border-[var(--mica-accent)] transition-colors">
-                <img src="/mica-logo.png" alt="MICA" className="w-full h-full object-cover" />
+              <div className="w-8 h-8 rounded-xl p-[1.4px] bg-gradient-to-br from-[#7DD3FC] via-[#818CF8] to-[#F43F5E] shadow-[0_0_12px_rgba(56,189,248,0.28)] shrink-0">
+                <div className="w-full h-full rounded-[10.5px] overflow-hidden bg-black">
+                  <img src="/mica-logo.png" alt="MICA" className="w-full h-full object-cover" />
+                </div>
               </div>
               <span className="font-display text-base sm:text-lg font-bold tracking-tight text-[var(--mica-text)]">
                 MICA
@@ -299,8 +301,10 @@ const MicaShell: React.FC = () => {
                 title="MICA"
                 className="flex items-center gap-2 px-1.5 py-1 text-left cursor-pointer group w-full"
               >
-                <div className="w-8 h-8 rounded-xl overflow-hidden bg-black border border-[var(--mica-border-strong)] group-hover:border-[var(--mica-accent)] transition-colors shrink-0">
-                  <img src="/mica-logo.png" alt="MICA" className="w-full h-full object-cover" />
+                <div className="w-8 h-8 rounded-xl p-[1.4px] bg-gradient-to-br from-[#7DD3FC] via-[#818CF8] to-[#F43F5E] shadow-[0_0_12px_rgba(56,189,248,0.28)] shrink-0">
+                  <div className="w-full h-full rounded-[10.5px] overflow-hidden bg-black">
+                    <img src="/mica-logo.png" alt="MICA" className="w-full h-full object-cover" />
+                  </div>
                 </div>
                 <div className="flex items-center gap-1 min-w-0">
                   <span className="font-display text-sm font-bold tracking-tight text-[var(--mica-text)]">
