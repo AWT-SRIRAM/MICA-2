@@ -392,7 +392,7 @@ const MicaShell: React.FC = () => {
               className="max-w-[1220px] mx-auto mb-3 w-full px-4 py-2 rounded-full bg-rose-500/20 border border-rose-500/40 text-xs font-semibold text-rose-200 flex items-center justify-center gap-2 cursor-pointer hover:bg-rose-500/30 transition-colors"
             >
               <span className="w-2 h-2 rounded-full bg-rose-500" />
-              Kodai 100.5 FM is live — tap anywhere to unmute
+              {currentTrack?.isLive ? `${currentTrack.title} is live — tap anywhere to unmute` : 'Playing muted by browser — tap anywhere to unmute'}
             </button>
           ) : null}
 

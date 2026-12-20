@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   Heart,
@@ -51,6 +51,7 @@ export const NowPlayingModal: React.FC = () => {
     clearAutoplayBlocked,
     autoplayMuted,
     unmuteAutoplay,
+    activeDrawer,
     playTrack,
     stopPlayback,
     togglePlay,
@@ -109,7 +110,18 @@ export const NowPlayingModal: React.FC = () => {
         : currentTrack.artworkUrl
     : '';
 
+  const isSubDrawerOpen = activeDrawer === 'lyrics' || activeDrawer === 'queue';
+
+  useEffect(() => {
+    if (isSubDrawerOpen) {
+      setIsDragging(false);
+      setDragY(0);
+      setDragX(0);
+    }
+  }, [isSubDrawerOpen]);
+
   const handleTouchStart = (e: React.TouchEvent) => {
+    if (isSubDrawerOpen) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('[data-mica-seekbar], button, input, [data-scrollable-pane]')) return;
     touchStartXRef.current = e.touches[0].clientX;
@@ -127,7 +139,7 @@ export const NowPlayingModal: React.FC = () => {
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
-    if (!isDragging) return;
+    if (!isDragging || isSubDrawerOpen) return;
     const dx = e.touches[0].clientX - touchStartXRef.current;
     const dy = Math.max(0, e.touches[0].clientY - touchStartYRef.current);
     touchDeltaXRef.current = dx;
@@ -159,7 +171,7 @@ export const NowPlayingModal: React.FC = () => {
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
-    if (e.pointerType === 'touch') return;
+    if (e.pointerType === 'touch' || isSubDrawerOpen) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('[data-mica-seekbar], button, input, [data-scrollable-pane]')) return;
     touchStartXRef.current = e.clientX;
@@ -170,7 +182,7 @@ export const NowPlayingModal: React.FC = () => {
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (!isDragging || e.pointerType === 'touch') return;
+    if (!isDragging || e.pointerType === 'touch' || isSubDrawerOpen) return;
     const dx = e.clientX - touchStartXRef.current;
     const dy = Math.max(0, e.clientY - touchStartYRef.current);
     touchDeltaXRef.current = dx;
