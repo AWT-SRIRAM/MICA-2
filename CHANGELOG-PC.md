@@ -2,6 +2,32 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
+## Unreleased (In `main`)
+- **Liquid Glass (iOS) Theme**: Replaced White Liquid Glass with a cleaner Apple-style `#F2F2F7` Liquid Glass theme, soft shadows, hairline borders, and `#007AFF` accent
+- **Smoother Motion**: Added GPU-smooth tab transitions, rotating Settings gear, spring-animated left sidebar indicator, row glide, blooming 3-dot menus, and Play/Pause icon bounce
+
+## v1.2.25
+- **Cleaner Titles & Art**: Stripped `(From "...")` movie tags, preferred official movie OST covers, and repaired missing history thumbnails
+- **Better Dock & Mobile Layout**: Rounded-rectangle dock matching Android, hidden chip scrollbars, and fixed Queue/Lyrics bottom sheet behavior
+
+## v1.2.24
+- **Crossfade & Matching**: Added 3-second equal-power crossfade, karaoke/cover filter on JioSaavn search, faster 140 ms search suggestions, and matching Search category redirects
+
+## v1.2.23
+- **Cloud Subtitles**: Routed `SRM Auto-Transcribe` to `SRM Cloud v1.0` with clean audio extraction and subtitle polish
+
+## v1.2.22
+- **Audio & UI Polish**: Added 48 kHz DSP (`-14 LUFS`, 3-band EQ, soft limiter), smoother Settings dropdowns, and fixed PC PiP minimum size
+
+## v1.2.21
+- **Subtitle Timing**: Fixed rapid word flashing and improved speech onset alignment
+
+## v1.2.20
+- **Desktop Player Controls**: Improved Liquid Glass dock, resolution/aspect/PiP fixes, and subtitle timing cleanup
+
+## v1.2.19
+- **Cleaner Audio**: Added transparent peak limiter and improved speech timing for subtitles
+
 ## v1.2.18
 - **Upgraded Local Video Transcribe**: Added FFmpeg `highpass=f=80` + `loudnorm` acoustic preprocessing, repetition-loop and outro hallucination filtering, `0.55s` pause / `5.5s` max cue segmentation, language-aware line limits (`36` / `34` Tamil / `18` CJK), zero-drift `offset = 0.0` timing, and `1920x1080` `.ass` export
 - **Tamil Search & Synced Lyrics**: Prioritized Tamil tracks in `/api/music/search` and parsed real `[mm:ss.xx]` LRCLIB timestamps matched by track duration

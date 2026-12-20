@@ -2,6 +2,41 @@
 
 Simple, easy-to-read release notes for the MICA Web application (`https://mica-gateway.tgbsri2006.workers.dev`).
 
+## Unreleased (Live on Web)
+- **Liquid Glass (iOS) Theme**: Upgraded White Liquid Glass to a cleaner Apple-style `#F2F2F7` Liquid Glass theme, soft shadows, hairline borders, and `#007AFF` accent
+- **Smoother Motion**: Added GPU-smooth tab transitions, rotating Settings gear, spring-animated left sidebar indicator, row glide, blooming 3-dot menus, and Play/Pause icon bounce
+- **Unmute Pill**: Added a clear "Tap here to unmute audio" button inside Now Playing for muted browser autoplay links
+
+## v1.2.25
+- **Queue & Lyrics Sheet**: Queue and Lyrics now open as rounded bottom sheets without closing the Now Playing screen
+- **Better Covers & Titles**: Stripped `(From "...")` movie tags, preferred official movie OST covers, fixed missing Top 50 / history thumbnails, and matched Android's rounded dock
+- **Cleaner Layout**: Hidden chip scrollbars and auto-scrolled to content when opening MICA Jam
+
+## v1.2.24
+- **Crossfade & Search**: Added 3-second equal-power crossfade, karaoke/cover filter on JioSaavn search, faster 140 ms search suggestions, and scroll-to-top on tab switch
+
+## v1.2.23
+- **Cloud Subtitles**: Connected subtitle extraction to `SRM Cloud v1.0` with cleaner timing and formatting
+
+## v1.2.22
+- **Audio & UI Polish**: Added 48 kHz DSP (`-14 LUFS`, 3-band EQ, soft limiter) and smoother Settings dropdowns
+
+## v1.2.21
+- **Subtitle Timing**: Fixed rapid word flashing and improved speech onset alignment
+
+## v1.2.20
+- **Player Polish**: Improved Liquid Glass dock and subtitle timing cleanup
+
+## v1.2.19
+- **Cleaner Audio**: Added transparent peak limiter and improved speech timing
+
+## v1.2.18
+- **Tamil Search & Lyrics**: Prioritized Tamil tracks in search and synced real timestamps from LRCLIB
+- **Sync Safety**: Protected cloud sync against accidental bulk-wipes and added stale-asset recovery for mobile web
+
+## v1.2.17
+- **Sync Reliability**: Added favorite write safety, duplicate removal in playlists, and cleaner Force Sync
+
 ## v1.2.16
 - **Spotify-Grade Audio Headroom**: Added `-1.5 dB` preamp headroom + `-1.0 dBTP` soft-knee `DynamicsCompressor` peak limiter and clean `1.0x` playback in `MicaAudioEngine`
 - **Cross-Device Sync Parity & Speed**: Enabled `If-None-Match` / `ETag` CORS headers, `libraryReady` boot gating, single-transaction IndexedDB bulk writes, stripped base-title dedup, playlist deletion tombstones, and automatic hydration for empty synced playlists
