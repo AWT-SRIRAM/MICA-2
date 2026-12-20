@@ -18,11 +18,7 @@ const DIRECT_CDN_HOSTS = [
   'mzstatic.com/',
 ];
 
-const ARTIST_PORTRAIT_FRAGMENTS = [
-  '/artists/',
-  'yt3.ggpht.com',
-  'yt3.googleusercontent.com',
-];
+const ARTIST_PORTRAIT_FRAGMENTS = ['/artists/'];
 
 function isArtistPortraitUrl(url: string): boolean {
   const lower = url.toLowerCase();
@@ -63,9 +59,9 @@ function resolveArtworkCandidate(src?: string, trackId?: string, stage = 0): str
   }
 
   if (stage <= 2 && trackId) {
-    const ytMatch = trackId.match(/(?:yt:|ytmusic:)([a-zA-Z0-9_-]{11})/);
+    const ytMatch = trackId.match(/(?:yt:|ytmusic:)?([a-zA-Z0-9_-]{11})$/);
     if (ytMatch) {
-      return `https://i.ytimg.com/vi/${ytMatch[1]}/mqdefault.jpg`;
+      return `https://i.ytimg.com/vi/${ytMatch[1]}/hqdefault.jpg`;
     }
   }
 
