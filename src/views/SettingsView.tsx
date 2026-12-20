@@ -44,10 +44,10 @@ const MICA_THEMES: Array<{
   },
   {
     id: 'white-liquid-glass',
-    name: 'White Liquid Glass',
-    canvas: '#F4F8FF',
+    name: 'Liquid Glass (iOS)',
+    canvas: '#EDF2F9',
     surface: '#FFFFFF',
-    accent: '#0284C7',
+    accent: '#007AFF',
   },
   {
     id: 'light',
