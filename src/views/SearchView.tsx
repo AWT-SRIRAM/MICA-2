@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Clock, Flame, Headphones, Heart, ListMusic, ListPlus, Loader2, Play, Search, Shield, Sparkles, Tv, X } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import type { MusicProvider, OnlinePlaylist, SpotifyImportResult, Track } from '../shared/types';
-import { resolveGatewayUrl } from '../platform/adapter';
+import { platformAdapter, resolveGatewayUrl } from '../platform/adapter';
 import { TrackArtwork } from '../components/TrackArtwork';
 import { TrackRow } from '../components/TrackRow';
 import { dismissMobileKeypad } from '../utils/keypad';
@@ -583,19 +583,28 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
                 },
                 {
                   label: 'Videos',
-                  action: () => openInShield('https://m.youtube.com'),
+                  action: () =>
+                    platformAdapter.isDesktop
+                      ? openInShield('https://m.youtube.com')
+                      : window.open('https://m.youtube.com', '_blank', 'noopener,noreferrer'),
                   gradient: 'from-emerald-600 to-teal-600',
                   Icon: Play,
                 },
                 {
                   label: 'Anime',
-                  action: () => openInShield('https://myanimes.in/'),
+                  action: () =>
+                    platformAdapter.isDesktop
+                      ? openInShield('https://myanimes.in/')
+                      : window.open('https://myanimes.in/', '_blank', 'noopener,noreferrer'),
                   gradient: 'from-blue-600 to-indigo-600',
                   Icon: Tv,
                 },
                 {
                   label: 'Tamilcartoons',
-                  action: () => openInShield('https://tamilcartoonsrare.in/'),
+                  action: () =>
+                    platformAdapter.isDesktop
+                      ? openInShield('https://tamilcartoonsrare.in/')
+                      : window.open('https://tamilcartoonsrare.in/', '_blank', 'noopener,noreferrer'),
                   gradient: 'from-violet-600 to-purple-600',
                   Icon: Flame,
                 },
