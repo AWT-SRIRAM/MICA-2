@@ -795,10 +795,7 @@ export const SettingsView: React.FC = () => {
       </section>
 
       {/* 6. About MICA */}
-      <section className="rounded-2xl mica-surface p-5 space-y-2 text-center">
-        <h2 className="font-display text-sm font-semibold text-[var(--mica-text)]">
-          MICA · The Universe of Entertainment
-        </h2>
+      <section className="rounded-2xl mica-surface p-5 text-center">
         <CreatorCrest variant="about" />
       </section>
     </div>
