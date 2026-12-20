@@ -602,6 +602,48 @@ html.mica-cinema-transparent .mica-dock {
   transform: scale(0.972);
 }
 
+/* Smooth theme crossfade + spring nav indicator for Desktop Sidebar */
+.mica-sidebar {
+  transition: background-color 280ms ease, border-color 280ms ease, color 220ms ease;
+}
+
+.mica-nav-item {
+  position: relative;
+  transition: transform 220ms var(--mica-spring-liquid),
+    background-color 200ms ease,
+    border-color 200ms ease,
+    color 180ms ease,
+    box-shadow 220ms ease;
+  will-change: transform;
+}
+
+.mica-nav-item::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  width: 3px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--mica-accent);
+  transform: translateY(-50%) scaleY(0);
+  opacity: 0;
+  transition: transform 260ms var(--mica-spring-liquid), opacity 180ms ease;
+}
+
+.mica-nav-item:hover:not([data-active="true"]) {
+  transform: translate3d(3px, 0, 0);
+}
+
+.mica-nav-item:active {
+  transform: scale(0.95);
+}
+
+.mica-nav-item[data-active="true"]::before {
+  transform: translateY(-50%) scaleY(1);
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

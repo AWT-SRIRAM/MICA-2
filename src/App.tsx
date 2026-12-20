@@ -336,6 +336,7 @@ const MicaShell: React.FC = () => {
                     <button
                       key={item.id}
                       type="button"
+                      data-active={active}
                       onClick={() => {
                         dismissMobileKeypad();
                         if (item.id === 'library' && libraryTab === 'playlists' && !selectedPlaylistId) {
@@ -343,13 +344,13 @@ const MicaShell: React.FC = () => {
                         }
                         setActiveView(item.id);
                       }}
-                      className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
+                      className={`mica-nav-item w-full flex items-center gap-2.5 pl-3.5 pr-2.5 py-2 rounded-xl text-sm font-semibold cursor-pointer ${
                         active
                           ? 'mica-selected-glass text-[var(--mica-accent)] shadow-sm'
                           : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
                       }`}
                     >
-                      <Icon className="w-4 h-4 shrink-0" />
+                      <Icon className="w-4 h-4 shrink-0 transition-transform duration-200" />
                       <span className="truncate">{item.label}</span>
                     </button>
                   );
@@ -361,8 +362,9 @@ const MicaShell: React.FC = () => {
               {currentTrack ? (
                 <button
                   type="button"
+                  data-active={rightPanelOpen}
                   onClick={() => setRightPanelOpen(!rightPanelOpen)}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  className={`mica-nav-item w-full flex items-center gap-2.5 pl-3.5 pr-2.5 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
                     rightPanelOpen
                       ? 'mica-selected-glass text-[var(--mica-accent)]'
                       : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
