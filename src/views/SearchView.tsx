@@ -354,6 +354,16 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
             e.preventDefault();
             dismissMobileKeypad();
             setShowSuggestions(false);
+            const submitted = query.trim();
+            if (
+              submitted &&
+              (submitted.toLowerCase().includes('youtube.com') || submitted.toLowerCase().includes('youtu.be')) &&
+              !submitted.toLowerCase().includes('music.youtube.com') &&
+              !isYouTubePlaylistUrl
+            ) {
+              const targetUrl = /^https?:\/\//i.test(submitted) ? submitted : `https://${submitted}`;
+              openInShield(targetUrl);
+            }
           }}
           className="relative flex-1"
         >
@@ -567,31 +577,31 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
               {[
                 {
                   label: 'Music',
-                  query: 'Latest Tamil hits 2025',
+                  action: () => setActiveView('home'),
                   gradient: 'from-rose-600 to-pink-600',
                   Icon: Headphones,
                 },
                 {
                   label: 'Videos',
-                  action: () => openInShield('Trending Tamil 4K video songs'),
+                  action: () => openInShield('https://m.youtube.com'),
                   gradient: 'from-emerald-600 to-teal-600',
                   Icon: Play,
                 },
                 {
-                  label: 'Tamil Hits',
-                  action: () => openHomeChip('Top Hits'),
+                  label: 'Anime',
+                  action: () => openInShield('https://myanimes.in/'),
                   gradient: 'from-blue-600 to-indigo-600',
                   Icon: Tv,
                 },
                 {
-                  label: '90s Retro',
-                  query: 'Ilaiyaraaja 1990s Tamil classics',
+                  label: 'Tamilcartoons',
+                  action: () => openInShield('https://tamilcartoonsrare.in/'),
                   gradient: 'from-violet-600 to-purple-600',
                   Icon: Flame,
                 },
                 {
                   label: 'Playlists',
-                  action: () => openHomeChip('Playlists'),
+                  action: () => setActiveView('library'),
                   gradient: 'from-indigo-600 to-blue-700',
                   Icon: ListMusic,
                 },
@@ -605,7 +615,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery }) => {
                 <button
                   key={tile.label}
                   type="button"
-                  onClick={() => (tile.action ? tile.action() : setQuery(tile.query || ''))}
+                  onClick={() => tile.action()}
                   className={`relative h-24 rounded-2xl bg-gradient-to-br ${tile.gradient} p-4 text-left overflow-hidden shadow-md hover:brightness-110 transition-all cursor-pointer`}
                 >
                   <span className="font-display text-sm sm:text-base font-bold text-white">
