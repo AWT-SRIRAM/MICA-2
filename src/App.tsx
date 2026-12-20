@@ -99,6 +99,11 @@ const MicaShell: React.FC = () => {
 
   useTouchScrollDismissKeypad(mainScrollRef);
 
+  // Reset scroll position to the top whenever switching tabs/views
+  useEffect(() => {
+    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+  }, [activeView]);
+
   // Cold + Warm "Open With MICA" single-instance file routing
   useEffect(() => {
     if (!platformAdapter.isDesktop) return;
