@@ -5,11 +5,14 @@ interface CreatorCrestProps {
 }
 
 export const CreatorCrest: React.FC<CreatorCrestProps> = ({ variant = 'footer' }) => {
+  const micaWordmarkGradient =
+    "bg-gradient-to-r from-[var(--mica-text)] via-[#7DD3FC] to-[#A5B4FC] [data-theme='light']_&:from-[#0F172A] [data-theme='light']_&:via-[#0284C7] [data-theme='light']_&:to-[#4F46E5] [data-theme='white-liquid-glass']_&:from-[#1C1C1E] [data-theme='white-liquid-glass']_&:via-[#007AFF] [data-theme='white-liquid-glass']_&:to-[#5856D6] bg-clip-text text-transparent";
+
   if (variant === 'sidebar') {
     return (
       <div className="w-full flex flex-col items-center gap-1.5 select-none px-2 pt-3 pb-1">
         <div className="h-px w-full bg-gradient-to-r from-transparent via-sky-400/45 to-transparent" />
-        <span className="font-display text-[11px] font-black tracking-[0.26em] uppercase bg-gradient-to-r from-[var(--mica-text)] via-sky-400 to-indigo-400 bg-clip-text text-transparent">
+        <span className={`font-display text-[11px] font-black tracking-[0.26em] uppercase ${micaWordmarkGradient}`}>
           MICA
         </span>
         <div className="flex items-center justify-center gap-1 text-[8.5px] font-bold uppercase tracking-[0.14em] text-[var(--mica-text-muted)] whitespace-nowrap">
@@ -28,7 +31,7 @@ export const CreatorCrest: React.FC<CreatorCrestProps> = ({ variant = 'footer' }
       <div className="h-px w-full max-w-[360px] mb-5 bg-gradient-to-r from-transparent via-sky-400/35 to-transparent" />
 
       {/* Line 1: MICA (Matches Android intro gradient & heavy wide tracking) */}
-      <div className="font-display text-[32px] sm:text-[38px] leading-none font-black uppercase tracking-[0.22em] bg-gradient-to-r from-[var(--mica-text)] via-[#7DD3FC] to-[#A5B4FC] [data-theme='light']_&:from-[#0F172A] [data-theme='light']_&:via-[#0284C7] [data-theme='light']_&:to-[#4F46E5] [data-theme='white-liquid-glass']_&:from-[#1C1C1E] [data-theme='white-liquid-glass']_&:via-[#007AFF] [data-theme='white-liquid-glass']_&:to-[#5856D6] bg-clip-text text-transparent">
+      <div className={`font-display text-[32px] sm:text-[38px] leading-none font-black uppercase tracking-[0.22em] ${micaWordmarkGradient}`}>
         MICA
       </div>
 
