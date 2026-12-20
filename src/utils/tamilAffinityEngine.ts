@@ -148,7 +148,7 @@ export function getTimeOfDayTamilMoodQuery(date = new Date()): string {
 }
 
 const COMPILATION_ALBUM_PATTERN =
-  /(best[- ]of|patriotic|on[- ]?repeat|think[- ]?indie|kollywood[- ]|tollywood[- ]|bollywood[- ]|mollywood[- ]|sandalwood[- ]|songs[- ]20|hits[- ]20|love[- ]songs|sad[- ]songs|dance[- ]songs|party[- ]songs|mass[- ]songs|top[- ]\d+|hits[- ]of|evergreen|non[- ]?stop|jukebox|superhits|mashup|collection|special|romantic|melody)/i;
+  /(best[- ]of|patriotic|kollywood[- ]patriotic|on[- ]?repeat|repeat[- ]20|think[- ]?indie|indie[- ]?isai|love[- ]?notes|kollywood[- ]|tollywood[- ]|bollywood[- ]|mollywood[- ]|sandalwood[- ]|songs[- ]20|hits[- ]20|-(songs|hits)-202\d|love[- ]songs|sad[- ]songs|dance[- ]songs|party[- ]songs|mass[- ]songs|top[- ]\d+|hits[- ]of|evergreen|non[- ]?stop|jukebox|super[- ]?hits|mashup|collection|special|romantic|melody)/i;
 
 export function rankTamilTop10(candidates: Track[], profile = loadTamilTasteProfile(), limit = 25): Track[] {
   const now = Date.now();

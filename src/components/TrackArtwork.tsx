@@ -20,6 +20,25 @@ const DIRECT_CDN_HOSTS = [
 
 const ARTIST_PORTRAIT_FRAGMENTS = ['/artists/'];
 
+const COMPILATION_ARTWORK_PATTERN =
+  /(best[- ]of|patriotic|kollywood[- ]patriotic|on[- ]?repeat|repeat[- ]20|think[- ]?indie|indie[- ]?isai|love[- ]?notes|kollywood[- ]|tollywood[- ]|bollywood[- ]|mollywood[- ]|sandalwood[- ]|-(songs|hits)-202\d|super[- ]?hits|jukebox|non[- ]?stop|mashup|playlist|collection)/i;
+
+function isCompilationArtworkUrl(url?: string): boolean {
+  if (!url) return false;
+  return COMPILATION_ARTWORK_PATTERN.test(url.toLowerCase());
+}
+
+function artworkScore(url?: string): number {
+  if (!url) return -100;
+  const lower = url.toLowerCase();
+  let score = 0;
+  if (lower.includes('saavncdn.com') && lower.includes('500x500')) score += 35;
+  else if (lower.includes('saavncdn.com')) score += 20;
+  if (lower.includes('original-motion-picture') || lower.includes('soundtrack') || lower.includes('-from-')) score += 25;
+  if (COMPILATION_ARTWORK_PATTERN.test(lower)) score -= 45;
+  return score;
+}
+
 function isArtistPortraitUrl(url: string): boolean {
   const lower = url.toLowerCase();
   return ARTIST_PORTRAIT_FRAGMENTS.some((frag) => lower.includes(frag));
@@ -90,8 +109,30 @@ function resolveArtworkCandidate(src?: string, trackId?: string, stage = 0): str
 
 const titleArtworkCache = new Map<string, string>();
 const titleArtworkInFlight = new Map<string, Promise<string>>();
+let activeArtworkLookups = 0;
+const MAX_ARTWORK_LOOKUPS = 3;
+const artworkLookupWaiters: Array<() => void> = [];
 
-function lookupArtworkByTitle(title: string): Promise<string> {
+function acquireLookupSlot(): Promise<void> {
+  if (activeArtworkLookups < MAX_ARTWORK_LOOKUPS) {
+    activeArtworkLookups++;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    artworkLookupWaiters.push(() => {
+      activeArtworkLookups++;
+      resolve();
+    });
+  });
+}
+
+function releaseLookupSlot(): void {
+  activeArtworkLookups = Math.max(0, activeArtworkLookups - 1);
+  const next = artworkLookupWaiters.shift();
+  if (next) next();
+}
+
+function lookupArtworkByTitle(title: string, currentUrl?: string): Promise<string> {
   const clean = title.split(/[•·|]/)[0].trim();
   if (clean.length < 2) return Promise.resolve('');
   const key = clean.toLowerCase();
@@ -99,15 +140,26 @@ function lookupArtworkByTitle(title: string): Promise<string> {
   const existing = titleArtworkInFlight.get(key);
   if (existing) return existing;
 
-  const task = fetch(resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(clean)}&limit=1`))
+  const task = acquireLookupSlot()
+    .then(() => fetch(resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(clean)}&limit=6`)))
     .then((res) => (res.ok ? res.json() : null))
-    .then((data: { tracks?: Array<{ artworkUrl?: string }> } | null) => {
-      const found = data?.tracks?.[0]?.artworkUrl || '';
-      titleArtworkCache.set(key, found);
-      return found;
+    .then((data: { tracks?: Array<{ artworkUrl?: string; title?: string }> } | null) => {
+      const tracks = (data?.tracks || []).filter((t) => t.artworkUrl && !isArtistPortraitUrl(t.artworkUrl));
+      const best = tracks.sort((a, b) => artworkScore(b.artworkUrl) - artworkScore(a.artworkUrl))[0];
+      const candidate = best?.artworkUrl || '';
+      const valid = candidate && !isCompilationArtworkUrl(candidate) && artworkScore(candidate) > artworkScore(currentUrl)
+        ? candidate
+        : '';
+      // Cache both positive and negative results to prevent repeat fetches on scroll
+      titleArtworkCache.set(key, valid);
+      return valid;
     })
-    .catch(() => '')
+    .catch(() => {
+      titleArtworkCache.set(key, '');
+      return '';
+    })
     .finally(() => {
+      releaseLookupSlot();
       titleArtworkInFlight.delete(key);
     });
   titleArtworkInFlight.set(key, task);
@@ -130,14 +182,15 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
   }, [src, trackId, alt]);
 
   const iconSize = size === 'sm' ? 'w-4 h-4' : size === 'lg' ? 'w-8 h-8' : 'w-5 h-5';
-  const effectiveSrc = src || fetchedSrc || undefined;
+  const effectiveSrc = fetchedSrc || src || undefined;
   const candidate = resolveArtworkCandidate(effectiveSrc, trackId, stage);
 
-  // Self-heal history entries synced with empty artworkUrl (e.g. legacy Android CloudLibrarySync)
+  // Self-heal missing OR compilation-collage artwork (e.g. Tamil on Repeat, Indie Isai, Love Notes, Patriotic)
   useEffect(() => {
-    if (candidate || fetchedSrc || !alt || alt.length < 2) return;
+    const needsUpgrade = !candidate || isCompilationArtworkUrl(src);
+    if (!needsUpgrade || fetchedSrc || !alt || alt.length < 2) return;
     let cancelled = false;
-    void lookupArtworkByTitle(alt).then((found) => {
+    void lookupArtworkByTitle(alt, src).then((found) => {
       if (!cancelled && found) {
         setStage(0);
         setFetchedSrc(found);
@@ -146,7 +199,7 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [candidate, fetchedSrc, alt]);
+  }, [candidate, fetchedSrc, alt, src]);
 
   if (!candidate) {
     const initial = (alt || 'M').trim().charAt(0).toUpperCase() || 'M';
