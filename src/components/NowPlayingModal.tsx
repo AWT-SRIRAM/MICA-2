@@ -246,6 +246,19 @@ export const NowPlayingModal: React.FC = () => {
         className="touch-none max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-10 pt-3 pb-2 shrink-0 flex flex-col items-center cursor-grab active:cursor-grabbing"
       >
         <div className="w-11 h-1 rounded-full bg-white/35 mb-2.5 md:hidden" />
+        {autoplayMuted ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              unmuteAutoplay();
+            }}
+            className="mb-2 px-4 py-1.5 rounded-full bg-rose-500/25 border border-rose-400/50 text-xs font-semibold text-rose-100 flex items-center gap-2 cursor-pointer hover:bg-rose-500/35 transition-colors"
+          >
+            <span className="w-2 h-2 rounded-full bg-rose-400 animate-pulse" />
+            Tap here to unmute audio
+          </button>
+        ) : null}
         <div className="w-full flex items-center justify-between">
           <button
             type="button"

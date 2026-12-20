@@ -6,6 +6,15 @@ import { MicaShareIcon } from './MicaIcons';
 import { PlayingAudioWaveBars } from './PlayingAudioWaveBars';
 import { TrackArtwork } from './TrackArtwork';
 
+export function cleanTrackTitle(title: string): string {
+  return (
+    title
+      .replace(/\s*\(\s*from\s+["']?[^)]*["']?\s*\)/gi, '')
+      .replace(/\s*\[\s*from\s+["']?[^\]]*["']?\s*\]/gi, '')
+      .trim() || title
+  );
+}
+
 export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return '0:00';
   const mins = Math.floor(seconds / 60);
@@ -128,7 +137,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
               isCurrent ? 'text-[var(--mica-accent)]' : 'text-[var(--mica-text)]'
             }`}
           >
-            {track.title}
+            {cleanTrackTitle(track.title)}
           </span>
         </div>
         <div className="flex items-center gap-1.5 text-xs text-[var(--mica-text-secondary)] truncate mt-0.5">
