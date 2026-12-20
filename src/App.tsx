@@ -429,15 +429,15 @@ const MicaShell: React.FC = () => {
             aria-label="Primary MICA navigation"
             className="relative w-full max-w-lg h-14 rounded-full mica-dock mica-liquid-dock border border-[var(--mica-border-strong)] shadow-xl grid grid-cols-4 items-center px-1.5 overflow-hidden"
           >
-            {/* Fluid Gliding Liquid Glass Pill */}
+            {/* Fluid Gliding Liquid Glass Pill with bouncy spring overshoot */}
             <div
               aria-hidden="true"
               style={{
                 width: 'calc((100% - 12px) / 4)',
                 transform: `translateX(${Math.max(0, DOCK_TABS.findIndex((t) => isDockActive(t))) * 100}%)`,
-                transition: 'transform 380ms cubic-bezier(0.22, 1.25, 0.36, 1)',
+                transition: 'transform 460ms cubic-bezier(0.34, 1.56, 0.64, 1)',
               }}
-              className="mica-liquid-pill pointer-events-none absolute left-1.5 top-1.5 bottom-1.5 rounded-full"
+              className="mica-liquid-pill pointer-events-none absolute left-1.5 top-1.5 bottom-1.5 rounded-full will-change-transform"
             />
             {DOCK_TABS.map((tab) => {
               const Icon = tab.icon;
