@@ -2,6 +2,9 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
+## v1.2.31
+- **Smoother PC Animations**: Added WebView2 GPU rasterization, zero-copy video, and background-throttling disable flags (`additionalBrowserArgs`) to match Web smoothness on Windows
+
 ## v1.2.30
 - **Categorized Compilation Cover Filters**: Added strict & title-guarded compilation regexes (decade/retro, anthologies, charts/seasonal, format collages) plus automatic mismatched `From "Movie"` cover replacement
 
