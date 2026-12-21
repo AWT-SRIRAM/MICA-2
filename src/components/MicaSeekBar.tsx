@@ -178,12 +178,12 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
       onPointerLeave={() => setHoverPct(null)}
-      className={`relative w-full ${compact ? 'h-5' : 'h-6'} flex items-center touch-none cursor-pointer group`}
+      className={`relative overflow-visible w-full ${compact ? 'h-5' : 'h-6'} flex items-center touch-none cursor-pointer group`}
     >
       {hoverPct !== null && safeDuration > 0 && (
         <div
           style={{ left: `${hoverPct * 100}%` }}
-          className="hidden md:block absolute -top-6 -translate-x-1/2 px-1.5 py-0.5 rounded bg-black/80 text-white text-[10px] font-medium tabular-nums pointer-events-none whitespace-nowrap border border-white/15"
+          className="hidden md:block absolute bottom-full mb-2.5 -translate-x-1/2 z-50 px-2 py-1 rounded-md bg-black/90 text-white text-[11px] font-medium tabular-nums pointer-events-none whitespace-nowrap shadow-lg border border-white/20"
         >
           {formatTime(hoverPct * safeDuration, formatMode)}
         </div>
@@ -229,7 +229,7 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
 
   if (inline) {
     return (
-      <div data-mica-seekbar="true" className="w-full select-none flex items-center gap-3">
+      <div data-mica-seekbar="true" className="w-full overflow-visible select-none flex items-center gap-3">
         <span className="text-[11px] font-medium tabular-nums text-white/90 shrink-0">
           {formatTime(displayedSec, formatMode)}
         </span>
@@ -252,7 +252,7 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
   }
 
   return (
-    <div data-mica-seekbar="true" className="w-full select-none">
+    <div data-mica-seekbar="true" className="w-full overflow-visible select-none">
       {trackEl}
 
       {showTimes && (

@@ -1370,7 +1370,7 @@ export const DesktopCinemaView: React.FC = () => {
               ? { boxShadow: '0 0 0 100vmax var(--mica-canvas)' }
               : undefined
           }
-          className={`relative flex-1 min-h-0 flex flex-col ${
+          className={`relative isolate flex-1 min-h-0 flex flex-col ${
             useNativeMpv ? 'bg-transparent' : 'bg-black'
           } select-none ${
             (isVideoFullscreen || isFullscreen) && !controlsVisible ? 'cursor-none' : ''
@@ -1456,7 +1456,7 @@ export const DesktopCinemaView: React.FC = () => {
                   autoPlay
                   playsInline
                   style={videoFitStyle}
-                  className="w-full h-full transition-transform duration-150"
+                  className="relative z-0 w-full h-full transition-transform duration-150"
                   onPlay={() => setIsPlaying(true)}
                   onPause={() => {
                     setIsPlaying(false);
@@ -1577,7 +1577,7 @@ export const DesktopCinemaView: React.FC = () => {
                 background:
                   'linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.06) 40%, rgba(16,18,26,0.68) 100%)',
               }}
-              className={`absolute bottom-3 inset-x-3 z-30 px-4 py-2.5 rounded-2xl backdrop-blur-2xl border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.4),inset_0_-1px_0_rgba(255,255,255,0.08),0_18px_48px_rgba(0,0,0,0.58)] space-y-2 transition-opacity duration-200 ${
+              className={`absolute bottom-3 inset-x-3 z-30 overflow-visible px-4 py-2.5 rounded-2xl backdrop-blur-2xl border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.4),inset_0_-1px_0_rgba(255,255,255,0.08),0_18px_48px_rgba(0,0,0,0.58)] space-y-2 transition-opacity duration-200 ${
                 !controlsVisible && isPlaying && activePopover === 'none'
                   ? 'opacity-0 pointer-events-none'
                   : 'opacity-100'
