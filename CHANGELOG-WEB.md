@@ -2,6 +2,12 @@
 
 Simple, easy-to-read release notes for the MICA Web application (`https://mica-gateway.tgbsri2006.workers.dev`).
 
+## v1.2.28
+- **Smart OST Cover Matching**: Matches movie name (`From "X"`), single title, oldest release year, and filters `love-anthems`, `certified-bangers`, `this-is-`, `tamil-classic`, `romantic-songs`, `for-you`, `always-with-`, and `relax-is-here` compilations
+- **FLIP Fullscreen Transitions**: Smooth GPU `translate3d` + `scale` enter/exit animations for cinema fullscreen
+- **Liquid Glass & Motion System**: Added `micaMotion.ts` spring presets, `.mica-liquid-glass`, `.mica-ios26-glass`, blur-to-sharp 3-dot bloom, and `<MotionConfig reducedMotion="user">`
+- **Hover Timestamp & Version Fixes**: Fixed timeline hover timestamp clipping above video and injected live `package.json` version
+
 ## v1.2.27
 - **Automatic Movie OST Covers**: Automatically replaces compilation-collage covers (*Tamil on Repeat*, *Patriotic*, *Love Notes*, *The Indie Isai*) with official OST / single covers (max 3 concurrent lookups + negative cache)
 - **Separate Libraries per Username**: Switching sync usernames now loads only that account's songs instead of merging the previous username's library into it

@@ -2,8 +2,11 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
-## Unreleased (main)
-- **Automatic Movie OST Covers**: Automatically replaces compilation-collage covers (*Tamil on Repeat*, *Patriotic*, *Love Notes*, *The Indie Isai*) with official OST / single covers (max 3 concurrent lookups + negative cache)
+## v1.2.28
+- **Smart OST Cover Matching**: Matches movie name (`From "X"`), single title, oldest release year, and filters `love-anthems`, `certified-bangers`, `this-is-`, `tamil-classic`, `romantic-songs`, `for-you`, `always-with-`, and `relax-is-here` compilations
+- **FLIP Fullscreen Transitions**: Smooth GPU `translate3d` + `scale` enter/exit animations for PC cinema fullscreen (with pre-collapse and settle spring)
+- **Liquid Glass & Motion System**: Added `micaMotion.ts` spring presets, `.mica-liquid-glass`, `.mica-ios26-glass`, blur-to-sharp 3-dot bloom, and `<MotionConfig reducedMotion="user">`
+- **Hover Timestamp & Version Fixes**: Lifted timeline hover timestamp above the video layer (`z-50` + `overflow-visible`) and replaced hardcoded `v1.2.4` fallback with live `package.json` version
 
 ## v1.2.27
 - **Separate Libraries per Username**: Switching sync usernames now loads only that account's songs instead of merging the previous username's library into it
