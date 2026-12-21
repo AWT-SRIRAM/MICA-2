@@ -3,28 +3,26 @@
 Simple, easy-to-read release notes for the MICA Web application (`https://mica-gateway.tgbsri2006.workers.dev`).
 
 ## v1.2.30
-- **Categorized Compilation Cover Filters**: Added strict & title-guarded compilation regexes (decade/retro, anthologies, charts/seasonal, format collages) plus automatic mismatched `From "Movie"` cover replacement
+- Better official song cover matching
 
 ## v1.2.29
-- **Framed PWA Icons**: Added the `#7DD3FC → #818CF8 → #F43F5E` gradient border ring to Web/PWA & Apple touch icons
-- **Zero-Shake Timeline & 60 FPS Video**: Locked timestamp widths with `tabular-nums`, switched seek fill to GPU `scaleX`, removed expensive blur/`borderRadius` keyframes, and lowered live-video glass blur
+- Added gradient border ring to the Web/PWA app icon
+- Fixed shaking timeline timestamps and smoother video controls
 
 ## v1.2.28
-- **Smart OST Cover Matching**: Matches movie name (`From "X"`), single title, oldest release year, and filters `love-anthems`, `certified-bangers`, `this-is-`, `tamil-classic`, `romantic-songs`, `for-you`, `always-with-`, and `relax-is-here` compilations
-- **FLIP Fullscreen Transitions**: Smooth GPU `translate3d` + `scale` enter/exit animations for cinema fullscreen
-- **Liquid Glass & Motion System**: Added `micaMotion.ts` spring presets, `.mica-liquid-glass`, `.mica-ios26-glass`, blur-to-sharp 3-dot bloom, and `<MotionConfig reducedMotion="user">`
-- **Hover Timestamp & Version Fixes**: Fixed timeline hover timestamp clipping above video and injected live `package.json` version
+- Smoother fullscreen transitions
+- Upgraded Liquid Glass look and menu animations
+- Fixed hover timestamp and version display
 
 ## v1.2.27
-- **Automatic Movie OST Covers**: Automatically replaces compilation-collage covers (*Tamil on Repeat*, *Patriotic*, *Love Notes*, *The Indie Isai*) with official OST / single covers (max 3 concurrent lookups + negative cache)
-- **Separate Libraries per Username**: Switching sync usernames now loads only that account's songs instead of merging the previous username's library into it
-- **Better Movie OST Covers**: Penalized `on-repeat`, `Think Indie`, `patriotic`, and regional compilation albums/URLs so official movie covers win
-- **Framed Logo**: Added the `#7DD3FC → #818CF8 → #F43F5E` intro gradient border ring to the MICA logo
+- Auto-replaces playlist collage covers with official song art
+- Separate libraries for each sync username
+- Added gradient border ring to the MICA logo
 
 ## v1.2.26
-- **Liquid Glass (iOS) Theme**: Upgraded White Liquid Glass to a cleaner Apple-style `#F2F2F7` Liquid Glass theme, soft shadows, hairline borders, and `#007AFF` accent
-- **Smoother Motion**: Added GPU-smooth tab transitions, rotating Settings gear, spring-animated left sidebar indicator, row glide, blooming 3-dot menus, and Play/Pause icon bounce
-- **Unmute Pill**: Added a clear "Tap here to unmute audio" button inside Now Playing for muted browser autoplay links
+- New Apple-style Liquid Glass theme
+- Smoother tab, sidebar, menu, and button animations
+- Added "Tap to unmute" button for muted shared links
 
 ## v1.2.25
 - **Queue & Lyrics Sheet**: Queue and Lyrics now open as rounded bottom sheets without closing the Now Playing screen

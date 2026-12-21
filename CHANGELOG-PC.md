@@ -3,30 +3,29 @@
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
 ## v1.2.31
-- **Smoother PC Animations**: Added WebView2 GPU rasterization, zero-copy video, and background-throttling disable flags (`additionalBrowserArgs`) to match Web smoothness on Windows
+- Smoother animations on Windows
 
 ## v1.2.30
-- **Categorized Compilation Cover Filters**: Added strict & title-guarded compilation regexes (decade/retro, anthologies, charts/seasonal, format collages) plus automatic mismatched `From "Movie"` cover replacement
+- Better official song cover matching
 
 ## v1.2.29
-- **Framed App Icons**: Added the `#7DD3FC → #818CF8 → #F43F5E` gradient border ring to Windows `.exe`/taskbar icons (`icon.ico` + PNGs)
-- **Zero-Shake Timeline & 60 FPS Video**: Locked timestamp widths with `tabular-nums`, switched seek fill to GPU `scaleX`, removed expensive blur/`borderRadius` keyframes, and lowered live-video glass blur
+- Added gradient border ring to the Windows app icon
+- Fixed shaking timeline timestamps and smoother video controls
 
 ## v1.2.28
-- **Smart OST Cover Matching**: Matches movie name (`From "X"`), single title, oldest release year, and filters `love-anthems`, `certified-bangers`, `this-is-`, `tamil-classic`, `romantic-songs`, `for-you`, `always-with-`, and `relax-is-here` compilations
-- **FLIP Fullscreen Transitions**: Smooth GPU `translate3d` + `scale` enter/exit animations for PC cinema fullscreen (with pre-collapse and settle spring)
-- **Liquid Glass & Motion System**: Added `micaMotion.ts` spring presets, `.mica-liquid-glass`, `.mica-ios26-glass`, blur-to-sharp 3-dot bloom, and `<MotionConfig reducedMotion="user">`
-- **Hover Timestamp & Version Fixes**: Lifted timeline hover timestamp above the video layer (`z-50` + `overflow-visible`) and replaced hardcoded `v1.2.4` fallback with live `package.json` version
+- Smoother fullscreen enter/exit transitions
+- Upgraded Liquid Glass look and menu animations
+- Fixed hover timestamp hiding behind the video
+- Settings now always shows the real app version
 
 ## v1.2.27
-- **Separate Libraries per Username**: Switching sync usernames now loads only that account's songs instead of merging the previous username's library into it
-- **Better Movie OST Covers**: Penalized `on-repeat`, `Think Indie`, `patriotic`, and regional compilation albums/URLs so official movie covers win
-- **Cinema Popover Animations**: Added blooming open animations and spring press feedback to Subtitles/Audio, Volume, Fullscreen, PiP, and 3-dots popovers
-- **Framed Logo**: Added the `#7DD3FC → #818CF8 → #F43F5E` intro gradient border ring to the MICA logo
+- Separate libraries for each sync username
+- Added animations to video player menus and buttons
+- Added gradient border ring to the MICA logo
 
 ## v1.2.26
-- **Liquid Glass (iOS) Theme**: Replaced White Liquid Glass with a cleaner Apple-style `#F2F2F7` Liquid Glass theme, soft shadows, hairline borders, and `#007AFF` accent
-- **Smoother Motion**: Added GPU-smooth tab transitions, rotating Settings gear, spring-animated left sidebar indicator, row glide, blooming 3-dot menus, and Play/Pause icon bounce
+- New Apple-style Liquid Glass theme
+- Smoother tab, sidebar, menu, and button animations
 
 ## v1.2.25
 - **Cleaner Titles & Art**: Stripped `(From "...")` movie tags, preferred official movie OST covers, and repaired missing history thumbnails
