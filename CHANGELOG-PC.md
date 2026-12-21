@@ -2,6 +2,10 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
+## v1.2.33
+- Smooth spring open and close animations on video player menus
+- Added subtle depth zoom to page transitions
+
 ## v1.2.32
 - Fixed scrolling down in Local Videos
 - Smoother gliding sidebar and page transitions

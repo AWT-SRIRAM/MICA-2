@@ -2,6 +2,9 @@
 
 Simple, easy-to-read release notes for the MICA Web application (`https://mica-gateway.tgbsri2006.workers.dev`).
 
+## v1.2.33
+- Added subtle depth zoom to page transitions
+
 ## v1.2.32
 - Smoother gliding sidebar and page transitions
 - Fixed renamed playlists showing up twice
