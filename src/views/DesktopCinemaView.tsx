@@ -938,10 +938,10 @@ export const DesktopCinemaView: React.FC = () => {
     if (!next && videoEl) {
       const preAnim = videoEl.animate(
         [
-          { transform: 'scale(1)', borderRadius: '0px', opacity: 1 },
-          { transform: 'scale(0.96)', borderRadius: '16px', opacity: 0.88 },
+          { transform: 'scale(1)', opacity: 1 },
+          { transform: 'scale(0.96)', opacity: 0.88 },
         ],
-        { duration: 140, easing: exitEasing, fill: 'forwards' }
+        { duration: 120, easing: exitEasing, fill: 'forwards' }
       );
       await preAnim.finished.catch(() => {});
     }
@@ -978,24 +978,22 @@ export const DesktopCinemaView: React.FC = () => {
             [
               {
                 transform: `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`,
-                borderRadius: '16px',
                 opacity: 0.92,
               },
               {
                 transform: 'translate3d(0, 0, 0) scale(1, 1)',
-                borderRadius: '0px',
                 opacity: 1,
               },
             ],
-            { duration: 360, easing: enterEasing, fill: 'none' }
+            { duration: 320, easing: enterEasing, fill: 'none' }
           );
         } else if (!next) {
           videoEl.animate(
             [
-              { transform: 'scale(1.035)', borderRadius: '0px', opacity: 0.94 },
-              { transform: 'scale(1)', borderRadius: '14px', opacity: 1 },
+              { transform: 'scale(1.035)', opacity: 0.94 },
+              { transform: 'scale(1)', opacity: 1 },
             ],
-            { duration: 280, easing: enterEasing, fill: 'none' }
+            { duration: 240, easing: enterEasing, fill: 'none' }
           );
         }
       });

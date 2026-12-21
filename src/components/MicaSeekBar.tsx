@@ -198,10 +198,10 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
         ) : null}
         <div
           style={{
-            width: `${progressPct}%`,
+            transform: `scaleX(${Math.max(0, Math.min(1, progressPct / 100))})`,
             background: cinemaAccent ? 'linear-gradient(90deg, #f97316 0%, #fb7185 100%)' : undefined,
           }}
-          className={`h-full rounded-full ${cinemaAccent ? '' : 'bg-[var(--mica-seek-fill)]'}`}
+          className={`h-full w-full origin-left will-change-transform rounded-full ${cinemaAccent ? '' : 'bg-[var(--mica-seek-fill)]'}`}
         />
         {aPct !== null ? (
           <span
@@ -228,9 +228,10 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
   );
 
   if (inline) {
+    const timeWidthClass = formatMode === 'hhmmss' ? 'w-[60px]' : 'w-[42px]';
     return (
       <div data-mica-seekbar="true" className="w-full overflow-visible select-none flex items-center gap-3">
-        <span className="text-[11px] font-medium tabular-nums text-white/90 shrink-0">
+        <span className={`text-[11px] font-medium tabular-nums text-white/90 shrink-0 text-right ${timeWidthClass}`}>
           {formatTime(displayedSec, formatMode)}
         </span>
         <div className="flex-1 min-w-0">{trackEl}</div>
@@ -241,7 +242,7 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
             setPreferRemaining((r) => !r);
           }}
           title="Click to toggle remaining / total time"
-          className="text-[11px] font-medium tabular-nums text-white/90 hover:text-white shrink-0 cursor-pointer"
+          className={`text-[11px] font-medium tabular-nums text-white/90 hover:text-white shrink-0 text-left cursor-pointer ${timeWidthClass}`}
         >
           {preferRemaining
             ? formatTime(Math.max(0, safeDuration - displayedSec), formatMode)

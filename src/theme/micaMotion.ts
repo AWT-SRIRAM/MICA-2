@@ -34,11 +34,10 @@ export const menuContainerVariants: Variants = {
 };
 
 export const menuItemVariants: Variants = {
-  hidden: { opacity: 0, y: 6, filter: 'blur(4px)' },
+  hidden: { opacity: 0, y: 6 },
   visible: {
     opacity: 1,
     y: 0,
-    filter: 'blur(0px)',
     transition: MICA_SPRINGS.press,
   },
 };

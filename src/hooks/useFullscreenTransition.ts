@@ -33,16 +33,14 @@ export function useFullscreenTransition(
       [
         {
           transform: `translate3d(${dx}px, ${dy}px, 0) scale(${scaleX}, ${scaleY})`,
-          borderRadius: '16px',
           opacity: 0.92,
         },
         {
           transform: 'translate3d(0, 0, 0) scale(1, 1)',
-          borderRadius: '0px',
           opacity: 1,
         },
       ],
-      { duration: 360, easing: ENTER_EASING, fill: 'none' }
+      { duration: 320, easing: ENTER_EASING, fill: 'none' }
     );
   }, [videoLayerRef]);
 
@@ -52,10 +50,10 @@ export function useFullscreenTransition(
 
     videoEl.animate(
       [
-        { transform: 'scale(1.035)', borderRadius: '0px', opacity: 0.94 },
-        { transform: 'scale(1)', borderRadius: '14px', opacity: 1 },
+        { transform: 'scale(1.035)', opacity: 0.94 },
+        { transform: 'scale(1)', opacity: 1 },
       ],
-      { duration: 280, easing: ENTER_EASING, fill: 'none' }
+      { duration: 240, easing: ENTER_EASING, fill: 'none' }
     );
   }, [videoLayerRef]);
 
@@ -64,10 +62,10 @@ export function useFullscreenTransition(
     if (!videoEl) return;
     const preAnim = videoEl.animate(
       [
-        { transform: 'scale(1)', borderRadius: '0px', opacity: 1 },
-        { transform: 'scale(0.96)', borderRadius: '16px', opacity: 0.88 },
+        { transform: 'scale(1)', opacity: 1 },
+        { transform: 'scale(0.96)', opacity: 0.88 },
       ],
-      { duration: 140, easing: EXIT_EASING, fill: 'forwards' }
+      { duration: 120, easing: EXIT_EASING, fill: 'forwards' }
     );
     await preAnim.finished.catch(() => {});
   }, [videoLayerRef]);
