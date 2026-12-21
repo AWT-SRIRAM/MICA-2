@@ -1322,7 +1322,7 @@ export const DesktopCinemaView: React.FC = () => {
   };
 
   return (
-    <div className={activeVideo ? 'h-full flex flex-col' : 'space-y-6 pb-10'}>
+    <div className={activeVideo ? 'h-full flex flex-col' : 'h-full overflow-y-auto pr-1 space-y-6 pb-10'}>
       {!activeVideo ? (
         <>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
