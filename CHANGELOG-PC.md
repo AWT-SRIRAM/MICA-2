@@ -2,6 +2,10 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
+## v1.2.29
+- **Framed App Icons**: Added the `#7DD3FC → #818CF8 → #F43F5E` gradient border ring to Windows `.exe`/taskbar icons (`icon.ico` + PNGs)
+- **Zero-Shake Timeline & 60 FPS Video**: Locked timestamp widths with `tabular-nums`, switched seek fill to GPU `scaleX`, removed expensive blur/`borderRadius` keyframes, and lowered live-video glass blur
+
 ## v1.2.28
 - **Smart OST Cover Matching**: Matches movie name (`From "X"`), single title, oldest release year, and filters `love-anthems`, `certified-bangers`, `this-is-`, `tamil-classic`, `romantic-songs`, `for-you`, `always-with-`, and `relax-is-here` compilations
 - **FLIP Fullscreen Transitions**: Smooth GPU `translate3d` + `scale` enter/exit animations for PC cinema fullscreen (with pre-collapse and settle spring)
