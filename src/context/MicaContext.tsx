@@ -1358,9 +1358,14 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const renamePlaylist = useCallback(async (id: string, name: string) => {
-    await renameExistingPlaylist(id, name);
+    const target = playlists.find((p) => p.id === id);
+    const trimmed = name.trim();
+    if (target?.name && target.name.trim().toLowerCase() !== trimmed.toLowerCase()) {
+      recordPlaylistDeleted(target.name);
+    }
+    await renameExistingPlaylist(id, trimmed);
     setPlaylists(await loadPlaylists());
-  }, []);
+  }, [playlists]);
 
   const deletePlaylist = useCallback(
     async (id: string) => {
