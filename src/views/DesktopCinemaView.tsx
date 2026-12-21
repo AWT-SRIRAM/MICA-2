@@ -930,19 +930,75 @@ export const DesktopCinemaView: React.FC = () => {
 
   const toggleFullscreen = useCallback(async () => {
     const next = !isVideoFullscreen;
+    const videoEl = vlcBoxRef.current;
+    const enterEasing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+    const exitEasing = 'cubic-bezier(0.32, 0.72, 0, 1)';
+    const prevRect = next && videoEl ? videoEl.getBoundingClientRect() : null;
+
+    if (!next && videoEl) {
+      const preAnim = videoEl.animate(
+        [
+          { transform: 'scale(1)', borderRadius: '0px', opacity: 1 },
+          { transform: 'scale(0.96)', borderRadius: '16px', opacity: 0.88 },
+        ],
+        { duration: 140, easing: exitEasing, fill: 'forwards' }
+      );
+      await preAnim.finished.catch(() => {});
+    }
+
     try {
       await platformAdapter.invokeDesktop('window_set_video_fullscreen', { fullscreen: next });
       setIsVideoFullscreen(next);
       setIsFullscreen(next);
     } catch {
       const el = containerRef.current;
-      if (!el) return;
+      if (!el) {
+        videoEl?.getAnimations().forEach((a) => a.cancel());
+        return;
+      }
       try {
         if (document.fullscreenElement) await document.exitFullscreen();
         else await el.requestFullscreen();
       } catch {
         // ignore
       }
+    } finally {
+      videoEl?.getAnimations().forEach((a) => a.cancel());
+    }
+
+    if (videoEl) {
+      requestAnimationFrame(() => {
+        if (next && prevRect) {
+          const nextRect = videoEl.getBoundingClientRect();
+          const sx = prevRect.width / Math.max(nextRect.width, 1);
+          const sy = prevRect.height / Math.max(nextRect.height, 1);
+          const dx = prevRect.left + prevRect.width / 2 - (nextRect.left + nextRect.width / 2);
+          const dy = prevRect.top + prevRect.height / 2 - (nextRect.top + nextRect.height / 2);
+          videoEl.animate(
+            [
+              {
+                transform: `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`,
+                borderRadius: '16px',
+                opacity: 0.92,
+              },
+              {
+                transform: 'translate3d(0, 0, 0) scale(1, 1)',
+                borderRadius: '0px',
+                opacity: 1,
+              },
+            ],
+            { duration: 360, easing: enterEasing, fill: 'none' }
+          );
+        } else if (!next) {
+          videoEl.animate(
+            [
+              { transform: 'scale(1.035)', borderRadius: '0px', opacity: 0.94 },
+              { transform: 'scale(1)', borderRadius: '14px', opacity: 1 },
+            ],
+            { duration: 280, easing: enterEasing, fill: 'none' }
+          );
+        }
+      });
     }
   }, [isVideoFullscreen, setIsVideoFullscreen]);
 
