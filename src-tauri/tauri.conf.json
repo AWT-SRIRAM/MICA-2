@@ -21,6 +21,7 @@
         "resizable": true,
         "decorations": true,
         "transparent": true,
+        "additionalBrowserArgs": "--enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist --disable-renderer-backgrounding --disable-background-timer-throttling",
         "center": true
       }
     ],
