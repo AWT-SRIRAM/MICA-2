@@ -1,6 +1,8 @@
 import { createRoot } from 'react-dom/client';
+import { MotionConfig } from 'motion/react';
 import App from './App.tsx';
 import './index.css';
+import './styles/liquidGlass.css';
 
 if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
   const GATEWAY_ORIGIN = 'https://mica-gateway.tgbsri2006.workers.dev';
@@ -50,4 +52,8 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   }
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(
+  <MotionConfig reducedMotion="user">
+    <App />
+  </MotionConfig>
+);
