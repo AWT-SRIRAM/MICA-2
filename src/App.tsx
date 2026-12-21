@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   PanelRight,
   Shield,
 } from 'lucide-react';
+import { MICA_SPRINGS } from './theme/micaMotion';
 import { MicaProvider, useMica, type ActiveView } from './context/MicaContext';
 import { platformAdapter } from './platform/adapter';
 import {
@@ -337,10 +339,12 @@ const MicaShell: React.FC = () => {
                       ? activeView === 'library' || activeView === 'jam'
                       : activeView === item.id;
                   return (
-                    <button
+                    <motion.button
                       key={item.id}
                       type="button"
                       data-active={active}
+                      whileTap={{ scale: 0.94 }}
+                      transition={MICA_SPRINGS.press}
                       onClick={() => {
                         dismissMobileKeypad();
                         if (item.id === 'library' && libraryTab === 'playlists' && !selectedPlaylistId) {
@@ -348,15 +352,22 @@ const MicaShell: React.FC = () => {
                         }
                         setActiveView(item.id);
                       }}
-                      className={`mica-nav-item w-full flex items-center gap-2.5 pl-3.5 pr-2.5 py-2 rounded-xl text-sm font-semibold cursor-pointer ${
+                      className={`relative mica-nav-item w-full flex items-center gap-2.5 pl-3.5 pr-2.5 py-2 rounded-xl text-sm font-semibold cursor-pointer ${
                         active
-                          ? 'mica-selected-glass text-[var(--mica-accent)] shadow-sm'
+                          ? 'text-[var(--mica-accent)]'
                           : 'text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] hover:bg-[var(--mica-surface-hover)]'
                       }`}
                     >
+                      {active ? (
+                        <motion.span
+                          layoutId="mica-sidebar-pill"
+                          transition={MICA_SPRINGS.liquidPill}
+                          className="absolute inset-0 -z-10 rounded-xl mica-selected-glass shadow-sm"
+                        />
+                      ) : null}
                       <Icon className="w-4 h-4 shrink-0 transition-transform duration-200" />
                       <span className="truncate">{item.label}</span>
-                    </button>
+                    </motion.button>
                   );
                 })}
               </nav>
@@ -406,23 +417,29 @@ const MicaShell: React.FC = () => {
             </button>
           ) : null}
 
-          <div
-            key={isCinemaView ? 'cinema' : activeView}
-            className={isCinemaView ? 'h-full w-full' : 'max-w-[1220px] mx-auto space-y-5 mica-view-enter'}
-          >
-            {activeView === 'home' && <HomeView onQuickSearch={handleQuickSearch} />}
-            {activeView === 'search' && <SearchView initialQuery={quickSearchQuery} />}
-            {activeView === 'radio' && <RadioView />}
-            {activeView === 'shield' && <ShieldStreamView />}
-            {isCinemaView && <DesktopCinemaView />}
-            {(activeView === 'library' || activeView === 'jam') && <LibraryView />}
-            {activeView === 'settings' && <SettingsView />}
-            {!isCinemaView && activeView !== 'library' && activeView !== 'settings' ? (
-              <div className="pt-2 pb-20 md:pb-6">
-                <CreatorCrest variant="footer" />
-              </div>
-            ) : null}
-          </div>
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={isCinemaView ? 'cinema' : activeView}
+              initial={isCinemaView ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={isCinemaView ? undefined : { opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className={isCinemaView ? 'h-full w-full' : 'max-w-[1220px] mx-auto space-y-5'}
+            >
+              {activeView === 'home' && <HomeView onQuickSearch={handleQuickSearch} />}
+              {activeView === 'search' && <SearchView initialQuery={quickSearchQuery} />}
+              {activeView === 'radio' && <RadioView />}
+              {activeView === 'shield' && <ShieldStreamView />}
+              {isCinemaView && <DesktopCinemaView />}
+              {(activeView === 'library' || activeView === 'jam') && <LibraryView />}
+              {activeView === 'settings' && <SettingsView />}
+              {!isCinemaView && activeView !== 'library' && activeView !== 'settings' ? (
+                <div className="pt-2 pb-20 md:pb-6">
+                  <CreatorCrest variant="footer" />
+                </div>
+              ) : null}
+            </motion.div>
+          </AnimatePresence>
         </main>
 
         {!isVideoFullscreen ? <RightNowPlayingPanel /> : null}
