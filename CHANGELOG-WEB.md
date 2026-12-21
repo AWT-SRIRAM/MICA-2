@@ -2,6 +2,9 @@
 
 Simple, easy-to-read release notes for the MICA Web application (`https://mica-gateway.tgbsri2006.workers.dev`).
 
+## v1.2.30
+- **Categorized Compilation Cover Filters**: Added strict & title-guarded compilation regexes (decade/retro, anthologies, charts/seasonal, format collages) plus automatic mismatched `From "Movie"` cover replacement
+
 ## v1.2.29
 - **Framed PWA Icons**: Added the `#7DD3FC → #818CF8 → #F43F5E` gradient border ring to Web/PWA & Apple touch icons
 - **Zero-Shake Timeline & 60 FPS Video**: Locked timestamp widths with `tabular-nums`, switched seek fill to GPU `scaleX`, removed expensive blur/`borderRadius` keyframes, and lowered live-video glass blur
