@@ -2,6 +2,9 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
+## Unreleased (main)
+- **Automatic Movie OST Covers**: Automatically replaces compilation-collage covers (*Tamil on Repeat*, *Patriotic*, *Love Notes*, *The Indie Isai*) with official OST / single covers (max 3 concurrent lookups + negative cache)
+
 ## v1.2.27
 - **Separate Libraries per Username**: Switching sync usernames now loads only that account's songs instead of merging the previous username's library into it
 - **Better Movie OST Covers**: Penalized `on-repeat`, `Think Indie`, `patriotic`, and regional compilation albums/URLs so official movie covers win
