@@ -7,10 +7,13 @@ import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   const isDesktopBuild = Boolean(process.env.TAURI_ENV_PLATFORM);
+  const pkgJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')) as { version?: string };
+  const appVersion = pkgJson.version || '1.0.0';
 
   return {
     define: {
       __MICA_TARGET__: JSON.stringify(isDesktopBuild ? 'desktop' : 'web'),
+      __MICA_VERSION__: JSON.stringify(appVersion),
     },
     plugins: [
       react(),

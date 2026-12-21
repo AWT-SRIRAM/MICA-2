@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+
+declare const __MICA_VERSION__: string;
 import { ChevronDown, Cpu, Download, KeyRound, Lock, Palette, RefreshCw, Unlock, Upload } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import { platformAdapter } from '../platform/adapter';
@@ -565,7 +567,7 @@ export const SettingsView: React.FC = () => {
                   App Updates
                 </h2>
                 <p className="text-xs text-[var(--mica-text-secondary)] font-tabular">
-                  Current version v{updateInfo?.current_version || '1.2.4'}
+                  Current version v{updateInfo?.current_version || (typeof __MICA_VERSION__ !== 'undefined' ? __MICA_VERSION__ : '1.0.0')}
                 </p>
               </div>
             </div>
