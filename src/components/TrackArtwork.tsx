@@ -21,7 +21,7 @@ const DIRECT_CDN_HOSTS = [
 const ARTIST_PORTRAIT_FRAGMENTS = ['/artists/'];
 
 const COMPILATION_ARTWORK_PATTERN =
-  /(best[- ]of|patriotic|kollywood[- ]patriotic|on[- ]?repeat|repeat[- ]20|think[- ]?indie|indie[- ]?isai|love[- ]?notes|love[- ]?anthem|-anthems-|certified[- ]bangers|-bangers|this[- ]is[- ]|tamil[- ]classic|-classics|romantic[- ]songs|kollywood[- ]|tollywood[- ]|bollywood[- ]|mollywood[- ]|sandalwood[- ]|-(songs|hits)-202\d|super[- ]?hits|jukebox|non[- ]?stop|mashup|playlist|collection)/i;
+  /(best[- ]of|patriotic|kollywood[- ]patriotic|on[- ]?repeat|repeat[- ]20|think[- ]?indie|indie[- ]?isai|love[- ]?notes|love[- ]?anthem|-anthems-|certified[- ]bangers|-bangers|this[- ]is[- ]|tamil[- ]classic|-classics|romantic[- ]songs|-for[- ](you|u)|always[- ]with[- ]|relax[- ]is[- ]here|-is[- ]here|kollywood[- ]|tollywood[- ]|bollywood[- ]|mollywood[- ]|sandalwood[- ]|-(songs|hits)-202\d|super[- ]?hits|jukebox|non[- ]?stop|mashup|playlist|collection)/i;
 
 function isCompilationArtworkUrl(url?: string): boolean {
   if (!url) return false;
