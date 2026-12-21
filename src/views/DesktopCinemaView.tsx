@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { MICA_SPRINGS } from '../theme/micaMotion';
 import {
   Film,
   FolderPlus,
@@ -1638,14 +1640,21 @@ export const DesktopCinemaView: React.FC = () => {
               }`}
             >
               {/* Floating Popover 1: Unified Subtitles & Audio (Liquid Glass) */}
+              <AnimatePresence>
               {activePopover === 'subtitles-audio' ? (
-                <div
+                <motion.div
+                  key="popover-subtitles-audio"
                   data-mica-popover="true"
+                  initial={{ opacity: 0, scale: 0.88, y: 10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.92, y: 6 }}
+                  transition={MICA_SPRINGS.popover}
                   style={{
+                    transformOrigin: 'bottom right',
                     background:
-                      'linear-gradient(180deg, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0.05) 30%, rgba(18,20,28,0.88) 100%)',
+                      'linear-gradient(180deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.05) 30%, rgba(18,20,28,0.88) 100%)',
                   }}
-                  className="mica-menu-bloom origin-bottom-right absolute bottom-[calc(100%+10px)] right-16 z-40 w-72 max-h-[62vh] overflow-y-auto rounded-2xl backdrop-blur-2xl border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_20px_56px_rgba(0,0,0,0.75)] p-2 text-xs text-white"
+                  className="absolute bottom-[calc(100%+10px)] right-16 z-40 w-72 max-h-[62vh] overflow-y-auto rounded-2xl backdrop-blur-md border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.32),0_20px_56px_rgba(0,0,0,0.72)] p-2 text-xs text-white"
                 >
                   {subPopoverView === 'main' ? (
                     <div className="space-y-1">
@@ -2227,10 +2236,12 @@ export const DesktopCinemaView: React.FC = () => {
                       )}
                     </div>
                   )}
-                </div>
+                </motion.div>
               ) : null}
+              </AnimatePresence>
 
               {/* Floating Popover 2: Interactive Colorful Volume Pill */}
+              <AnimatePresence>
               {activePopover === 'volume' ? (() => {
                 const maxVol = useNativeMpv || useNativeVlc ? 2 : 1;
                 const currentVol = muted ? 0 : volume;
@@ -2258,13 +2269,19 @@ export const DesktopCinemaView: React.FC = () => {
                   }
                 };
                 return (
-                  <div
+                  <motion.div
+                    key="popover-volume"
                     data-mica-popover="true"
+                    initial={{ opacity: 0, scale: 0.88, y: 10 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.92, y: 6 }}
+                    transition={MICA_SPRINGS.popover}
                     style={{
+                      transformOrigin: 'bottom right',
                       background:
-                        'linear-gradient(180deg, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0.05) 35%, rgba(18,20,28,0.88) 100%)',
+                        'linear-gradient(180deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.05) 35%, rgba(18,20,28,0.88) 100%)',
                     }}
-                    className="mica-menu-bloom origin-bottom-right absolute bottom-[calc(100%+10px)] right-10 z-40 flex items-center gap-3 px-3.5 py-2.5 rounded-2xl backdrop-blur-2xl border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_20px_56px_rgba(0,0,0,0.75)] text-xs text-white"
+                    className="absolute bottom-[calc(100%+10px)] right-10 z-40 flex items-center gap-3 px-3.5 py-2.5 rounded-2xl backdrop-blur-md border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.32),0_20px_56px_rgba(0,0,0,0.72)] text-xs text-white"
                   >
                     <button
                       type="button"
@@ -2321,19 +2338,27 @@ export const DesktopCinemaView: React.FC = () => {
                     <span className="w-10 text-right font-semibold tabular-nums text-[11px] text-white/90">
                       {Math.round(currentVol * 100)}%
                     </span>
-                  </div>
+                  </motion.div>
                 );
               })() : null}
+              </AnimatePresence>
 
               {/* Floating Popover 3: More Menu (Liquid Glass) */}
+              <AnimatePresence>
               {activePopover === 'more' ? (
-                <div
+                <motion.div
+                  key="popover-more"
                   data-mica-popover="true"
+                  initial={{ opacity: 0, scale: 0.88, y: 10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.92, y: 6 }}
+                  transition={MICA_SPRINGS.popover}
                   style={{
+                    transformOrigin: 'bottom right',
                     background:
-                      'linear-gradient(180deg, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0.05) 30%, rgba(18,20,28,0.88) 100%)',
+                      'linear-gradient(180deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.05) 30%, rgba(18,20,28,0.88) 100%)',
                   }}
-                  className="mica-menu-bloom origin-bottom-right absolute bottom-[calc(100%+10px)] right-2 z-40 w-64 max-h-[62vh] overflow-y-auto rounded-2xl backdrop-blur-2xl border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_20px_56px_rgba(0,0,0,0.75)] p-2 text-xs text-white"
+                  className="absolute bottom-[calc(100%+10px)] right-2 z-40 w-64 max-h-[62vh] overflow-y-auto rounded-2xl backdrop-blur-md border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.32),0_20px_56px_rgba(0,0,0,0.72)] p-2 text-xs text-white"
                 >
                   {morePopoverView === 'main' ? (
                     <div className="space-y-0.5">
@@ -2650,8 +2675,9 @@ export const DesktopCinemaView: React.FC = () => {
                       </div>
                     </div>
                   )}
-                </div>
+                </motion.div>
               ) : null}
+              </AnimatePresence>
 
               {/* Full-Width Inline Scrubber Row (HH:MM:SS tabular-nums) */}
               <MicaSeekBar

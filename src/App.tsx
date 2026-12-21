@@ -420,10 +420,10 @@ const MicaShell: React.FC = () => {
           <AnimatePresence mode="wait">
             <motion.div
               key={isCinemaView ? 'cinema' : activeView}
-              initial={isCinemaView ? false : { opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={isCinemaView ? undefined : { opacity: 0, y: -6 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              initial={isCinemaView ? false : { opacity: 0, y: 12, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={isCinemaView ? undefined : { opacity: 0, y: -8, scale: 0.99 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 30, mass: 0.85 }}
               className={isCinemaView ? 'h-full w-full' : 'max-w-[1220px] mx-auto space-y-5'}
             >
               {activeView === 'home' && <HomeView onQuickSearch={handleQuickSearch} />}
