@@ -23,10 +23,33 @@ const ARTIST_PORTRAIT_FRAGMENTS = ['/artists/'];
 const COMPILATION_ARTWORK_PATTERN =
   /(best[- ]of|patriotic|kollywood[- ]patriotic|on[- ]?repeat|repeat[- ]20|think[- ]?indie|indie[- ]?isai|love[- ]?notes|love[- ]?anthem|-anthems-|certified[- ]bangers|-bangers|this[- ]is[- ]|tamil[- ]classic|-classics|romantic[- ]songs|-for[- ](you|u)|always[- ]with[- ]|relax[- ]is[- ]here|-is[- ]here|kollywood[- ]|tollywood[- ]|bollywood[- ]|mollywood[- ]|sandalwood[- ]|-(songs|hits)-202\d|super[- ]?hits|jukebox|non[- ]?stop|mashup|playlist|collection)/i;
 
+const STRICT_COMPILATION_REGEXES = [
+  /\b(70|80|90|2000)-?s\b|retro|evergreen|throwback|flashback|nostalgia|old-is-gold/i,
+  /best-of|hits-of|top-\d+|essentials|greatest-hits|anthology|collection|love-notes|indie-isai|magic-of|voice-of/i,
+  /(kollywood|tollywood|mollywood|bollywood|sandalwood)-|on-repeat|repeat-20|chartbusters|superhits|year-ender|patriotic|geethangal/i,
+  /jukebox|non-stop|megamix|various-artists|compilation|\bvol(ume)?-\d+\b/i,
+  /-(songs|hits|special|classics|melody|melodies|mix)-202\d/i,
+];
+
+const CONTEXTUAL_COMPILATION_WORDS = [
+  'romantic', 'melody', 'melodies', 'heartbreak', 'workout', 'vibes',
+  'soothing', 'monsoon', 'late-night', 'lofi', 'lo-fi', 'paattu',
+  'kadhal', 'classic', 'party', 'chill', 'valentine', 'tribute',
+];
+
+function isCompilationSlug(urlSlug: string, trackTitle = ''): boolean {
+  const slug = urlSlug.toLowerCase();
+  const title = trackTitle.toLowerCase();
+  if (STRICT_COMPILATION_REGEXES.some((re) => re.test(slug))) return true;
+  return CONTEXTUAL_COMPILATION_WORDS.some(
+    (word) => slug.includes(word) && (!title || !title.includes(word.replace(/-/g, ' ')))
+  );
+}
+
 function isCompilationArtworkUrl(url?: string, expectedTitle = ''): boolean {
   if (!url) return false;
   const lower = url.toLowerCase();
-  if (COMPILATION_ARTWORK_PATTERN.test(lower)) return true;
+  if (COMPILATION_ARTWORK_PATTERN.test(lower) || isCompilationSlug(lower, expectedTitle)) return true;
   if (expectedTitle) {
     const movie = extractMovieName(expectedTitle);
     if (movie.length >= 3) {
