@@ -2,6 +2,11 @@
 
 Simple, easy-to-read release notes for the MICA Web application (`https://mica-gateway.tgbsri2006.workers.dev`).
 
+## v1.2.32
+- Smoother gliding sidebar and page transitions
+- Fixed renamed playlists showing up twice
+- Added gradient border ring to the browser tab icon
+
 ## v1.2.30
 - Better official song cover matching
 

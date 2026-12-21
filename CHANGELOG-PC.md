@@ -2,6 +2,12 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
+## v1.2.32
+- Fixed scrolling down in Local Videos
+- Smoother gliding sidebar and page transitions
+- Fixed renamed playlists showing up twice
+- Added gradient border ring to the favicon
+
 ## v1.2.31
 - Smoother animations on Windows
 
