@@ -23,9 +23,18 @@ const ARTIST_PORTRAIT_FRAGMENTS = ['/artists/'];
 const COMPILATION_ARTWORK_PATTERN =
   /(best[- ]of|patriotic|kollywood[- ]patriotic|on[- ]?repeat|repeat[- ]20|think[- ]?indie|indie[- ]?isai|love[- ]?notes|love[- ]?anthem|-anthems-|certified[- ]bangers|-bangers|this[- ]is[- ]|tamil[- ]classic|-classics|romantic[- ]songs|-for[- ](you|u)|always[- ]with[- ]|relax[- ]is[- ]here|-is[- ]here|kollywood[- ]|tollywood[- ]|bollywood[- ]|mollywood[- ]|sandalwood[- ]|-(songs|hits)-202\d|super[- ]?hits|jukebox|non[- ]?stop|mashup|playlist|collection)/i;
 
-function isCompilationArtworkUrl(url?: string): boolean {
+function isCompilationArtworkUrl(url?: string, expectedTitle = ''): boolean {
   if (!url) return false;
-  return COMPILATION_ARTWORK_PATTERN.test(url.toLowerCase());
+  const lower = url.toLowerCase();
+  if (COMPILATION_ARTWORK_PATTERN.test(lower)) return true;
+  if (expectedTitle) {
+    const movie = extractMovieName(expectedTitle);
+    if (movie.length >= 3) {
+      const movieSlug = movie.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      if (movieSlug.length >= 3 && !lower.includes(movieSlug)) return true;
+    }
+  }
+  return false;
 }
 
 function extractMovieName(title: string): string {
@@ -235,7 +244,7 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
 
   // Self-heal missing OR compilation-collage artwork (e.g. Tamil on Repeat, Indie Isai, Love Notes, Patriotic)
   useEffect(() => {
-    const needsUpgrade = !candidate || isCompilationArtworkUrl(src);
+    const needsUpgrade = !candidate || isCompilationArtworkUrl(src, alt);
     if (!needsUpgrade || fetchedSrc || !alt || alt.length < 2) return;
     let cancelled = false;
     void lookupArtworkByTitle(alt, src).then((found) => {
