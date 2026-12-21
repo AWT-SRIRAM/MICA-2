@@ -28,14 +28,52 @@ function isCompilationArtworkUrl(url?: string): boolean {
   return COMPILATION_ARTWORK_PATTERN.test(url.toLowerCase());
 }
 
-function artworkScore(url?: string): number {
+function extractMovieName(title: string): string {
+  const m = title.match(/\(\s*from\s+["'“”‘’]*([^"'“”‘’)\]]+)["'“”‘’]*\s*\)/i);
+  return m?.[1]?.trim().toLowerCase() || '';
+}
+
+function extractReleaseYear(url?: string): number | null {
+  if (!url) return null;
+  const m = url.match(/-(19\d{2}|20\d{2})-/);
+  return m ? Number(m[1]) : null;
+}
+
+function cleanBaseTitle(title: string): string {
+  return title
+    .split(/[•·|]/)[0]
+    .replace(/\s*\(\s*from\s+[^)]*\)/gi, '')
+    .replace(/\s*\[\s*from\s+[^\]]*\]/gi, '')
+    .trim()
+    .toLowerCase();
+}
+
+function artworkScore(url?: string, expectedTitle = '', candidateAlbum = ''): number {
   if (!url) return -100;
   const lower = url.toLowerCase();
+  const albumLower = candidateAlbum.trim().toLowerCase();
   let score = 0;
   if (lower.includes('saavncdn.com') && lower.includes('500x500')) score += 35;
   else if (lower.includes('saavncdn.com')) score += 20;
   if (lower.includes('original-motion-picture') || lower.includes('soundtrack') || lower.includes('-from-')) score += 25;
   if (COMPILATION_ARTWORK_PATTERN.test(lower)) score -= 45;
+  if (expectedTitle) {
+    const movie = extractMovieName(expectedTitle);
+    if (movie.length >= 3) {
+      const movieSlug = movie.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      const matchesMovie = albumLower.includes(movie) || (movieSlug.length >= 3 && lower.includes(movieSlug));
+      score += matchesMovie ? 120 : -60;
+    }
+    const base = cleanBaseTitle(expectedTitle);
+    const baseSlug = base.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    if (base.length >= 4 && (albumLower === base || albumLower.startsWith(base) || (baseSlug.length >= 4 && lower.includes(`/${baseSlug}-`)))) {
+      score += 80;
+    }
+  }
+  const year = extractReleaseYear(url);
+  if (year && year >= 1950 && year <= 2030) {
+    score += Math.min(40, Math.max(0, 2030 - year)) * 2;
+  }
   return score;
 }
 
@@ -143,13 +181,23 @@ function lookupArtworkByTitle(title: string, currentUrl?: string): Promise<strin
   const task = acquireLookupSlot()
     .then(() => fetch(resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(clean)}&limit=6`)))
     .then((res) => (res.ok ? res.json() : null))
-    .then((data: { tracks?: Array<{ artworkUrl?: string; title?: string }> } | null) => {
+    .then((data: { tracks?: Array<{ artworkUrl?: string; title?: string; album?: string }> } | null) => {
       const tracks = (data?.tracks || []).filter((t) => t.artworkUrl && !isArtistPortraitUrl(t.artworkUrl));
-      const best = tracks.sort((a, b) => artworkScore(b.artworkUrl) - artworkScore(a.artworkUrl))[0];
+      const best = tracks.sort(
+        (a, b) =>
+          artworkScore(b.artworkUrl, title, b.album || '') -
+          artworkScore(a.artworkUrl, title, a.album || '')
+      )[0];
       const candidate = best?.artworkUrl || '';
-      const valid = candidate && !isCompilationArtworkUrl(candidate) && artworkScore(candidate) > artworkScore(currentUrl)
-        ? candidate
-        : '';
+      const base = cleanBaseTitle(title);
+      const alb = (best?.album || '').trim().toLowerCase();
+      const isSingleMatch = base.length >= 4 && (alb === base || alb.startsWith(base));
+      const valid =
+        candidate &&
+        (!isCompilationArtworkUrl(candidate) || isSingleMatch) &&
+        artworkScore(candidate, title, best?.album || '') > artworkScore(currentUrl, title, '')
+          ? candidate
+          : '';
       // Cache both positive and negative results to prevent repeat fetches on scroll
       titleArtworkCache.set(key, valid);
       return valid;
