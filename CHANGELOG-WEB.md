@@ -2,6 +2,11 @@
 
 Simple, easy-to-read release notes for the MICA Web application (`https://mica-gateway.tgbsri2006.workers.dev`).
 
+## v1.2.36
+- Fixed the *Add to playlist* popup hiding behind song rows
+- Boosted Expanded Music Player smoothness and fixed duplicate key warnings
+- Blocked *Romantic Hits*, *Blockbuster Hits/Pongal*, and *World Music Day* covers
+
 ## v1.2.35
 - Better YouTube Music movie poster covers
 - Blocked *romantic melody* and *violin/instrumental cover* thumbnails

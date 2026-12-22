@@ -2,6 +2,13 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
+## v1.2.36
+- Fixed color scatter around the video player back arrow and overlays
+- Smoother spring animations on the toast, volume, Subtitles, and 3-dots menus
+- Fixed the *Add to playlist* popup hiding behind song rows
+- Boosted Expanded Music Player smoothness and fixed duplicate key warnings
+- Blocked *Romantic Hits*, *Blockbuster Hits/Pongal*, and *World Music Day* covers
+
 ## v1.2.35
 - Better YouTube Music movie poster covers
 - Blocked *romantic melody* and *violin/instrumental cover* thumbnails
