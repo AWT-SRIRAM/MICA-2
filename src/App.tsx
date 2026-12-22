@@ -417,14 +417,14 @@ const MicaShell: React.FC = () => {
             </button>
           ) : null}
 
-          <AnimatePresence mode="wait">
+          <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={isCinemaView ? 'cinema' : activeView}
-              initial={isCinemaView ? false : { opacity: 0, y: 12, scale: 0.985 }}
+              initial={isCinemaView ? false : { opacity: 0, y: 8, scale: 0.992 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={isCinemaView ? undefined : { opacity: 0, y: -8, scale: 0.99 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 30, mass: 0.85 }}
-              className={isCinemaView ? 'h-full w-full' : 'max-w-[1220px] mx-auto space-y-5'}
+              exit={isCinemaView ? undefined : { opacity: 0, y: -4, transition: { duration: 0.1 } }}
+              transition={{ type: 'spring', stiffness: 420, damping: 34, mass: 0.7 }}
+              className={isCinemaView ? 'h-full w-full will-change-transform' : 'max-w-[1220px] mx-auto space-y-5 will-change-transform'}
             >
               {activeView === 'home' && <HomeView onQuickSearch={handleQuickSearch} />}
               {activeView === 'search' && <SearchView initialQuery={quickSearchQuery} />}

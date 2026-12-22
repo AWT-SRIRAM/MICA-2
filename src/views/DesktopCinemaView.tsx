@@ -2779,7 +2779,7 @@ export const DesktopCinemaView: React.FC = () => {
                       setActivePopover((p) => (p === 'subtitles-audio' ? 'none' : 'subtitles-audio'));
                     }}
                     title="Subtitles & Audio"
-                    className={`mica-no-touch-mark mica-press w-8 h-8 rounded-xl backdrop-blur-md border shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] flex items-center justify-center cursor-pointer transition-colors ${
+                    className={`mica-no-touch-mark mica-press w-8 h-8 rounded-xl border shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] flex items-center justify-center cursor-pointer transition-colors ${
                       activePopover === 'subtitles-audio'
                         ? 'bg-white/25 border-white/45 text-white'
                         : 'bg-white/[0.12] border-white/20 text-white/90 hover:bg-white/20'
@@ -2794,7 +2794,7 @@ export const DesktopCinemaView: React.FC = () => {
                       setActivePopover((p) => (p === 'volume' ? 'none' : 'volume'));
                     }}
                     title="Volume (Scroll Up/Down)"
-                    className={`mica-no-touch-mark mica-press w-8 h-8 rounded-xl backdrop-blur-md border shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] flex items-center justify-center cursor-pointer transition-colors ${
+                    className={`mica-no-touch-mark mica-press w-8 h-8 rounded-xl border shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] flex items-center justify-center cursor-pointer transition-colors ${
                       activePopover === 'volume'
                         ? 'bg-white/25 border-white/45 text-white'
                         : 'bg-white/[0.12] border-white/20 text-white/90 hover:bg-white/20'
@@ -2809,7 +2809,7 @@ export const DesktopCinemaView: React.FC = () => {
                       void toggleFullscreen();
                     }}
                     title="Fullscreen (F)"
-                    className="mica-no-touch-mark mica-press w-8 h-8 rounded-xl bg-white/[0.12] border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] backdrop-blur-md flex items-center justify-center text-white/90 hover:bg-white/20 cursor-pointer transition-colors"
+                    className="mica-no-touch-mark mica-press w-8 h-8 rounded-xl bg-white/[0.12] border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] flex items-center justify-center text-white/90 hover:bg-white/20 cursor-pointer transition-colors"
                   >
                     {isFullscreen ? <MicaFullscreenExitIcon size={17} /> : <MicaFullscreenIcon size={17} />}
                   </button>
@@ -2820,7 +2820,7 @@ export const DesktopCinemaView: React.FC = () => {
                       void togglePiP();
                     }}
                     title="Mini View / PiP (P)"
-                    className="mica-no-touch-mark mica-press w-8 h-8 rounded-xl bg-white/[0.12] border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] backdrop-blur-md flex items-center justify-center text-white/90 hover:bg-white/20 cursor-pointer transition-colors"
+                    className="mica-no-touch-mark mica-press w-8 h-8 rounded-xl bg-white/[0.12] border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] flex items-center justify-center text-white/90 hover:bg-white/20 cursor-pointer transition-colors"
                   >
                     <MicaPipIcon size={17} />
                   </button>
@@ -2832,7 +2832,7 @@ export const DesktopCinemaView: React.FC = () => {
                       setActivePopover((p) => (p === 'more' ? 'none' : 'more'));
                     }}
                     title="More"
-                    className={`mica-no-touch-mark mica-press w-8 h-8 rounded-xl backdrop-blur-md border shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] flex items-center justify-center cursor-pointer transition-colors ${
+                    className={`mica-no-touch-mark mica-press w-8 h-8 rounded-xl border shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] flex items-center justify-center cursor-pointer transition-colors ${
                       activePopover === 'more'
                         ? 'bg-white/25 border-white/45 text-white'
                         : 'bg-white/[0.12] border-white/20 text-white/90 hover:bg-white/20'
@@ -2862,7 +2862,7 @@ export const DesktopCinemaView: React.FC = () => {
                 key={v.id}
                 type="button"
                 onClick={() => void handleOpenVideo(v)}
-                className="group rounded-2xl mica-surface overflow-hidden text-left hover:border-[var(--mica-accent)]/60 transition-all flex flex-col cursor-pointer"
+                className="group rounded-2xl mica-surface overflow-hidden text-left hover:border-[var(--mica-accent)]/60 transition-colors flex flex-col cursor-pointer"
               >
                 <div className="relative aspect-video w-full bg-black/60 overflow-hidden">
                   {thumbUrl ? (
