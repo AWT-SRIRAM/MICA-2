@@ -658,6 +658,18 @@ html.mica-cinema-transparent .mica-dock {
   opacity: 1;
 }
 
+/* Off-screen row virtualization & scroll containment (WebView2 / Chromium) */
+.mica-scroll-pane {
+  overscroll-behavior-y: contain;
+  contain: layout style paint;
+}
+
+.mica-track-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 68px;
+  contain: layout style;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

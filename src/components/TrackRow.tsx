@@ -87,6 +87,8 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   return (
     <div
       className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-2xl mica-row-interactive ${
+        menuOpen ? '' : 'mica-track-row'
+      } ${
         isCurrent
           ? 'mica-selected-glass'
           : 'bg-[var(--mica-surface)]/70 border border-[var(--mica-border)] hover:bg-[var(--mica-surface-hover)] hover:border-[var(--mica-border-strong)]'

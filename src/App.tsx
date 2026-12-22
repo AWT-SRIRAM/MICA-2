@@ -403,7 +403,7 @@ const MicaShell: React.FC = () => {
               ? isVideoFullscreen
                 ? 'overflow-hidden p-0'
                 : 'overflow-hidden px-4 sm:px-6 pt-3 pb-2'
-              : 'overflow-y-auto px-4 sm:px-6 lg:px-8 pt-4'
+              : 'overflow-y-auto mica-scroll-pane px-4 sm:px-6 lg:px-8 pt-4'
           }`}
         >
           {autoplayMuted && !isVideoFullscreen ? (
