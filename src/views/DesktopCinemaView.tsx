@@ -1437,23 +1437,31 @@ export const DesktopCinemaView: React.FC = () => {
           }`}
         >
           {/* Non-blocking Top-Center Liquid Glass Feedback Pill */}
-          {feedbackToast ? (
-            <div
-              data-mica-overlay="true"
-              className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full overflow-hidden bg-[rgba(14,16,24,0.82)] backdrop-blur-md border border-white/20 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_8px_20px_rgba(0,0,0,0.42)]"
-            >
-              {feedbackToast}
-            </div>
-          ) : null}
+          <AnimatePresence>
+            {feedbackToast ? (
+              <motion.div
+                key={feedbackToast}
+                data-mica-overlay="true"
+                initial={{ opacity: 0, y: -10, scale: 0.92 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.94 }}
+                transition={MICA_SPRINGS.popover}
+                style={{ contain: 'paint layout', willChange: 'transform, opacity' }}
+                className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full overflow-hidden isolate bg-[rgba(14,16,24,0.86)] border border-white/20 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_8px_20px_rgba(0,0,0,0.42)]"
+              >
+                {feedbackToast}
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
 
           {/* Band 1: Floating Ultra-Minimal Windows 11 Media Player Top Scrim (← Back · MICA Logo) */}
           {!locked ? (
             <div
               data-mica-overlay={controlsVisible || activePopover !== 'none' ? 'true' : undefined}
-              className={`absolute top-3 left-3 z-30 h-10 px-3 rounded-full overflow-hidden isolate border border-white/20 flex items-center gap-2 transition-opacity duration-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_6px_18px_rgba(0,0,0,0.45)] backdrop-blur-md ${
+              className={`absolute top-3 left-3 z-30 h-10 px-3 rounded-full overflow-hidden isolate border border-white/20 flex items-center gap-2 transition-[opacity,transform] duration-250 ease-out shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_6px_18px_rgba(0,0,0,0.45)] backdrop-blur-md ${
                 !controlsVisible && isPlaying && activePopover === 'none'
-                  ? 'opacity-0 pointer-events-none'
-                  : 'opacity-100'
+                  ? 'opacity-0 -translate-y-2 pointer-events-none'
+                  : 'opacity-100 translate-y-0'
               }`}
               style={{
                 background: 'rgba(14, 16, 24, 0.78)',
@@ -1634,10 +1642,10 @@ export const DesktopCinemaView: React.FC = () => {
                 background:
                   'linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.06) 40%, rgba(16,18,26,0.68) 100%)',
               }}
-              className={`absolute bottom-3 inset-x-3 z-30 overflow-visible px-4 py-2.5 rounded-2xl backdrop-blur-md border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(255,255,255,0.06),0_12px_32px_rgba(0,0,0,0.52)] space-y-2 transition-opacity duration-200 ${
+              className={`absolute bottom-3 inset-x-3 z-30 overflow-visible px-4 py-2.5 rounded-2xl backdrop-blur-md border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(255,255,255,0.06),0_12px_32px_rgba(0,0,0,0.52)] space-y-2 transition-[opacity,transform] duration-250 ease-out ${
                 !controlsVisible && isPlaying && activePopover === 'none'
-                  ? 'opacity-0 pointer-events-none'
-                  : 'opacity-100'
+                  ? 'opacity-0 translate-y-2.5 pointer-events-none'
+                  : 'opacity-100 translate-y-0'
               }`}
             >
               {/* Floating Popover 1: Unified Subtitles & Audio (Liquid Glass) */}
@@ -2281,10 +2289,12 @@ export const DesktopCinemaView: React.FC = () => {
                     transition={MICA_SPRINGS.popover}
                     style={{
                       transformOrigin: 'bottom right',
+                      contain: 'paint layout',
+                      willChange: 'transform, opacity',
                       background:
-                        'linear-gradient(180deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.05) 35%, rgba(18,20,28,0.88) 100%)',
+                        'linear-gradient(180deg, rgba(28,31,42,0.92) 0%, rgba(16,18,26,0.94) 100%)',
                     }}
-                    className="absolute bottom-[calc(100%+10px)] right-10 z-40 flex items-center gap-3 px-3.5 py-2.5 rounded-2xl backdrop-blur-md border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.32),0_20px_56px_rgba(0,0,0,0.72)] text-xs text-white"
+                    className="absolute bottom-[calc(100%+10px)] right-10 z-40 flex items-center gap-3 px-3.5 py-2.5 rounded-2xl isolate border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_12px_28px_rgba(0,0,0,0.58)] text-xs text-white"
                   >
                     <button
                       type="button"
