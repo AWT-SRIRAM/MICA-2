@@ -1652,10 +1652,12 @@ export const DesktopCinemaView: React.FC = () => {
                   transition={MICA_SPRINGS.popover}
                   style={{
                     transformOrigin: 'bottom right',
+                    contain: 'paint layout',
+                    willChange: 'transform, opacity',
                     background:
-                      'linear-gradient(180deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.05) 30%, rgba(18,20,28,0.88) 100%)',
+                      'linear-gradient(180deg, rgba(28,31,42,0.92) 0%, rgba(16,18,26,0.94) 100%)',
                   }}
-                  className="absolute bottom-[calc(100%+10px)] right-16 z-40 w-72 max-h-[62vh] overflow-y-auto rounded-2xl backdrop-blur-md border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.32),0_20px_56px_rgba(0,0,0,0.72)] p-2 text-xs text-white"
+                  className="absolute bottom-[calc(100%+10px)] right-16 z-40 w-72 max-h-[62vh] overflow-y-auto isolate rounded-2xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_12px_28px_rgba(0,0,0,0.58)] p-2 text-xs text-white"
                 >
                   {subPopoverView === 'main' ? (
                     <div className="space-y-1">
@@ -2356,10 +2358,12 @@ export const DesktopCinemaView: React.FC = () => {
                   transition={MICA_SPRINGS.popover}
                   style={{
                     transformOrigin: 'bottom right',
+                    contain: 'paint layout',
+                    willChange: 'transform, opacity',
                     background:
-                      'linear-gradient(180deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.05) 30%, rgba(18,20,28,0.88) 100%)',
+                      'linear-gradient(180deg, rgba(28,31,42,0.92) 0%, rgba(16,18,26,0.94) 100%)',
                   }}
-                  className="absolute bottom-[calc(100%+10px)] right-2 z-40 w-64 max-h-[62vh] overflow-y-auto rounded-2xl backdrop-blur-md border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.32),0_20px_56px_rgba(0,0,0,0.72)] p-2 text-xs text-white"
+                  className="absolute bottom-[calc(100%+10px)] right-2 z-40 w-64 max-h-[62vh] overflow-y-auto isolate rounded-2xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_12px_28px_rgba(0,0,0,0.58)] p-2 text-xs text-white"
                 >
                   {morePopoverView === 'main' ? (
                     <div className="space-y-0.5">
