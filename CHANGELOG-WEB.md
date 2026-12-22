@@ -2,6 +2,10 @@
 
 Simple, easy-to-read release notes for the MICA Web application (`https://mica-gateway.tgbsri2006.workers.dev`).
 
+## v1.2.34
+- Much smoother animations and less lag across pages and menus
+- Faster tab switches
+
 ## v1.2.33
 - Added subtle depth zoom to page transitions
 

@@ -2,6 +2,10 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
+## v1.2.34
+- Much smoother animations and less lag across pages, menus, and the video player
+- Faster tab switches with sharper text on Windows scaling
+
 ## v1.2.33
 - Smooth spring open and close animations on video player menus
 - Added subtle depth zoom to page transitions
