@@ -50,7 +50,11 @@ function isCompilationArtworkUrl(url?: string, expectedTitle = ''): boolean {
   if (!url) return false;
   const lower = url.toLowerCase();
   if (COMPILATION_ARTWORK_PATTERN.test(lower) || isCompilationSlug(lower, expectedTitle)) return true;
-  if (expectedTitle) {
+  const isYtCdnUrl =
+    lower.includes('googleusercontent.com') ||
+    lower.includes('i.ytimg.com') ||
+    lower.includes('ggpht.com');
+  if (expectedTitle && !isYtCdnUrl) {
     const movie = extractMovieName(expectedTitle);
     if (movie.length >= 3) {
       const movieSlug = movie.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
