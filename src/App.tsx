@@ -424,7 +424,7 @@ const MicaShell: React.FC = () => {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={isCinemaView ? undefined : { opacity: 0, y: -4, transition: { duration: 0.1 } }}
               transition={{ type: 'spring', stiffness: 420, damping: 34, mass: 0.7 }}
-              className={isCinemaView ? 'h-full w-full will-change-transform' : 'max-w-[1220px] mx-auto space-y-5 will-change-transform'}
+              className={isCinemaView ? 'h-full w-full' : 'max-w-[1220px] mx-auto space-y-5'}
             >
               {activeView === 'home' && <HomeView onQuickSearch={handleQuickSearch} />}
               {activeView === 'search' && <SearchView initialQuery={quickSearchQuery} />}
