@@ -26,7 +26,7 @@ const COMPILATION_ARTWORK_PATTERN =
 const STRICT_COMPILATION_REGEXES = [
   /\b(70|80|90|2000)-?s\b|retro|evergreen|throwback|flashback|nostalgia|old-is-gold/i,
   /best-of|hits-of|top-\d+|essentials|greatest-hits|anthology|collection|love-notes|indie-isai|magic-of|voice-of/i,
-  /(kollywood|tollywood|mollywood|bollywood|sandalwood)-|on[-_ ]?repeat|repeat[-_ ]?20|chartbusters|superhits|year-ender|patriotic|geethangal|beat[-_ ]the[-_ ]heat|dance[-_ ]hits|namma[-_ ]pongal|summer[-_ ]hits|romantic[-_ ]?melod|(violin|flute|piano|guitar|instrumental)[-_ ]?cover|\b(pongal|diwali|christmas|new[-_ ]year)\b/i,
+  /(kollywood|tollywood|mollywood|bollywood|sandalwood)-|on[-_ ]?repeat|repeat[-_ ]?20|chartbusters|superhits|year-ender|patriotic|geethangal|beat[-_ ]the[-_ ]heat|dance[-_ ]hits|namma[-_ ]pongal|summer[-_ ]hits|romantic[-_ ]?melod|romantic[-_ ]?hits|blockbuster[-_ ]?hits|\bkollywood\b|(violin|flute|piano|guitar|instrumental)[-_ ]?cover|\b(pongal|diwali|christmas|new[-_ ]year)\b/i,
   /jukebox|non-stop|megamix|various-artists|compilation|\bvol(ume)?-\d+\b|hits[-_ ]songs/i,
   /-(songs|hits|special|classics|melody|melodies|mix)-202\d|202\d[-_ ](tamil|hindi|telugu|malayalam|kannada)[-_ ]/i,
 ];
