@@ -372,11 +372,11 @@ export const RightNowPlayingPanel: React.FC = () => {
                   Queue is empty.
                 </div>
               ) : (
-                queue.map((track) => {
+                queue.map((track, idx) => {
                   const active = currentTrack.id === track.id;
                   return (
                     <div
-                      key={track.id}
+                      key={`${track.id}-${idx}`}
                       className={`flex items-center gap-2.5 p-1.5 rounded-xl ${
                         active ? 'mica-selected-glass' : 'hover:bg-[var(--mica-surface-hover)]'
                       }`}

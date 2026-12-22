@@ -276,12 +276,12 @@ export const PlayerDrawers: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-1">
-                {queue.map((track) => {
+                {queue.map((track, idx) => {
                   const active = currentTrack?.id === track.id;
                   const isSwiping = swipingItemId === track.id;
                   return (
                     <div
-                      key={track.id}
+                      key={`${track.id}-${idx}`}
                       onTouchStart={(e) => {
                         if (active) return;
                         itemStartXRef.current = e.touches[0]?.clientX ?? null;

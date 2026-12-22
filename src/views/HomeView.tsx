@@ -794,12 +794,12 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
             </div>
           ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            {filteredPlaylists.map((pl) => {
+            {filteredPlaylists.map((pl, idx) => {
               const isLiked = likedOnlinePlaylistKeys.has(pl.key);
               const isSaving = savingOnlinePlaylistKeys.has(pl.key);
               return (
                 <div
-                  key={pl.id}
+                  key={`${pl.id}-${idx}`}
                   onClick={() => void handleOpenPlaylist(pl)}
                   role="button"
                   tabIndex={0}

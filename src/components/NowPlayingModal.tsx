@@ -545,7 +545,7 @@ export const NowPlayingModal: React.FC = () => {
         </div>
 
         {/* Desktop Right Stage (lg+ ONLY — Zero Lyrics or Extra Column on Mobile) */}
-        <div className="hidden lg:flex lg:flex-col h-[min(76vh,640px)] rounded-3xl bg-white/[0.06] border border-white/12 backdrop-blur-md overflow-hidden isolate">
+        <div className="hidden lg:flex lg:flex-col h-[min(76vh,640px)] rounded-3xl bg-white/[0.06] border border-white/12 overflow-hidden isolate">
           <div className="flex items-center gap-2 px-5 pt-4 pb-3 border-b border-white/10 shrink-0">
             <button
               type="button"
@@ -579,11 +579,11 @@ export const NowPlayingModal: React.FC = () => {
           >
             {rightTab === 'upnext' ? (
               upNextTracks.length > 0 ? (
-                upNextTracks.map((item) => {
+                upNextTracks.map((item, idx) => {
                   const itemFav = favoriteIds.has(item.id);
                   return (
                     <div
-                      key={item.id}
+                      key={`${item.id}-${idx}`}
                       role="button"
                       tabIndex={0}
                       onClick={() => playTrack(item, [item, ...upNextTracks])}
