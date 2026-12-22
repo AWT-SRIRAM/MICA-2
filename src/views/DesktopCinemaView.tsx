@@ -1450,13 +1450,15 @@ export const DesktopCinemaView: React.FC = () => {
           {!locked ? (
             <div
               data-mica-overlay={controlsVisible || activePopover !== 'none' ? 'true' : undefined}
-              className={`absolute top-3 left-3 z-30 h-10 px-3 rounded-full overflow-hidden border border-white/20 flex items-center gap-2 transition-opacity duration-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_6px_18px_rgba(0,0,0,0.45)] backdrop-blur-md ${
+              className={`absolute top-3 left-3 z-30 h-10 px-3 rounded-full overflow-hidden isolate border border-white/20 flex items-center gap-2 transition-opacity duration-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_6px_18px_rgba(0,0,0,0.45)] backdrop-blur-md ${
                 !controlsVisible && isPlaying && activePopover === 'none'
                   ? 'opacity-0 pointer-events-none'
                   : 'opacity-100'
               }`}
               style={{
                 background: 'rgba(14, 16, 24, 0.78)',
+                contain: 'paint layout',
+                clipPath: 'inset(0 round 9999px)',
               }}
             >
               <div className="flex items-center gap-1.5 min-w-0">
@@ -2710,7 +2712,7 @@ export const DesktopCinemaView: React.FC = () => {
                 </div>
 
                 {/* Center (5 Controls): Liquid Glass Pill */}
-                <div className="flex items-center justify-center gap-1 px-2 py-1 rounded-full bg-white/[0.10] backdrop-blur-xl border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_8px_24px_rgba(0,0,0,0.38)] shrink-0">
+                <div className="flex items-center justify-center gap-1 px-2 py-1 rounded-full overflow-hidden isolate bg-[rgba(22,24,34,0.72)] border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_6px_18px_rgba(0,0,0,0.42)] shrink-0">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -2740,7 +2742,7 @@ export const DesktopCinemaView: React.FC = () => {
                       togglePlayPause();
                     }}
                     title="Play / Pause (Space)"
-                    className="mica-no-touch-mark w-10 h-10 rounded-full bg-white/[0.20] hover:bg-white/[0.30] backdrop-blur-xl border border-white/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.5),0_6px_18px_rgba(0,0,0,0.35)] text-white flex items-center justify-center cursor-pointer transition-all active:scale-95"
+                    className="mica-no-touch-mark w-10 h-10 rounded-full overflow-hidden bg-white/[0.20] hover:bg-white/[0.30] border border-white/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_4px_12px_rgba(0,0,0,0.32)] text-white flex items-center justify-center cursor-pointer transition-[background-color,transform] active:scale-95"
                   >
                     {isPlaying ? <MicaPauseIcon size={18} /> : <MicaPlayIcon size={18} className="ml-0.5" />}
                   </button>
