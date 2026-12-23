@@ -2,6 +2,9 @@
 
 Simple, easy-to-read release notes for the MICA Web application (`https://mica-gateway.tgbsri2006.workers.dev`).
 
+## v1.2.41
+- Redesigned the **`← MICA`** back button into a single sleek, full-pill button with smooth hover and press feedback
+
 ## v1.2.40
 - Fixed video player menus overlapping when switching directly between them
 - Upgraded *Subtitles*, *Sound*, and *3-Dots* menus with smooth elastic spring animations

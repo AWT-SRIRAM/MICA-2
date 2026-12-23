@@ -2,6 +2,11 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
+## v1.2.41
+- Fixed the black box flash and lingering cutout on video player menus (*Subtitles*, *Sound*, *3-Dots*)
+- Stopped the video frame from slicing the top back pill and bottom player bar during fade-out
+- Redesigned the **`← MICA`** back button into a single sleek, full-pill button with smooth hover and press feedback
+
 ## v1.2.40
 - Fixed clipped borders and snapping when opening video player menus (*Subtitles*, *Sound*, *3-Dots*)
 - Fixed two video player menus overlapping when switching directly between them
