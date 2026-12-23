@@ -829,11 +829,12 @@ export const DesktopCinemaView: React.FC = () => {
         if (r.width <= 1 || r.height <= 1) return;
         const cssRadius = parseFloat(style.borderTopLeftRadius) || 0;
         const br = Math.round(Math.min(cssRadius, Math.min(r.width, r.height) / 2) * dpr);
+        const pad = isPopover ? Math.round(2 * dpr) : 0;
         cutouts.push({
-          x: Math.round(r.left * dpr) - vx,
-          y: Math.round(r.top * dpr) - vy,
-          w: Math.round(r.width * dpr),
-          h: Math.round(r.height * dpr),
+          x: Math.round(r.left * dpr) - vx - pad,
+          y: Math.round(r.top * dpr) - vy - pad,
+          w: Math.round(r.width * dpr) + pad * 2,
+          h: Math.round(r.height * dpr) + pad * 2,
           r: br,
         });
       });
@@ -1666,8 +1667,8 @@ export const DesktopCinemaView: React.FC = () => {
                   : 'opacity-100 translate-y-0'
               }`}
             >
-              {/* Floating Popover 1: Unified Subtitles & Audio (Liquid Glass) */}
-              <AnimatePresence>
+              {/* Floating Popovers (single AnimatePresence mode="wait" so two popovers NEVER overlap) */}
+              <AnimatePresence mode="wait">
               {activePopover === 'subtitles-audio' ? (
                 <motion.div
                   key="popover-subtitles-audio"
@@ -2266,10 +2267,8 @@ export const DesktopCinemaView: React.FC = () => {
                   )}
                 </motion.div>
               ) : null}
-              </AnimatePresence>
 
               {/* Floating Popover 2: Interactive Colorful Volume Pill */}
-              <AnimatePresence>
               {activePopover === 'volume' ? (() => {
                 const maxVol = useNativeMpv || useNativeVlc ? 2 : 1;
                 const currentVol = muted ? 0 : volume;
@@ -2370,10 +2369,8 @@ export const DesktopCinemaView: React.FC = () => {
                   </motion.div>
                 );
               })() : null}
-              </AnimatePresence>
 
               {/* Floating Popover 3: More Menu (Liquid Glass) */}
-              <AnimatePresence>
               {activePopover === 'more' ? (
                 <motion.div
                   key="popover-more"
