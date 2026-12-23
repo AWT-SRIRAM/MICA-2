@@ -1473,38 +1473,35 @@ export const DesktopCinemaView: React.FC = () => {
             ) : null}
           </AnimatePresence>
 
-          {/* Band 1: Floating Ultra-Minimal Windows 11 Media Player Top Scrim (← Back · MICA Logo) */}
+          {/* Band 1: Floating Minimal Back Pill (← MICA) — full-pill button with tactile hover */}
           {!locked ? (
-            <div
+            <button
+              type="button"
               data-mica-overlay={controlsVisible || activePopover !== 'none' ? 'true' : undefined}
-              className={`absolute top-3 left-3 z-30 h-10 px-3 rounded-full overflow-hidden isolate border border-white/20 flex items-center gap-2 transition-[opacity,transform] duration-250 ease-out shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_6px_18px_rgba(0,0,0,0.45)] ${
+              onClick={(e) => {
+                e.currentTarget.blur();
+                stopCinemaVideo();
+              }}
+              title="Back to Local Videos"
+              className={`group mica-no-touch-mark absolute top-3.5 left-3.5 z-30 h-9 pl-2.5 pr-3.5 rounded-full overflow-hidden isolate border border-white/18 hover:border-white/32 flex items-center gap-1.5 text-white/95 hover:text-white transition-[opacity,transform,background-color,border-color] duration-200 ease-out active:scale-95 cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_14px_rgba(0,0,0,0.38)] ${
                 !controlsVisible && isPlaying && activePopover === 'none'
                   ? 'opacity-0 -translate-y-2 pointer-events-none'
                   : 'opacity-100 translate-y-0'
               }`}
               style={{
-                background: 'rgba(14, 16, 24, 0.84)',
+                background: 'linear-gradient(180deg, rgba(24,27,38,0.88) 0%, rgba(12,14,22,0.92) 100%)',
                 contain: 'paint layout',
                 clipPath: 'inset(0 round 9999px)',
               }}
             >
-              <div className="flex items-center gap-1.5 min-w-0">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    stopCinemaVideo();
-                  }}
-                  title="Back to Local Videos"
-                  className="mica-no-touch-mark w-7 h-7 rounded-full flex items-center justify-center text-white/95 hover:bg-white/15 cursor-pointer"
-                >
-                  <MicaArrowBackIcon size={16} />
-                </button>
-                <div className="flex items-center text-white/95 pr-1">
-                  <span className="text-xs font-semibold tracking-wide">MICA</span>
-                </div>
-              </div>
-            </div>
+              <MicaArrowBackIcon
+                size={15}
+                className="shrink-0 transition-transform duration-150 ease-out group-hover:-translate-x-0.5"
+              />
+              <span className="text-[12px] font-semibold tracking-[0.06em] leading-none">
+                MICA
+              </span>
+            </button>
           ) : null}
 
           {/* Band 2: Full-Bleed Video Canvas */}
