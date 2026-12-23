@@ -182,8 +182,8 @@ export const PlayerDock: React.FC = () => {
         className="md:hidden mica-dock relative h-14 shrink-0 px-3 flex items-center justify-between gap-2 z-30 border-t border-[var(--mica-border)]"
       >
         <div
-          className="absolute top-0 left-0 h-[2px] bg-[var(--mica-accent)] transition-all duration-150 pointer-events-none"
-          style={{ width: `${isLive ? 100 : progressPct}%` }}
+          className="absolute top-0 left-0 h-[2px] w-full origin-left bg-[var(--mica-accent)] will-change-transform pointer-events-none"
+          style={{ transform: `scaleX(${isLive ? 1 : Math.max(0, Math.min(1, progressPct / 100))})` }}
         />
         {currentTrack ? (
           <>
