@@ -822,7 +822,9 @@ export const DesktopCinemaView: React.FC = () => {
       const cutouts: Array<{ x: number; y: number; w: number; h: number; r: number }> = [];
       els.forEach((node) => {
         const style = window.getComputedStyle(node);
-        if (style.opacity === '0' || style.display === 'none' || style.visibility === 'hidden') return;
+        if (style.display === 'none' || style.visibility === 'hidden') return;
+        const isPopover = node.getAttribute('data-mica-popover') === 'true';
+        if (!isPopover && style.opacity === '0') return;
         const r = node.getBoundingClientRect();
         if (r.width <= 1 || r.height <= 1) return;
         const cssRadius = parseFloat(style.borderTopLeftRadius) || 0;
@@ -870,17 +872,26 @@ export const DesktopCinemaView: React.FC = () => {
       });
     };
 
-    syncBounds();
-    const settle1 = window.setTimeout(syncBounds, 80);
-    const settle2 = window.setTimeout(syncBounds, 220);
+    // Drive SetWindowRgn cutouts per-frame during popover/controls enter & exit animations (~380ms)
+    // so the native Win32 libVLC window never snaps or clips the spring animation mid-flight.
+    let animRaf = 0;
+    const animStart = performance.now();
+    const animDurationMs = 380;
+    const stepAnim = () => {
+      syncBounds();
+      if (performance.now() - animStart < animDurationMs) {
+        animRaf = window.requestAnimationFrame(stepAnim);
+      }
+    };
+    animRaf = window.requestAnimationFrame(stepAnim);
+
     const ro = new ResizeObserver(syncBounds);
     if (vlcBoxRef.current) ro.observe(vlcBoxRef.current);
     window.addEventListener('resize', syncBounds);
     window.addEventListener('scroll', syncBounds, true);
 
     return () => {
-      window.clearTimeout(settle1);
-      window.clearTimeout(settle2);
+      if (animRaf) window.cancelAnimationFrame(animRaf);
       if (rafId) window.cancelAnimationFrame(rafId);
       ro.disconnect();
       window.removeEventListener('resize', syncBounds);
