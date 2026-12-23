@@ -216,8 +216,6 @@ body,
 
 .mica-surface-elevated {
   background-color: var(--mica-surface-elevated);
-  backdrop-filter: var(--mica-glass-blur);
-  -webkit-backdrop-filter: var(--mica-glass-blur);
   border: 1px solid var(--mica-border-strong);
   box-shadow: var(--mica-shadow);
 }
@@ -454,11 +452,9 @@ html.mica-cinema-transparent .mica-dock {
 @keyframes mica-art-breathe {
   0%, 100% {
     transform: scale(1);
-    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
   }
   50% {
     transform: scale(1.032);
-    box-shadow: 0 28px 80px rgba(56, 189, 248, 0.22);
   }
 }
 
@@ -532,17 +528,14 @@ html.mica-cinema-transparent .mica-dock {
 .mica-ios26-glass {
   background: linear-gradient(
     145deg,
-    rgba(28, 28, 34, 0.72) 0%,
-    rgba(16, 16, 20, 0.62) 100%
+    rgba(24, 24, 30, 0.90) 0%,
+    rgba(14, 14, 18, 0.86) 100%
   );
-  backdrop-filter: blur(12px) saturate(155%) brightness(1.04);
-  -webkit-backdrop-filter: blur(12px) saturate(155%) brightness(1.04);
   box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.42),
-    inset 0 -1px 1px rgba(255, 255, 255, 0.12),
-    inset 1px 0 1px rgba(140, 215, 255, 0.14),
-    0 12px 32px rgba(0, 0, 0, 0.38);
-  will-change: transform, opacity;
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.36),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.10),
+    inset 1px 0 1px rgba(140, 215, 255, 0.12),
+    0 12px 32px rgba(0, 0, 0, 0.42);
 }
 
 @keyframes mica-icon-morph {
@@ -563,8 +556,7 @@ html.mica-cinema-transparent .mica-dock {
 
 .mica-menu-bloom {
   transform-origin: 100% 0%;
-  animation: mica-menu-bloom 260ms var(--mica-spring-liquid) both;
-  will-change: transform, opacity;
+  animation: mica-menu-bloom 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .mica-icon-morph {
@@ -572,8 +564,7 @@ html.mica-cinema-transparent .mica-dock {
 }
 
 .mica-press {
-  transition: transform 220ms var(--mica-spring-jelly), opacity 160ms ease;
-  will-change: transform;
+  transition: transform 180ms var(--mica-spring-snappy), opacity 140ms ease;
 }
 
 .mica-press:active {
@@ -581,8 +572,7 @@ html.mica-cinema-transparent .mica-dock {
 }
 
 .mica-btn-hero {
-  transition: transform 240ms var(--mica-spring-jelly), background-color 180ms ease, box-shadow 220ms ease;
-  will-change: transform;
+  transition: transform 200ms var(--mica-spring-snappy), background-color 160ms ease;
 }
 
 .mica-btn-hero:hover:not(:disabled) {
@@ -594,8 +584,7 @@ html.mica-cinema-transparent .mica-dock {
 }
 
 .mica-row-interactive {
-  transition: transform 200ms var(--mica-spring-smooth), background-color 160ms ease, border-color 160ms ease;
-  will-change: transform;
+  transition: transform 160ms var(--mica-spring-smooth), background-color 140ms ease, border-color 140ms ease;
 }
 
 .mica-row-interactive:hover {
@@ -607,8 +596,7 @@ html.mica-cinema-transparent .mica-dock {
 }
 
 .mica-card-interactive {
-  transition: transform 240ms var(--mica-spring-smooth), box-shadow 240ms ease, border-color 180ms ease;
-  will-change: transform;
+  transition: transform 180ms var(--mica-spring-smooth), border-color 160ms ease;
 }
 
 .mica-card-interactive:hover {
@@ -626,12 +614,10 @@ html.mica-cinema-transparent .mica-dock {
 
 .mica-nav-item {
   position: relative;
-  transition: transform 220ms var(--mica-spring-liquid),
-    background-color 200ms ease,
-    border-color 200ms ease,
-    color 180ms ease,
-    box-shadow 220ms ease;
-  will-change: transform;
+  transition: transform 180ms var(--mica-spring-snappy),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
 }
 
 .mica-nav-item::before {
