@@ -615,7 +615,13 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
       </form>
 
       {/* 2. Monochrome-Icon Category Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 mica-no-scrollbar">
+      <div
+        className="flex items-center gap-2 overflow-x-auto pb-1 pr-6 mica-no-scrollbar"
+        style={{
+          maskImage: 'linear-gradient(to right, black 90%, transparent 100%)',
+          WebkitMaskImage: 'linear-gradient(to right, black 90%, transparent 100%)',
+        }}
+      >
         {MICA_PILLS.map(({ id, label, icon: Icon }) => {
           const active = activePill === id;
           return (
@@ -883,7 +889,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
         onClick={() => void playRandomTamilSong()}
         aria-label="Play random Tamil song"
         title="Random Tamil Song"
-        className={`fixed bottom-32 md:bottom-6 z-20 w-12 h-12 rounded-full mica-surface-elevated border border-[var(--mica-border-strong)] flex items-center justify-center text-[var(--mica-accent)] shadow-xl hover:scale-105 active:scale-95 transition-all cursor-pointer ${
+        className={`fixed bottom-32 md:bottom-24 z-20 w-12 h-12 rounded-full mica-surface-elevated border border-[var(--mica-border-strong)] flex items-center justify-center text-[var(--mica-accent)] shadow-xl hover:scale-105 active:scale-95 transition-[transform,right] duration-200 cursor-pointer ${
           rightPanelOpen && currentTrack
             ? 'right-5 md:right-[364px] xl:right-[384px]'
             : 'right-5'

@@ -136,9 +136,9 @@ export const RightNowPlayingPanel: React.FC = () => {
       </div>
 
       {/* Scrollable Mobile-Display Player Stack */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
         {/* Static Crisp Square Cover Art (No Breathing) */}
-        <div className="relative aspect-square w-full max-w-[260px] mx-auto rounded-2xl overflow-hidden border border-[var(--mica-border-strong)] bg-[var(--mica-surface)] shadow-xl">
+        <div className="relative aspect-square w-full max-w-[210px] mx-auto rounded-2xl overflow-hidden border border-[var(--mica-border-strong)] bg-[var(--mica-surface)] shadow-xl">
           <TrackArtwork
             src={currentTrack.artworkUrl}
             trackId={currentTrack.id}
