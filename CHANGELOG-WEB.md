@@ -2,6 +2,10 @@
 
 Simple, easy-to-read release notes for the MICA Web application (`https://mica-gateway.tgbsri2006.workers.dev`).
 
+## v1.2.39
+- Much smoother animations by removing heavy menu blur and extra GPU layers
+- Added bouncy spring open animations and hover feedback on menus, sections, and buttons
+
 ## v1.2.38
 - Smoother mini-player progress bar updates
 - Blocked social media, *Feelings Pop Songs*, *Tamil Love Vibes*, and *Pop Remix* collage covers

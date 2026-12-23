@@ -2,6 +2,12 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
+## v1.2.39
+- Much smoother 60 FPS animations by removing heavy menu blur and extra GPU layers
+- Added bouncy spring open animations and hover slide feedback on 3-dots menus
+- Added staggered section entrance animations when switching tabs
+- Added spring tilt and press animations on sidebar icons and buttons
+
 ## v1.2.38
 - Smoother mini-player progress bar updates
 - Blocked social media, *Feelings Pop Songs*, *Tamil Love Vibes*, and *Pop Remix* collage covers
