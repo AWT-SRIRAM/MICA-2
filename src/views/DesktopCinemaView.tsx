@@ -1661,18 +1661,17 @@ export const DesktopCinemaView: React.FC = () => {
                 <motion.div
                   key="popover-subtitles-audio"
                   data-mica-popover="true"
-                  initial={{ opacity: 0, scale: 0.88, y: 10 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.92, y: 6 }}
+                  initial={{ opacity: 0, scale: 0.80, y: 18, rotate: -1 }}
+                  animate={{ opacity: 1, scale: 1, y: 0, rotate: 0 }}
+                  exit={{ opacity: 0, scale: 0.88, y: 12, transition: { duration: 0.14, ease: [0.32, 0.72, 0, 1] } }}
                   transition={MICA_SPRINGS.popover}
                   style={{
-                    transformOrigin: 'bottom right',
+                    transformOrigin: '80% 100%',
                     contain: 'paint layout',
-                    willChange: 'transform, opacity',
                     background:
-                      'linear-gradient(180deg, rgba(28,31,42,0.92) 0%, rgba(16,18,26,0.94) 100%)',
+                      'linear-gradient(180deg, rgba(28,31,42,0.94) 0%, rgba(15,17,24,0.96) 100%)',
                   }}
-                  className="absolute bottom-[calc(100%+10px)] right-16 z-40 w-72 max-h-[62vh] overflow-y-auto isolate rounded-2xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_12px_28px_rgba(0,0,0,0.58)] p-2 text-xs text-white"
+                  className="mica-popover-items absolute bottom-[calc(100%+10px)] right-16 z-40 w-72 max-h-[62vh] overflow-y-auto isolate rounded-2xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_16px_36px_rgba(0,0,0,0.62)] p-2 text-xs text-white"
                 >
                   {subPopoverView === 'main' ? (
                     <div className="space-y-1">
@@ -2290,18 +2289,17 @@ export const DesktopCinemaView: React.FC = () => {
                   <motion.div
                     key="popover-volume"
                     data-mica-popover="true"
-                    initial={{ opacity: 0, scale: 0.88, y: 10 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.92, y: 6 }}
+                    initial={{ opacity: 0, scaleX: 0.68, scaleY: 0.84, y: 14 }}
+                    animate={{ opacity: 1, scaleX: 1, scaleY: 1, y: 0 }}
+                    exit={{ opacity: 0, scaleX: 0.78, scaleY: 0.9, y: 10, transition: { duration: 0.13, ease: [0.32, 0.72, 0, 1] } }}
                     transition={MICA_SPRINGS.popover}
                     style={{
-                      transformOrigin: 'bottom right',
+                      transformOrigin: 'bottom center',
                       contain: 'paint layout',
-                      willChange: 'transform, opacity',
                       background:
-                        'linear-gradient(180deg, rgba(28,31,42,0.92) 0%, rgba(16,18,26,0.94) 100%)',
+                        'linear-gradient(180deg, rgba(28,31,42,0.94) 0%, rgba(15,17,24,0.96) 100%)',
                     }}
-                    className="absolute bottom-[calc(100%+10px)] right-10 z-40 flex items-center gap-3 px-3.5 py-2.5 rounded-2xl isolate border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_12px_28px_rgba(0,0,0,0.58)] text-xs text-white"
+                    className="absolute bottom-[calc(100%+10px)] right-10 z-40 flex items-center gap-3 px-3.5 py-2.5 rounded-2xl isolate border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_16px_36px_rgba(0,0,0,0.62)] text-xs text-white"
                   >
                     <button
                       type="button"
@@ -2369,18 +2367,17 @@ export const DesktopCinemaView: React.FC = () => {
                 <motion.div
                   key="popover-more"
                   data-mica-popover="true"
-                  initial={{ opacity: 0, scale: 0.88, y: 10 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.92, y: 6 }}
+                  initial={{ opacity: 0, scale: 0.78, y: 16, rotate: 1 }}
+                  animate={{ opacity: 1, scale: 1, y: 0, rotate: 0 }}
+                  exit={{ opacity: 0, scale: 0.86, y: 10, transition: { duration: 0.14, ease: [0.32, 0.72, 0, 1] } }}
                   transition={MICA_SPRINGS.popover}
                   style={{
-                    transformOrigin: 'bottom right',
+                    transformOrigin: '92% 100%',
                     contain: 'paint layout',
-                    willChange: 'transform, opacity',
                     background:
-                      'linear-gradient(180deg, rgba(28,31,42,0.92) 0%, rgba(16,18,26,0.94) 100%)',
+                      'linear-gradient(180deg, rgba(28,31,42,0.94) 0%, rgba(15,17,24,0.96) 100%)',
                   }}
-                  className="absolute bottom-[calc(100%+10px)] right-2 z-40 w-64 max-h-[62vh] overflow-y-auto isolate rounded-2xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_12px_28px_rgba(0,0,0,0.58)] p-2 text-xs text-white"
+                  className="mica-popover-items absolute bottom-[calc(100%+10px)] right-2 z-40 w-64 max-h-[62vh] overflow-y-auto isolate rounded-2xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_16px_36px_rgba(0,0,0,0.62)] p-2 text-xs text-white"
                 >
                   {morePopoverView === 'main' ? (
                     <div className="space-y-0.5">

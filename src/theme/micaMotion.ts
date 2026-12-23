@@ -8,8 +8,10 @@ export const MICA_SPRINGS = {
   sheetExpand: { type: 'spring', stiffness: 340, damping: 32, mass: 0.95 } as Transition,
   /** Tactile press compression on buttons and track cards */
   press: { type: 'spring', stiffness: 520, damping: 28, mass: 0.6 } as Transition,
-  /** 3-dots overflow menu container */
-  popover: { type: 'spring', stiffness: 460, damping: 32, mass: 0.7 } as Transition,
+  /** 3-dots / Subtitle / Sound overflow menu container (silky iOS 26 / OriginOS 7 elastic bounce) */
+  popover: { type: 'spring', stiffness: 390, damping: 24, mass: 0.68 } as Transition,
+  /** Snappy submenu slide transition inside video player popovers */
+  submenu: { type: 'spring', stiffness: 420, damping: 30, mass: 0.62 } as Transition,
 };
 
 /** Staggered menu container + item variants (3-dots & context menus) */

@@ -604,15 +604,18 @@ html.mica-cinema-transparent .mica-dock {
   animation: mica-menu-bloom 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.mica-menu-bloom button {
+.mica-menu-bloom button,
+.mica-popover-items button {
   transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background-color 120ms ease;
 }
 
-.mica-menu-bloom button:hover {
+.mica-menu-bloom button:hover,
+.mica-popover-items button:hover {
   transform: translate3d(3px, 0, 0);
 }
 
-.mica-menu-bloom button:active {
+.mica-menu-bloom button:active,
+.mica-popover-items button:active {
   transform: scale(0.97);
 }
 
