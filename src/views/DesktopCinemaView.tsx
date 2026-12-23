@@ -631,12 +631,18 @@ export const DesktopCinemaView: React.FC = () => {
     if (!useNativeMpv || !activeVideo) return;
     let unlisten: (() => void) | null = null;
     const videoId = activeVideo.id;
+    let lastTimeUiMs = 0;
 
     void mpvClient
       .observe((name, data) => {
         if (name === 'pause') setIsPlaying(!data);
         else if (name === 'time-pos' && typeof data === 'number') {
-          setCurrentTime(data);
+          // Throttle React state updates to ~4 Hz so high-frequency IPC never chokes animations/popovers
+          const nowMs = performance.now();
+          if (nowMs - lastTimeUiMs >= 250) {
+            lastTimeUiMs = nowMs;
+            setCurrentTime(data);
+          }
           if (Math.abs(data - lastSavedResumeRef.current) >= 5) {
             lastSavedResumeRef.current = data;
             void saveResumePosition(videoId, data);
@@ -1458,13 +1464,13 @@ export const DesktopCinemaView: React.FC = () => {
           {!locked ? (
             <div
               data-mica-overlay={controlsVisible || activePopover !== 'none' ? 'true' : undefined}
-              className={`absolute top-3 left-3 z-30 h-10 px-3 rounded-full overflow-hidden isolate border border-white/20 flex items-center gap-2 transition-[opacity,transform] duration-250 ease-out shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_6px_18px_rgba(0,0,0,0.45)] backdrop-blur-md ${
+              className={`absolute top-3 left-3 z-30 h-10 px-3 rounded-full overflow-hidden isolate border border-white/20 flex items-center gap-2 transition-[opacity,transform] duration-250 ease-out shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_6px_18px_rgba(0,0,0,0.45)] ${
                 !controlsVisible && isPlaying && activePopover === 'none'
                   ? 'opacity-0 -translate-y-2 pointer-events-none'
                   : 'opacity-100 translate-y-0'
               }`}
               style={{
-                background: 'rgba(14, 16, 24, 0.78)',
+                background: 'rgba(14, 16, 24, 0.84)',
                 contain: 'paint layout',
                 clipPath: 'inset(0 round 9999px)',
               }}
@@ -1640,9 +1646,10 @@ export const DesktopCinemaView: React.FC = () => {
               onClick={(e) => e.stopPropagation()}
               style={{
                 background:
-                  'linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.06) 40%, rgba(16,18,26,0.68) 100%)',
+                  'linear-gradient(180deg, rgba(26,29,40,0.84) 0%, rgba(14,16,24,0.90) 100%)',
+                contain: 'layout style',
               }}
-              className={`absolute bottom-3 inset-x-3 z-30 overflow-visible px-4 py-2.5 rounded-2xl backdrop-blur-md border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(255,255,255,0.06),0_12px_32px_rgba(0,0,0,0.52)] space-y-2 transition-[opacity,transform] duration-250 ease-out ${
+              className={`absolute bottom-3 inset-x-3 z-30 overflow-visible px-4 py-2.5 rounded-2xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.50)] space-y-2 transition-[opacity,transform] duration-250 ease-out ${
                 !controlsVisible && isPlaying && activePopover === 'none'
                   ? 'opacity-0 translate-y-2.5 pointer-events-none'
                   : 'opacity-100 translate-y-0'

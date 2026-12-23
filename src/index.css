@@ -230,17 +230,20 @@ body,
 
 .mica-sidebar {
   background-color: var(--mica-sidebar);
-  backdrop-filter: var(--mica-glass-blur);
-  -webkit-backdrop-filter: var(--mica-glass-blur);
   border-right: 1px solid var(--mica-border);
 }
 
 .mica-dock {
   background-color: var(--mica-dock);
-  backdrop-filter: var(--mica-glass-blur);
-  -webkit-backdrop-filter: var(--mica-glass-blur);
   border-top: 1px solid var(--mica-border);
   box-shadow: inset 0 1px 0 0 var(--mica-specular-top);
+}
+
+@media (max-width: 767px) {
+  .mica-dock {
+    backdrop-filter: var(--mica-glass-blur);
+    -webkit-backdrop-filter: var(--mica-glass-blur);
+  }
 }
 
 .font-display {
