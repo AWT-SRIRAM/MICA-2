@@ -2,6 +2,12 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
+## v1.2.37
+- Smoother video playback with less timeline stutter
+- Removed heavy background blur on video, sidebar, and dock for higher FPS
+- Cleaner fade edge on mood pills and better floating button spacing
+- Adjusted right-panel cover size so playback controls fit cleanly at smaller window heights
+
 ## v1.2.36
 - Fixed color scatter around the video player back arrow and overlays
 - Smoother spring animations on the toast, volume, Subtitles, and 3-dots menus
