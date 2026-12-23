@@ -2,6 +2,10 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
+## v1.2.38
+- Smoother mini-player progress bar updates
+- Blocked social media, *Feelings Pop Songs*, *Tamil Love Vibes*, and *Pop Remix* collage covers
+
 ## v1.2.37
 - Smoother video playback with less timeline stutter
 - Removed heavy background blur on video, sidebar, and dock for higher FPS

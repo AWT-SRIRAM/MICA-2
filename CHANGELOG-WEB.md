@@ -2,6 +2,10 @@
 
 Simple, easy-to-read release notes for the MICA Web application (`https://mica-gateway.tgbsri2006.workers.dev`).
 
+## v1.2.38
+- Smoother mini-player progress bar updates
+- Blocked social media, *Feelings Pop Songs*, *Tamil Love Vibes*, and *Pop Remix* collage covers
+
 ## v1.2.37
 - Cleaner fade edge on mood pills and better floating button spacing
 - Adjusted right-panel cover size so playback controls fit cleanly at smaller window heights
