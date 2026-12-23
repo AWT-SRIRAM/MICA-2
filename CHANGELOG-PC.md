@@ -2,6 +2,11 @@
 
 Simple, easy-to-read release notes for the MICA Windows Desktop (`mica-desktop`) application.
 
+## v1.2.40
+- Fixed clipped borders and snapping when opening video player menus (*Subtitles*, *Sound*, *3-Dots*)
+- Fixed two video player menus overlapping when switching directly between them
+- Upgraded *Subtitles*, *Sound*, and *3-Dots* menus with smooth elastic spring animations and hover slides
+
 ## v1.2.39
 - Much smoother 60 FPS animations by removing heavy menu blur and extra GPU layers
 - Added bouncy spring open animations and hover slide feedback on 3-dots menus
