@@ -1477,13 +1477,13 @@ export const DesktopCinemaView: React.FC = () => {
           {!locked ? (
             <button
               type="button"
-              data-mica-overlay={controlsVisible || activePopover !== 'none' ? 'true' : undefined}
+              data-mica-overlay="true"
               onClick={(e) => {
                 e.currentTarget.blur();
                 stopCinemaVideo();
               }}
               title="Back to Local Videos"
-              className={`group mica-no-touch-mark absolute top-3.5 left-3.5 z-30 h-9 pl-2.5 pr-3.5 rounded-full overflow-hidden isolate border border-white/18 hover:border-white/32 flex items-center gap-1.5 text-white/95 hover:text-white transition-[opacity,transform,background-color,border-color] duration-200 ease-out active:scale-95 cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_14px_rgba(0,0,0,0.38)] ${
+              className={`group mica-no-touch-mark absolute top-5 left-5 z-30 h-9 pl-2.5 pr-3.5 rounded-full overflow-hidden isolate border border-white/18 hover:border-white/32 flex items-center gap-1.5 text-white/95 hover:text-white transition-[opacity,transform,background-color,border-color] duration-200 ease-out active:scale-95 cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_14px_rgba(0,0,0,0.38)] ${
                 !controlsVisible && isPlaying && activePopover === 'none'
                   ? 'opacity-0 -translate-y-2 pointer-events-none'
                   : 'opacity-100 translate-y-0'
@@ -1652,7 +1652,7 @@ export const DesktopCinemaView: React.FC = () => {
           {/* Band 3: Floating Liquid Glass Bottom Dock + Popovers */}
           {!locked ? (
             <div
-              data-mica-overlay={controlsVisible || activePopover !== 'none' ? 'true' : undefined}
+              data-mica-overlay="true"
               onClick={(e) => e.stopPropagation()}
               style={{
                 background:
