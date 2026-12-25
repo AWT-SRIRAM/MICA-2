@@ -883,20 +883,18 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
         </section>
       ) : null}
 
-      {/* Floating Monochrome Dice FAB (Random Tamil Song) */}
-      <button
-        type="button"
-        onClick={() => void playRandomTamilSong()}
-        aria-label="Play random Tamil song"
-        title="Random Tamil Song"
-        className={`fixed bottom-32 md:bottom-24 z-20 w-12 h-12 rounded-full mica-surface-elevated border border-[var(--mica-border-strong)] flex items-center justify-center text-[var(--mica-accent)] shadow-xl hover:scale-105 active:scale-95 transition-[transform,right] duration-200 cursor-pointer ${
-          rightPanelOpen && currentTrack
-            ? 'right-5 md:right-[364px] xl:right-[384px]'
-            : 'right-5'
-        }`}
-      >
-        <MicaDiceShuffleIcon className="w-5 h-5" />
-      </button>
+      {/* Floating Monochrome Dice FAB (hidden when Right Now Playing panel is open, since panel & dock already have Dice) */}
+      {!(rightPanelOpen && currentTrack) && (
+        <button
+          type="button"
+          onClick={() => void playRandomTamilSong()}
+          aria-label="Play random Tamil song"
+          title="Random Tamil Song"
+          className="fixed bottom-32 md:bottom-24 right-5 z-20 w-12 h-12 rounded-full mica-surface-elevated border border-[var(--mica-border-strong)] flex items-center justify-center text-[var(--mica-accent)] shadow-xl hover:scale-105 active:scale-95 transition-transform duration-200 cursor-pointer"
+        >
+          <MicaDiceShuffleIcon className="w-5 h-5" />
+        </button>
+      )}
     </div>
   );
 };
