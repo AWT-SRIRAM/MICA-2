@@ -899,7 +899,7 @@ export const DesktopCinemaView: React.FC = () => {
       window.removeEventListener('resize', syncBounds);
       window.removeEventListener('scroll', syncBounds, true);
     };
-  }, [activePopover, activeVideo, controlsVisible, isFullscreen, isVideoFullscreen, locked, subPopoverView, onlineSubDropdownOpen, morePopoverView, useNativeVlc]);
+  }, [activePopover, activeVideo, controlsVisible, feedbackToast, isFullscreen, isVideoFullscreen, locked, subPopoverView, onlineSubDropdownOpen, morePopoverView, useNativeVlc]);
 
   const togglePlayPause = useCallback(() => {
     if (useNativeMpv) {

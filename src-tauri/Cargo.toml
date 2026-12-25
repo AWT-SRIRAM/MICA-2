@@ -1,6 +1,6 @@
 [package]
 name = "mica-desktop"
-version = "1.2.41"
+version = "1.2.42"
 description = "MICA Windows 10/11 Desktop Media Player (Tauri v2 + Rust + libmpv + SQLite + SMTC + Shield WebView2)"
 authors = ["Sriram S <AWT-SRIRAM>"]
 license = "MIT"
@@ -42,3 +42,11 @@ windows = { version = "0.58", features = ["Win32_Foundation", "Win32_UI_WindowsA
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 native-libmpv = []
+
+# R8-equivalent Rust release optimizations: smaller binary, leaner RAM, faster startup
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
