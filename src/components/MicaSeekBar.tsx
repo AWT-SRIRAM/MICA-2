@@ -183,13 +183,19 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
       {hoverPct !== null && safeDuration > 0 && (
         <div
           style={{ left: `${hoverPct * 100}%` }}
-          className="hidden md:block absolute bottom-full mb-2.5 -translate-x-1/2 z-50 px-2 py-1 rounded-md bg-black/90 text-white text-[11px] font-medium tabular-nums pointer-events-none whitespace-nowrap shadow-lg border border-white/20"
+          className="hidden md:block absolute bottom-full mb-2.5 -translate-x-1/2 z-50 px-2.5 py-1 rounded-full bg-[rgba(12,16,28,0.72)] backdrop-blur-md text-white text-[11px] font-medium tabular-nums pointer-events-none whitespace-nowrap shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_8px_20px_rgba(0,0,0,0.45)] border border-white/22"
         >
           {formatTime(hoverPct * safeDuration, formatMode)}
         </div>
       )}
 
-      <div className={`relative w-full h-[4px] rounded-full overflow-visible ${cinemaAccent ? 'bg-white/25' : 'bg-[var(--mica-seek-rail)]'}`}>
+      <div
+        className={`relative w-full rounded-full overflow-visible transition-[height,background-color] duration-150 ${
+          cinemaAccent
+            ? 'h-[5px] group-hover:h-[7px] bg-white/15 backdrop-blur-sm border border-white/14 shadow-[inset_0_1px_2px_rgba(0,0,0,0.38)]'
+            : 'h-[4px] bg-[var(--mica-seek-rail)]'
+        }`}
+      >
         {aPct !== null && bPct !== null && bPct > aPct ? (
           <div
             style={{ left: `${aPct}%`, width: `${bPct - aPct}%` }}
@@ -199,7 +205,10 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
         <div
           style={{
             transform: `scaleX(${Math.max(0, Math.min(1, progressPct / 100))})`,
-            background: cinemaAccent ? 'linear-gradient(90deg, #f97316 0%, #fb7185 100%)' : undefined,
+            background: cinemaAccent
+              ? 'linear-gradient(90deg, var(--mica-accent, #38bdf8) 0%, #60a5fa 55%, #a5f3fc 100%)'
+              : undefined,
+            boxShadow: cinemaAccent ? '0 0 10px rgba(56, 189, 248, 0.5)' : undefined,
           }}
           className={`h-full w-full origin-left will-change-transform rounded-full ${cinemaAccent ? '' : 'bg-[var(--mica-seek-fill)]'}`}
         />
@@ -217,9 +226,9 @@ export const MicaSeekBar: React.FC<MicaSeekBarProps> = ({
         ) : null}
         <div
           style={{ left: `${progressPct}%` }}
-          className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[13px] h-[13px] rounded-full pointer-events-none ${
+          className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[13px] h-[13px] rounded-full pointer-events-none transition-transform duration-150 ${
             cinemaAccent
-              ? 'bg-[#f97316] ring-2 ring-white/85 shadow-[0_0_10px_rgba(249,115,22,0.75)]'
+              ? 'bg-white/95 ring-2 ring-[var(--mica-accent,#38bdf8)]/80 shadow-[0_0_12px_rgba(56,189,248,0.68)] group-hover:scale-110'
               : 'bg-white border-[1.5px] border-[var(--mica-accent)] shadow-sm'
           }`}
         />
