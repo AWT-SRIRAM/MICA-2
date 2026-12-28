@@ -38,11 +38,18 @@ const TAMIL_SIGNAL_PATTERN =
   /\b(tamil|kollywood|anirudh|a\.?\s*r\.?\s*rahman|harris\s*jayaraj|yuvan|ilayaraja|ilaiyaraaja|santhosh\s*narayanan|g\.?\s*v\.?\s*prakash|vijay\s*antony|hiphop\s*tamizha|imman|vidyasagar|deva|sid\s*sriram|haricharan|pradeep\s*kumar|sean\s*roldan|spb|balasubrahmanyam|kodai|chennai|madras|isai|kaadhal|kadhal|en\s*uyire|munbe\s*vaa|kanmani)\b/i;
 
 export function isStrictlyTamilTrack(track: Partial<Track>): boolean {
-  const haystack = `${track.title || ''} ${track.artist || ''} ${track.album || ''}`.trim();
+  const lang = (track.language || '').trim().toLowerCase();
+  if (lang && lang !== 'tamil' && lang !== 'english' && NON_TAMIL_PATTERN.test(lang)) {
+    return false;
+  }
+  const haystack = `${track.title || ''} ${track.artist || ''} ${track.album || ''} ${track.language || ''}`.trim();
   if (!haystack) return false;
-  const explicitTamil = /\b(tamil|kollywood)\b/i.test(haystack);
+  const explicitTamil = lang === 'tamil' || /\b(tamil|kollywood)\b/i.test(haystack);
   if (!explicitTamil && NON_TAMIL_PATTERN.test(haystack)) return false;
   if (!explicitTamil && /\b(mashup|valentine|wedding\s*dance|remix\s*by|bhajan|qawwali|arijit\s*singh|shreya\s*ghoshal\s*hindi|badshah|diljit|ap\s*dhillon|karan\s*aujla|taylor\s*swift|the\s*weeknd|coldplay|billie\s*eilish|ed\s*sheeran|justin\s*bieber|dua\s*lipa)\b/i.test(haystack)) {
+    return false;
+  }
+  if (lang && lang !== 'tamil' && lang !== 'english' && lang !== 'unknown') {
     return false;
   }
   if (TAMIL_SIGNAL_PATTERN.test(haystack)) return true;

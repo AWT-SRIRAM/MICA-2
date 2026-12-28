@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
+import { isStrictlyTamilTrack } from '../utils/tamilAffinityEngine';
 import {
   MicaCastIcon,
   MicaDownloadIcon,
@@ -84,10 +85,16 @@ export const NowPlayingModal: React.FC = () => {
 
   const upNextTracks = useMemo(() => {
     if (!currentTrack) return [];
-    const seen = new Set<string>([currentTrack.id]);
+    const curIdx = queue.findIndex((t) => t.id === currentTrack.id);
+    // Start strictly AFTER the active track so just-played songs never reappear as "Next"
+    const orderedQueue = curIdx >= 0 ? queue.slice(curIdx + 1) : queue;
+    const prevIds = new Set<string>(curIdx > 0 ? queue.slice(0, curIdx).map((t) => t.id) : []);
+    const seedIsTamil = isStrictlyTamilTrack(currentTrack);
+    const seen = new Set<string>([currentTrack.id, ...prevIds]);
     const list = [];
-    for (const item of [...queue, ...favorites]) {
-      if (seen.has(item.id)) continue;
+    for (const item of [...orderedQueue, ...favorites]) {
+      if (!item || seen.has(item.id)) continue;
+      if (seedIsTamil && !isStrictlyTamilTrack(item)) continue;
       seen.add(item.id);
       list.push(item);
       if (list.length >= 25) break;

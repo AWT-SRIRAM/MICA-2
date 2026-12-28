@@ -835,7 +835,11 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       reported30sRef.current = null;
       reported70Ref.current = null;
 
-      const nextQueue = newQueue && newQueue.length > 0 ? newQueue : queueRef.current;
+      const rawNextQueue = newQueue && newQueue.length > 0 ? newQueue : queueRef.current;
+      const seedIsTamil = !track.isLive && isStrictlyTamilTrack(track);
+      const nextQueue = seedIsTamil
+        ? rawNextQueue.filter((t) => t.id === track.id || isStrictlyTamilTrack(t))
+        : rawNextQueue;
       const ensuredQueue = nextQueue.some((t) => t.id === track.id)
         ? nextQueue
         : [track, ...nextQueue];
