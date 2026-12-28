@@ -420,58 +420,25 @@ export class MicaAudioEngine {
     if (!Ctx) return;
     try {
       if (!this.audioCtx) {
-        let ctx: AudioContext;
-        try {
-          ctx = new Ctx({ sampleRate: 48000, latencyHint: 'playback' });
-        } catch {
-          ctx = new Ctx({ latencyHint: 'playback' });
-        }
+        const ctx = new Ctx({ latencyHint: 'playback' });
         const source = ctx.createMediaElementSource(this.audio);
 
-        // -2.0 dB base headroom (0.794) * -14 LUFS normalization linear gain
+        // Clean transparent signal path at native hardware sample rate:
+        // Source -> flat GainNode (headroom/crossfade only) -> destination.
+        // No EQ shelves or brickwall compressor (prevents high-frequency grain/hiss on web & mobile web).
         const preamp = ctx.createGain();
         preamp.gain.value = this.computeTargetPreampGain(this.currentLoudnessDb);
 
-        // 3-band mastering EQ (between GainNode and Limiter)
-        const lowShelf = ctx.createBiquadFilter();
-        lowShelf.type = 'lowshelf';
-        lowShelf.frequency.value = 80;
-        lowShelf.gain.value = 2.0;
-
-        const mudCut = ctx.createBiquadFilter();
-        mudCut.type = 'peaking';
-        mudCut.frequency.value = 300;
-        mudCut.Q.value = 1.2;
-        mudCut.gain.value = -1.2;
-
-        const highShelf = ctx.createBiquadFilter();
-        highShelf.type = 'highshelf';
-        highShelf.frequency.value = 10500;
-        highShelf.gain.value = 1.5;
-
-        // Soft-knee brickwall limiter preventing ISPs and sub-bass pumping
-        const limiter = ctx.createDynamicsCompressor();
-        limiter.threshold.value = -1.5;
-        limiter.knee.value = 2.0;
-        limiter.ratio.value = 20.0;
-        limiter.attack.value = 0.002;
-        limiter.release.value = 0.15;
-
-        // Signal chain: MediaElementSource -> GainNode -> LowShelf -> MudCut -> HighShelf -> Limiter -> destination
         source.connect(preamp);
-        preamp.connect(lowShelf);
-        lowShelf.connect(mudCut);
-        mudCut.connect(highShelf);
-        highShelf.connect(limiter);
-        limiter.connect(ctx.destination);
+        preamp.connect(ctx.destination);
 
         this.audioCtx = ctx;
         this.mediaSource = source;
         this.preampNode = preamp;
-        this.lowShelfNode = lowShelf;
-        this.mudCutNode = mudCut;
-        this.highShelfNode = highShelf;
-        this.limiterNode = limiter;
+        this.lowShelfNode = null;
+        this.mudCutNode = null;
+        this.highShelfNode = null;
+        this.limiterNode = null;
       }
       if (this.audioCtx.state === 'suspended') {
         void this.audioCtx.resume().catch(() => {});
@@ -594,14 +561,14 @@ export class MicaAudioEngine {
     const deckATargetGain = 0.794 * Math.pow(10, -(this.currentLoudnessDb || 0) / 20);
 
     try {
-      if (this.audioCtx && this.preampNode && this.lowShelfNode) {
+      if (this.audioCtx && this.preampNode) {
         if (!this.deckBSource) {
           this.deckBSource = this.audioCtx.createMediaElementSource(this.preloadAudio);
         }
         if (!this.deckBGainNode) {
           this.deckBGainNode = this.audioCtx.createGain();
           this.deckBSource.connect(this.deckBGainNode);
-          this.deckBGainNode.connect(this.lowShelfNode);
+          this.deckBGainNode.connect(this.audioCtx.destination);
         }
         const now = this.audioCtx.currentTime;
         this.preampNode.gain.cancelScheduledValues(now);
