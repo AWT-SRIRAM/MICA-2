@@ -7,6 +7,14 @@ import { platformAdapter } from '../platform/adapter';
 import type { AudioSourceMode, MicaThemeId } from '../shared/types';
 import { CreatorCrest } from '../components/CreatorCrest';
 import { dismissMobileKeypad } from '../utils/keypad';
+import {
+  deriveSyncUsernameFromEmail,
+  getStoredGoogleUser,
+  isGoogleAuthConfigured,
+  mountGoogleSignInButton,
+  signOutGoogle,
+  type GoogleUserProfile,
+} from '../auth/googleAuth';
 
 interface MicaEnginesStatus {
   mpv: { active: boolean; hwdec: string; lib_path: string };
@@ -117,6 +125,32 @@ export const SettingsView: React.FC = () => {
     });
   };
   const backupInputRef = useRef<HTMLInputElement | null>(null);
+  const googleBtnRef = useRef<HTMLDivElement | null>(null);
+  const [googleUser, setGoogleUser] = useState<GoogleUserProfile | null>(() => getStoredGoogleUser());
+  const [googleError, setGoogleError] = useState<string>('');
+  const googleConfigured = isGoogleAuthConfigured();
+
+  useEffect(() => {
+    if (googleUser || !googleConfigured || !googleBtnRef.current) return;
+    let active = true;
+    void mountGoogleSignInButton(
+      googleBtnRef.current,
+      (profile) => {
+        if (!active) return;
+        setGoogleUser(profile);
+        setGoogleError('');
+        const targetSync = syncUsername || deriveSyncUsernameFromEmail(profile.email);
+        void linkSyncUsername(targetSync);
+        notify(`Signed in as ${profile.name}`, 'accent');
+      },
+      (msg) => {
+        if (active) setGoogleError(msg);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [googleConfigured, googleUser, linkSyncUsername, notify, syncUsername]);
   const [engines, setEngines] = useState<MicaEnginesStatus | null>(null);
   const [updateInfo, setUpdateInfo] = useState<{
     current_version: string;
@@ -293,6 +327,59 @@ export const SettingsView: React.FC = () => {
   return (
     <div className="space-y-5 pb-10 max-w-3xl">
       <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">Settings</h1>
+
+      {/* 0. Google Account Sign-In (Optional — Guest Mode works seamlessly) */}
+      <section className="rounded-2xl mica-surface p-5 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            {googleUser?.photoURL ? (
+              <img
+                src={googleUser.photoURL}
+                alt={googleUser.name}
+                referrerPolicy="no-referrer"
+                className="w-10 h-10 rounded-full object-cover border border-white/15 shrink-0"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-full bg-[var(--mica-accent)]/20 border border-[var(--mica-accent)]/35 flex items-center justify-center text-sm font-bold text-[var(--mica-accent)] shrink-0">
+                {googleUser ? googleUser.name.charAt(0).toUpperCase() : 'G'}
+              </div>
+            )}
+            <div className="min-w-0">
+              <h2 className="font-display text-base font-semibold text-[var(--mica-text)] truncate">
+                {googleUser ? googleUser.name : 'Google Account'}
+              </h2>
+              <p className="text-[11px] text-[var(--mica-text-muted)] truncate">
+                {googleUser
+                  ? `${googleUser.email} · Sync ID: @${syncUsername || deriveSyncUsernameFromEmail(googleUser.email)}`
+                  : 'Optional — continue as Guest or sign in to sync across Web & Android'}
+              </p>
+            </div>
+          </div>
+
+          {googleUser ? (
+            <button
+              type="button"
+              onClick={() => {
+                signOutGoogle();
+                setGoogleUser(null);
+                notify('Signed out of Google. Playback settings preserved.');
+              }}
+              className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-[var(--mica-text)] cursor-pointer shrink-0"
+            >
+              Sign Out
+            </button>
+          ) : googleConfigured ? (
+            <div ref={googleBtnRef} className="shrink-0 min-h-[40px]" />
+          ) : (
+            <span className="text-[11px] text-amber-300/90 font-medium shrink-0">
+              Set VITE_GOOGLE_CLIENT_ID
+            </span>
+          )}
+        </div>
+        {googleError ? (
+          <p className="text-[11px] text-amber-300/90">{googleError}</p>
+        ) : null}
+      </section>
 
       {/* 1. Compact Theme Dropdown Box */}
       <section className="rounded-2xl mica-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

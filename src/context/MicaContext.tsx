@@ -462,9 +462,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [audioSourceMode, setAudioSourceModeState] = useState<AudioSourceMode>(() => {
     try {
       const saved = localStorage.getItem('mica:audio-source-mode');
-      return saved === 'auto' || saved === 'yt-opus' || saved === 'jiosaavn' ? saved : 'auto';
+      return saved === 'auto' || saved === 'yt-opus' || saved === 'jiosaavn' ? saved : 'jiosaavn';
     } catch {
-      return 'auto';
+      return 'jiosaavn';
     }
   });
   const [crossfadeSeconds, setCrossfadeSecondsState] = useState<number>(() => {
@@ -504,7 +504,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [jamDriftMs, setJamDriftMs] = useState(0);
   const recentDiceIdsRef = useRef<string[]>([]);
   const resolvedStreamCacheRef = useRef<Map<string, { track: Track; ts: number }>>(new Map());
-  const audioSourceModeRef = useRef<AudioSourceMode>('auto');
+  const audioSourceModeRef = useRef<AudioSourceMode>('jiosaavn');
   audioSourceModeRef.current = audioSourceMode;
 
   const resolveTrackForSource = useCallback(async (track: Track, mode: AudioSourceMode): Promise<Track> => {
@@ -525,14 +525,26 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         source: mode,
       });
       const res = await fetch(resolveGatewayUrl(`/api/music/resolve-audio?${params.toString()}`), {
-        signal: AbortSignal.timeout(mode === 'auto' ? 4000 : 5500),
+        signal: AbortSignal.timeout(mode === 'auto' ? 4500 : 6500),
       });
-      if (!res.ok) return track;
+      if (!res.ok) {
+        let reason = `HTTP ${res.status}`;
+        try {
+          const errData = (await res.json()) as { fallbackReason?: string; error?: string };
+          reason = errData.fallbackReason || errData.error || reason;
+        } catch {
+          // ignore
+        }
+        return mode === 'yt-opus'
+          ? { ...track, fallbackReason: reason }
+          : track;
+      }
       const data = (await res.json()) as {
         streamUrl?: string;
         provider?: Track['provider'];
         bitrate?: string;
         loudnessDb?: number;
+        fallbackReason?: string;
       };
       if (!data.streamUrl) return track;
       const resolved: Track = {
@@ -541,11 +553,14 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         provider: data.provider || track.provider,
         bitrate: data.bitrate || track.bitrate,
         loudnessDb: typeof data.loudnessDb === 'number' ? data.loudnessDb : track.loudnessDb,
+        fallbackReason: data.fallbackReason,
       };
       resolvedStreamCacheRef.current.set(cacheKey, { track: resolved, ts: Date.now() });
       return resolved;
-    } catch {
-      return track;
+    } catch (err) {
+      return mode === 'yt-opus'
+        ? { ...track, fallbackReason: err instanceof Error ? err.message : 'Resolver timeout' }
+        : track;
     }
   }, []);
 
@@ -1350,7 +1365,24 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // ignore storage failure
     }
-  }, []);
+    const active = currentTrackRef.current;
+    if (active && !active.isLive && !active.isHls) {
+      const resumePos = engineRef.current?.getCurrentTime() || 0;
+      const shouldResume = isPlaying;
+      const gen = ++playbackGenRef.current;
+      void resolveTrackForSource(active, mode).then((resolved) => {
+        if (gen !== playbackGenRef.current) return;
+        currentTrackRef.current = resolved;
+        setCurrentTrack(resolved);
+        void engineRef.current?.loadTrack(resolved, shouldResume, resumePos);
+        if (resolved.fallbackReason) {
+          notify(`Using ${resolved.provider} (YT fallback: ${resolved.fallbackReason})`, 'error');
+        } else {
+          notify(`Audio source switched to ${mode === 'yt-opus' ? 'YouTube Opus' : mode === 'jiosaavn' ? 'JioSaavn 320k' : 'Auto'}.`);
+        }
+      });
+    }
+  }, [isPlaying, notify, resolveTrackForSource]);
 
   const setCrossfadeSeconds = useCallback((sec: number) => {
     const clamped = Math.max(0, Math.min(12, Math.round(sec)));

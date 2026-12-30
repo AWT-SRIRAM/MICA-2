@@ -43,6 +43,8 @@ export interface Track {
   r128TrackGain?: number;
   albumId?: string;
   trackNumber?: number;
+  /** Non-empty when requested source (e.g. YouTube Opus) fell back to another source. */
+  fallbackReason?: string;
 }
 
 export interface SpotifyImportResult {

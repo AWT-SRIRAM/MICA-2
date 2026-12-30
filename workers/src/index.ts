@@ -959,15 +959,32 @@ export default {
       ];
       const badTitleRe = /\b(lyric|lyrics|lyrical|official\s+video|music\s+video|video\s+song|karaoke|slowed|reverb|8d|instrumental|cover)\b/i;
 
-      const tryResolveYtOpus = async (timeoutMs: number) => {
+      const tryResolveYtOpus = async (
+        timeoutMs: number
+      ): Promise<{
+        result: {
+          streamUrl: string;
+          provider: string;
+          codec: string;
+          bitrateKbps: number;
+          bitrate: string;
+          loudnessDb?: number;
+        } | null;
+        reason: string;
+      }> => {
         const q = `${title} ${artist}`.trim();
+        const reasons: string[] = [];
         for (const host of pipedHosts) {
+          const shortHost = host.replace(/^https?:\/\//, '');
           try {
             const sRes = await fetch(
               `${host}/search?q=${encodeURIComponent(q)}&filter=music_songs`,
               { signal: AbortSignal.timeout(timeoutMs) }
             );
-            if (!sRes.ok) continue;
+            if (!sRes.ok) {
+              reasons.push(`${shortHost} search HTTP ${sRes.status}`);
+              continue;
+            }
             const sJson = (await sRes.json()) as {
               items?: Array<{ url?: string; title?: string; uploaderName?: string; duration?: number }>;
             };
@@ -978,19 +995,42 @@ export default {
               if (expectedSec > 0 && itDur > 0 && Math.abs(itDur - expectedSec) > 5) return false;
               return Boolean(it.url && it.url.includes('v='));
             });
-            if (!hit?.url) continue;
+            if (!hit?.url) {
+              reasons.push(`${shortHost} no strict match`);
+              continue;
+            }
             const videoId = new URL(hit.url, 'https://youtube.com').searchParams.get('v');
-            if (!videoId) continue;
+            if (!videoId) {
+              reasons.push(`${shortHost} invalid videoId`);
+              continue;
+            }
             const stRes = await fetch(`${host}/streams/${encodeURIComponent(videoId)}`, {
               signal: AbortSignal.timeout(timeoutMs),
             });
-            if (!stRes.ok) continue;
+            if (!stRes.ok) {
+              let detail = `HTTP ${stRes.status}`;
+              try {
+                const errJson = (await stRes.json()) as { error?: string; message?: string };
+                if ((errJson.error || '').includes('SignInConfirmNotBot') || (errJson.message || '').includes('LOGIN_REQUIRED')) {
+                  detail = `HTTP ${stRes.status} YouTube bot-check`;
+                } else if (errJson.message) {
+                  detail = `HTTP ${stRes.status} ${errJson.message.slice(0, 60)}`;
+                }
+              } catch {
+                // ignore parse failure
+              }
+              reasons.push(`${shortHost} streams ${detail}`);
+              continue;
+            }
             const stJson = (await stRes.json()) as {
               audioStreams?: Array<{ url?: string; mimeType?: string; bitrate?: number; itag?: number }>;
               loudnessDb?: number;
             };
             const streams = (stJson.audioStreams || []).filter((s) => Boolean(s.url));
-            if (streams.length === 0) continue;
+            if (streams.length === 0) {
+              reasons.push(`${shortHost} empty audioStreams`);
+              continue;
+            }
             streams.sort((a, b) => {
               const aOpus = a.itag === 251 || a.mimeType?.toLowerCase().includes('opus') || a.url?.includes('itag=251') ? 1 : 0;
               const bOpus = b.itag === 251 || b.mimeType?.toLowerCase().includes('opus') || b.url?.includes('itag=251') ? 1 : 0;
@@ -1005,18 +1045,25 @@ export default {
               best.url.includes('itag=251');
             const kbps = best.bitrate ? Math.round(best.bitrate / 1000) : isOpus ? 160 : 128;
             return {
-              streamUrl: `/api/music/stream?url=${encodeURIComponent(best.url)}`,
-              provider: 'ytmusic',
-              codec: isOpus ? 'Opus' : 'AAC',
-              bitrateKbps: kbps,
-              bitrate: `${kbps}kbps`,
-              loudnessDb: typeof stJson.loudnessDb === 'number' ? stJson.loudnessDb : undefined,
+              result: {
+                streamUrl: `/api/music/stream?url=${encodeURIComponent(best.url)}`,
+                provider: 'ytmusic',
+                codec: isOpus ? 'Opus' : 'AAC',
+                bitrateKbps: kbps,
+                bitrate: `${kbps}kbps`,
+                loudnessDb: typeof stJson.loudnessDb === 'number' ? stJson.loudnessDb : undefined,
+              },
+              reason: '',
             };
-          } catch {
-            // Try next Piped host
+          } catch (err) {
+            const msg = err instanceof Error && err.name === 'TimeoutError' ? 'timeout' : 'network error';
+            reasons.push(`${shortHost} ${msg}`);
           }
         }
-        return null;
+        return {
+          result: null,
+          reason: reasons.length > 0 ? reasons.join('; ') : 'All Piped hosts unavailable',
+        };
       };
 
       const tryResolveSaavn = async () => {
@@ -1041,20 +1088,28 @@ export default {
       }
 
       if (sourceMode === 'yt-opus') {
-        const yt = await tryResolveYtOpus(4500);
+        const yt = await tryResolveYtOpus(5000);
         return applyShieldHeaders(
-          yt ? Response.json(yt) : Response.json({ error: 'YouTube Opus unavailable' }, { status: 404 })
+          yt.result
+            ? Response.json(yt.result)
+            : Response.json(
+                { error: 'YouTube Opus unavailable', fallbackReason: yt.reason },
+                { status: 404 }
+              )
         );
       }
 
       // Default: 'auto' -> YT Music Opus (2.5s budget) -> fallback to JioSaavn 320k AAC
       const ytAuto = await tryResolveYtOpus(2500);
-      if (ytAuto) return applyShieldHeaders(Response.json(ytAuto));
+      if (ytAuto.result) return applyShieldHeaders(Response.json(ytAuto.result));
       const saavnFallback = await tryResolveSaavn();
       return applyShieldHeaders(
         saavnFallback
-          ? Response.json(saavnFallback)
-          : Response.json({ error: 'No playable stream found' }, { status: 404 })
+          ? Response.json({ ...saavnFallback, fallbackReason: ytAuto.reason })
+          : Response.json(
+              { error: 'No playable stream found', fallbackReason: ytAuto.reason },
+              { status: 404 }
+            )
       );
     }
 

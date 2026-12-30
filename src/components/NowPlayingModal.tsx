@@ -777,6 +777,11 @@ export const NowPlayingModal: React.FC = () => {
                 <div className="min-w-0">
                   <div className="text-[11px] text-white/60">Audio Bitrate &amp; Fidelity</div>
                   <div className="text-sm font-bold text-white break-words">{fidelityHeadline}</div>
+                  {currentTrack.fallbackReason ? (
+                    <div className="text-[11px] text-amber-300/90 mt-1 break-words">
+                      YT fallback: {currentTrack.fallbackReason}
+                    </div>
+                  ) : null}
                 </div>
               </div>
 
