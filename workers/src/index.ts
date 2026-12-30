@@ -917,10 +917,23 @@ export default {
         searchSaavnSongs('Yuvan Shankar Raja Tamil Hits', 25),
         searchSaavnSongs('Ilaiyaraaja GV Prakash Tamil Hits', 25),
       ]);
-      const isCompilation = (t: EdgeTrack) =>
-        /\b(best of|patriotic|top \d+|hits of|evergreen|non[- ]?stop|jukebox|superhits|mashup)\b/i.test(
-          t.album || ''
+      const isCompilation = (t: EdgeTrack) => {
+        const rawArt = (() => {
+          try {
+            if (t.artworkUrl?.includes('/api/music/artwork?')) {
+              const p = new URLSearchParams(t.artworkUrl.slice(t.artworkUrl.indexOf('?') + 1));
+              return (p.get('url') || t.artworkUrl).toLowerCase();
+            }
+          } catch {
+            // ignore
+          }
+          return (t.artworkUrl || '').toLowerCase();
+        })();
+        const combined = `${(t.album || '').toLowerCase()} ${rawArt}`;
+        return /(best[-_ ]?of|patriotic|top[-_ ]?\d+|top[-_ ]?tamil[-_ ]?hits|hits[-_ ]?of|evergreen|non[-_ ]?stop|jukebox|super[-_ ]?hits|mashup|on[-_ ]?repeat|dance[-_ ]?hits|beat[-_ ]?the[-_ ]?heat|love[-_ ]?vibes|feelings[-_ ]?pop|pop[-_ ]?remix|chartbusters|reels?|whatsapp[-_ ]?status|shorts[-_ ]?(hits|songs|mix)|(?:hits|top|best|party|remix|mashup|trending|playlist)[-_ ]?(?:of[-_ ]?)?202\d|202\d[-_ ]?(?:hits|top|best|party|remix|mashup|special|tamil))/i.test(
+          combined
         );
+      };
       const merged = dedupeEdgeTracks([
         ...onlyTamil(trendingRaw),
         ...onlyTamil(top50Raw),
@@ -929,10 +942,22 @@ export default {
         ...onlyTamil(yuvanRaw),
         ...onlyTamil(classicsRaw),
       ]);
-      const tamil = [
+      // Prioritize genuine single/OST covers and cap repeated artwork URLs on the Home page
+      const ordered = [
         ...merged.filter((t) => !isCompilation(t)),
         ...merged.filter((t) => isCompilation(t)),
-      ].slice(0, 50);
+      ];
+      const artCount = new Map<string, number>();
+      const tamil: EdgeTrack[] = [];
+      for (const t of ordered) {
+        const artKey = (t.artworkUrl || '').toLowerCase();
+        const used = artCount.get(artKey) || 0;
+        if (artKey && isCompilation(t) && used >= 1) continue;
+        if (artKey && used >= 2) continue;
+        artCount.set(artKey, used + 1);
+        tamil.push(t);
+        if (tamil.length >= 50) break;
+      }
       return applyShieldHeaders(
         Response.json({
           tamil,

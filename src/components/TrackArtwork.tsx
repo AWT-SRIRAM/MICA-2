@@ -18,17 +18,36 @@ const DIRECT_CDN_HOSTS = [
   'mzstatic.com/',
 ];
 
-const ARTIST_PORTRAIT_FRAGMENTS = ['/artists/'];
+const ARTIST_PORTRAIT_FRAGMENTS = [
+  '/artists/',
+  'yt3.ggpht.com',
+  'yt3.googleusercontent.com',
+];
 
 const COMPILATION_ARTWORK_PATTERN =
-  /(best[- ]of|patriotic|kollywood[- ]patriotic|on[- ]?repeat|repeat[- ]20|think[- ]?indie|indie[- ]?isai|love[- ]?notes|love[- ]?anthem|-anthems-|certified[- ]bangers|-bangers|this[- ]is[- ]|tamil[- ]classic|-classics|romantic[- ]songs|-for[- ](you|u)|always[- ]with[- ]|relax[- ]is[- ]here|-is[- ]here|kollywood[- ]|tollywood[- ]|bollywood[- ]|mollywood[- ]|sandalwood[- ]|-(songs|hits)-202\d|super[- ]?hits|jukebox|non[- ]?stop|mashup|playlist|collection)/i;
+  /(best[-_ ]?of|patriotic|kollywood[-_ ]?patriotic|on[-_ ]?repeat|repeat[-_ ]?20|think[-_ ]?indie|indie[-_ ]?isai|love[-_ ]?notes|love[-_ ]?anthem|[-_ ]anthems[-_ ]|certified[-_ ]?bangers|[-_ ]bangers|this[-_ ]?is[-_ ]|tamil[-_ ]?classic|[-_ ]classics|romantic[-_ ]?songs|[-_ ]for[-_ ](you|u)|always[-_ ]?with[-_ ]|relax[-_ ]?is[-_ ]?here|[-_ ]is[-_ ]?here|kollywood[-_ ]|tollywood[-_ ]|bollywood[-_ ]|mollywood[-_ ]|sandalwood[-_ ]|[-_ ](songs|hits)[-_ ]202\d|super[-_ ]?hits|jukebox|non[-_ ]?stop|mashup|playlist|collection)/i;
 
+// Synced 1:1 with Android ArtworkSanitizer.kt (including rules 5b & 5c)
 const STRICT_COMPILATION_REGEXES = [
+  // 1. Bidirectional year + compilation nouns
+  /\b20(1\d|2\d)\b.*(hits|songs|repeat|dance|party|mix|special|melod|classic|rewind|best)/i,
+  /(hits|songs|repeat|dance|party|mix|special|melod|classic|rewind|best).*\b20(1\d|2\d)\b/i,
+  // 2. Decade & Retro
   /\b(70|80|90|2000)-?s\b|retro|evergreen|throwback|flashback|nostalgia|old-is-gold/i,
-  /best-of|hits-of|top-\d+|essentials|greatest-hits|anthology|collection|love-notes|indie-isai|magic-of|voice-of/i,
-  /(kollywood|tollywood|mollywood|bollywood|sandalwood)-|on[-_ ]?repeat|repeat[-_ ]?20|chartbusters|superhits|year-ender|patriotic|geethangal|beat[-_ ]the[-_ ]heat|dance[-_ ]hits|namma[-_ ]pongal|summer[-_ ]hits|romantic[-_ ]?melod|romantic[-_ ]?hits|blockbuster[-_ ]?(hits?|pongal)|world[-_ ]?music[-_ ]?day|mu(l)?tilingual|\bkollywood\b|(violin|flute|piano|guitar|instrumental)[-_ ]?cover|\b(pongal|diwali|christmas|new[-_ ]year)\b|social[-_ ]?media|instagram|insta[-_ ]?reels?|whatsapp[-_ ]?status|tik[-_ ]?tok|yt[-_ ]?shorts|youtube[-_ ]?shorts|feelings[-_ ]?pop([-_ ]?songs)?|tamil[-_ ]?love[-_ ]?vibes|love[-_ ]?vibes|pop[-_ ]?remix/i,
-  /jukebox|non-stop|megamix|various-artists|compilation|\bvol(ume)?-\d+\b|hits[-_ ]songs/i,
-  /-(songs|hits|special|classics|melody|melodies|mix)-202\d|202\d[-_ ](tamil|hindi|telugu|malayalam|kannada)[-_ ]/i,
+  // 3. Artist Anthologies
+  /best[-_ ]?of|hits[-_ ]?of|top[-_ ]?\d+|essentials|greatest[-_ ]?hits|anthology|collection|love[-_ ]?notes|indie[-_ ]?isai|magic[-_ ]?of|voice[-_ ]?of/i,
+  // 4. Seasonal, weather & festival collages
+  /beat[-_ ]?the[-_ ]?heat|dance[-_ ]?hits|party[-_ ]?hits|summer[-_ ]?hits|monsoon[-_ ]?hits|winter[-_ ]?hits|romantic[-_ ]?melod|romantic[-_ ]?hits|blockbuster[-_ ]?(hits?|pongal)|world[-_ ]?music[-_ ]?day|mu(l)?tilingual|(violin|flute|piano|guitar|instrumental)[-_ ]?cover/i,
+  /(namma|happy|special)[-_ ]?(pongal|diwali|deepavali|onam|vishu|ugadi|sankranti|navratri|holi|christmas|new[-_ ]?year)/i,
+  /\b(pongal|diwali|deepavali|onam|sankranti|ugadi|holi)\b.*(hits|songs|special|mix|beats)/i,
+  // 5. Regional hubs, charts, social media & format collages
+  /(kollywood|tollywood|mollywood|bollywood|sandalwood)[-_ ]|on[-_ ]?repeat|repeat[-_ ]?20|chartbusters|superhits|year[-_ ]?ender|patriotic|geethangal|jukebox|non[-_ ]?stop|megamix|various[-_ ]?artists|compilation|\bvol(ume)?[-_ ]?\d+\b|hits[-_ ]?songs/i,
+  // 5b. Social media / Reels / Status / Shorts / Love Vibes / Feelings / Pop Remix
+  /social[-_ ]?media|instagram|insta[-_ ]?reels?|reels?[-_ ]?(hits|songs|trending|viral|special|mix|audio|bgm)?|whatsapp[-_ ]?status|status[-_ ]?(songs|video|hits|mix)|tik[-_ ]?tok|yt[-_ ]?shorts|youtube[-_ ]?shorts|shorts[-_ ]?(songs|hits|bgm|viral|mix)|snapchat|facebook[-_ ]?reels?|viral[-_ ]?(hits|songs|reels?|audio)|feelings[-_ ]?pop([-_ ]?songs)?|tamil[-_ ]?love[-_ ]?vibes|love[-_ ]?vibes|pop[-_ ]?remix/i,
+  // 5c. Explicit Dance Hits, Beat The Heat, Tamil On Repeat, Top Tamil Hits & compilation-bound 2026
+  /dance[-_ ]?hits|beat[-_ ]?the[-_ ]?heat|tamil[-_ ]?on[-_ ]?repeat|top[-_ ]?tamil[-_ ]?hits|(?:hits|top|best|party|remix|mashup|trending|playlist)[-_ ]?(?:of[-_ ]?)?2026|2026[-_ ]?(?:hits|top|best|party|remix|mashup|special)/i,
+  // 6. Year-slug catch-all
+  /[-_ ](songs|hits|special|classics|melody|melodies|mix)[-_ ]202\d|202\d[-_ ](tamil|hindi|telugu|malayalam|kannada)[-_ ]/i,
 ];
 
 const CONTEXTUAL_COMPILATION_WORDS = [
@@ -36,6 +55,27 @@ const CONTEXTUAL_COMPILATION_WORDS = [
   'soothing', 'monsoon', 'late-night', 'lofi', 'lo-fi', 'paattu',
   'kadhal', 'classic', 'party', 'chill', 'valentine', 'tribute',
 ];
+
+function unwrapArtworkProxy(url?: string): string | undefined {
+  if (!url) return undefined;
+  try {
+    if (url.includes('/api/music/artwork?')) {
+      const qIdx = url.indexOf('?');
+      const params = new URLSearchParams(url.slice(qIdx + 1));
+      const inner = params.get('url');
+      if (inner && /^https?:\/\//i.test(inner)) return inner;
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return undefined;
+}
+
+/** Always inspect the decoded raw CDN URL (never the %2F/%2D encoded proxy URL). */
+function rawInspectionUrl(url?: string): string {
+  if (!url) return '';
+  return (unwrapArtworkProxy(url) || url).toLowerCase();
+}
 
 function isCompilationSlug(urlSlug: string, trackTitle = ''): boolean {
   const slug = urlSlug.toLowerCase();
@@ -46,32 +86,33 @@ function isCompilationSlug(urlSlug: string, trackTitle = ''): boolean {
   );
 }
 
-function isCompilationArtworkUrl(url?: string, expectedTitle = ''): boolean {
-  if (!url) return false;
-  const lower = url.toLowerCase();
-  if (COMPILATION_ARTWORK_PATTERN.test(lower) || isCompilationSlug(lower, expectedTitle)) return true;
-  const isYtCdnUrl =
-    lower.includes('googleusercontent.com') ||
-    lower.includes('i.ytimg.com') ||
-    lower.includes('ggpht.com');
-  if (expectedTitle && !isYtCdnUrl) {
-    const movie = extractMovieName(expectedTitle);
-    if (movie.length >= 3) {
-      const movieSlug = movie.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-      if (movieSlug.length >= 3 && !lower.includes(movieSlug)) return true;
-    }
-  }
-  return false;
-}
-
 function extractMovieName(title: string): string {
   const m = title.match(/\(\s*from\s+["'“”‘’]*([^"'“”‘’)\]]+)["'“”‘’]*\s*\)/i);
   return m?.[1]?.trim().toLowerCase() || '';
 }
 
+function isCompilationArtworkUrl(url?: string, expectedTitle = ''): boolean {
+  const raw = rawInspectionUrl(url);
+  if (!raw) return false;
+  if (COMPILATION_ARTWORK_PATTERN.test(raw) || isCompilationSlug(raw, expectedTitle)) return true;
+  const isYtCdnUrl =
+    raw.includes('googleusercontent.com') ||
+    raw.includes('i.ytimg.com') ||
+    raw.includes('ggpht.com');
+  if (expectedTitle && !isYtCdnUrl) {
+    const movie = extractMovieName(expectedTitle);
+    if (movie.length >= 3) {
+      const movieSlug = movie.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      if (movieSlug.length >= 3 && !raw.includes(movieSlug)) return true;
+    }
+  }
+  return false;
+}
+
 function extractReleaseYear(url?: string): number | null {
-  if (!url) return null;
-  const m = url.match(/-(19\d{2}|20\d{2})-/);
+  const raw = rawInspectionUrl(url);
+  if (!raw) return null;
+  const m = raw.match(/-(19\d{2}|20\d{2})-/);
   return m ? Number(m[1]) : null;
 }
 
@@ -85,28 +126,32 @@ function cleanBaseTitle(title: string): string {
 }
 
 function artworkScore(url?: string, expectedTitle = '', candidateAlbum = ''): number {
-  if (!url) return -100;
-  const lower = url.toLowerCase();
+  const raw = rawInspectionUrl(url);
+  if (!raw) return -100;
   const albumLower = candidateAlbum.trim().toLowerCase();
   let score = 0;
-  if (lower.includes('saavncdn.com') && lower.includes('500x500')) score += 35;
-  else if (lower.includes('saavncdn.com')) score += 20;
-  if (lower.includes('original-motion-picture') || lower.includes('soundtrack') || lower.includes('-from-')) score += 25;
-  if (COMPILATION_ARTWORK_PATTERN.test(lower)) score -= 45;
+  if (isArtistPortraitUrl(raw)) return -200;
+  if (raw.includes('saavncdn.com') && raw.includes('500x500')) score += 35;
+  else if (raw.includes('saavncdn.com')) score += 20;
+  if (raw.includes('original-motion-picture') || raw.includes('soundtrack') || raw.includes('-from-')) score += 25;
+  if (COMPILATION_ARTWORK_PATTERN.test(raw) || isCompilationSlug(raw, expectedTitle)) score -= 85;
   if (expectedTitle) {
     const movie = extractMovieName(expectedTitle);
     if (movie.length >= 3) {
       const movieSlug = movie.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-      const matchesMovie = albumLower.includes(movie) || (movieSlug.length >= 3 && lower.includes(movieSlug));
+      const matchesMovie = albumLower.includes(movie) || (movieSlug.length >= 3 && raw.includes(movieSlug));
       score += matchesMovie ? 120 : -60;
     }
     const base = cleanBaseTitle(expectedTitle);
     const baseSlug = base.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    if (base.length >= 4 && (albumLower === base || albumLower.startsWith(base) || (baseSlug.length >= 4 && lower.includes(`/${baseSlug}-`)))) {
+    if (
+      base.length >= 4 &&
+      (albumLower === base || albumLower.startsWith(base) || (baseSlug.length >= 4 && raw.includes(`/${baseSlug}-`)))
+    ) {
       score += 80;
     }
   }
-  const year = extractReleaseYear(url);
+  const year = extractReleaseYear(raw);
   if (year && year >= 1950 && year <= 2030) {
     score += Math.min(40, Math.max(0, 2030 - year)) * 2;
   }
@@ -114,27 +159,13 @@ function artworkScore(url?: string, expectedTitle = '', candidateAlbum = ''): nu
 }
 
 function isArtistPortraitUrl(url: string): boolean {
-  const lower = url.toLowerCase();
-  return ARTIST_PORTRAIT_FRAGMENTS.some((frag) => lower.includes(frag));
+  const raw = rawInspectionUrl(url);
+  return ARTIST_PORTRAIT_FRAGMENTS.some((frag) => raw.includes(frag));
 }
 
 function isDirectCdn(url: string): boolean {
-  const lower = url.toLowerCase();
-  return !isArtistPortraitUrl(url) && DIRECT_CDN_HOSTS.some((h) => lower.includes(h));
-}
-
-function unwrapArtworkProxy(url?: string): string | undefined {
-  if (!url) return undefined;
-  try {
-    if (url.startsWith('/api/music/artwork?')) {
-      const params = new URLSearchParams(url.slice(url.indexOf('?') + 1));
-      const inner = params.get('url');
-      if (inner && /^https?:\/\//i.test(inner)) return inner;
-    }
-  } catch {
-    // ignore malformed URL
-  }
-  return undefined;
+  const raw = rawInspectionUrl(url);
+  return !isArtistPortraitUrl(raw) && DIRECT_CDN_HOSTS.some((h) => raw.includes(h));
 }
 
 function resolveArtworkCandidate(src?: string, trackId?: string, stage = 0): string {
@@ -181,10 +212,12 @@ function resolveArtworkCandidate(src?: string, trackId?: string, stage = 0): str
   return '';
 }
 
+// Versioned cache (v2) strictly keyed by trackId/videoId (fallback: normalizedTitle)
+const CACHE_KEY_PREFIX = 'v2::';
 const titleArtworkCache = new Map<string, string>();
 const titleArtworkInFlight = new Map<string, Promise<string>>();
 let activeArtworkLookups = 0;
-const MAX_ARTWORK_LOOKUPS = 3;
+const MAX_ARTWORK_LOOKUPS = 6;
 const artworkLookupWaiters: Array<() => void> = [];
 
 function acquireLookupSlot(): Promise<void> {
@@ -206,35 +239,47 @@ function releaseLookupSlot(): void {
   if (next) next();
 }
 
-function lookupArtworkByTitle(title: string, currentUrl?: string): Promise<string> {
-  const clean = title.split(/[•·|]/)[0].trim();
+function buildLookupCacheKey(title: string, trackId?: string): string {
+  const cleanId = (trackId || '').trim();
+  if (cleanId) return `${CACHE_KEY_PREFIX}id:${cleanId}`;
+  const base = cleanBaseTitle(title).replace(/[^a-z0-9]/g, '');
+  return `${CACHE_KEY_PREFIX}t:${base}`;
+}
+
+function lookupArtworkByTitle(title: string, currentUrl?: string, trackId?: string): Promise<string> {
+  const clean = cleanBaseTitle(title);
   if (clean.length < 2) return Promise.resolve('');
-  const key = clean.toLowerCase();
+  const key = buildLookupCacheKey(title, trackId);
   if (titleArtworkCache.has(key)) return Promise.resolve(titleArtworkCache.get(key) || '');
   const existing = titleArtworkInFlight.get(key);
   if (existing) return existing;
 
   const task = acquireLookupSlot()
-    .then(() => fetch(resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(clean)}&limit=6`)))
+    .then(() => fetch(resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(clean)}&limit=10`)))
     .then((res) => (res.ok ? res.json() : null))
     .then((data: { tracks?: Array<{ artworkUrl?: string; title?: string; album?: string }> } | null) => {
-      const tracks = (data?.tracks || []).filter((t) => t.artworkUrl && !isArtistPortraitUrl(t.artworkUrl));
+      const tracks = (data?.tracks || []).filter((t) => {
+        if (!t.artworkUrl || isArtistPortraitUrl(t.artworkUrl)) return false;
+        const candTitle = cleanBaseTitle(t.title || '');
+        if (!candTitle) return false;
+        // Require actual song title overlap so unrelated songs never donate covers
+        return candTitle === clean || candTitle.includes(clean) || clean.includes(candTitle);
+      });
       const best = tracks.sort(
         (a, b) =>
           artworkScore(b.artworkUrl, title, b.album || '') -
           artworkScore(a.artworkUrl, title, a.album || '')
       )[0];
       const candidate = best?.artworkUrl || '';
-      const base = cleanBaseTitle(title);
       const alb = (best?.album || '').trim().toLowerCase();
-      const isSingleMatch = base.length >= 4 && (alb === base || alb.startsWith(base));
+      const isSingleMatch = clean.length >= 4 && (alb === clean || alb.startsWith(clean));
+      const candidateIsComp = isCompilationArtworkUrl(candidate, title);
       const valid =
         candidate &&
-        (!isCompilationArtworkUrl(candidate) || isSingleMatch) &&
+        (!candidateIsComp || isSingleMatch) &&
         artworkScore(candidate, title, best?.album || '') > artworkScore(currentUrl, title, '')
           ? candidate
           : '';
-      // Cache both positive and negative results to prevent repeat fetches on scroll
       titleArtworkCache.set(key, valid);
       return valid;
     })
@@ -268,13 +313,14 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
   const iconSize = size === 'sm' ? 'w-4 h-4' : size === 'lg' ? 'w-8 h-8' : 'w-5 h-5';
   const effectiveSrc = fetchedSrc || src || undefined;
   const candidate = resolveArtworkCandidate(effectiveSrc, trackId, stage);
+  const srcIsCompilation = Boolean(src && isCompilationArtworkUrl(src, alt));
 
-  // Self-heal missing OR compilation-collage artwork (e.g. Tamil on Repeat, Indie Isai, Love Notes, Patriotic)
+  // Self-heal missing OR compilation-collage artwork (unwrapping proxy URL first!)
   useEffect(() => {
-    const needsUpgrade = !candidate || isCompilationArtworkUrl(src, alt);
+    const needsUpgrade = !candidate || srcIsCompilation;
     if (!needsUpgrade || fetchedSrc || !alt || alt.length < 2) return;
     let cancelled = false;
-    void lookupArtworkByTitle(alt, src).then((found) => {
+    void lookupArtworkByTitle(alt, src, trackId).then((found) => {
       if (!cancelled && found) {
         setStage(0);
         setFetchedSrc(found);
@@ -283,7 +329,7 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [candidate, fetchedSrc, alt, src]);
+  }, [candidate, srcIsCompilation, fetchedSrc, alt, src, trackId]);
 
   if (!candidate) {
     const initial = (alt || 'M').trim().charAt(0).toUpperCase() || 'M';
