@@ -961,7 +961,7 @@ export default {
 
     if (url.pathname === '/api/music/home' && request.method === 'GET') {
       // 6-hour Cloudflare Cache API entry so cold-cache subrequests stay rare & fast
-      const homeCacheKey = new Request('https://mica-home-cache.internal/v3/ost-home', { method: 'GET' });
+      const homeCacheKey = new Request('https://mica-home-cache.internal/v4/ost-home', { method: 'GET' });
       const cachedHome = await caches.default.match(homeCacheKey);
       if (cachedHome) {
         return applyShieldHeaders(cachedHome);
@@ -996,12 +996,12 @@ export default {
         ['Kaadhal Rojave Roja', 'roja'],
         ['Pachai Nirame Alaipayuthey', 'alaipayuthey'],
         ['Uyire Bombay', 'bombay'],
-        ['Pachai Kiligal Indian', 'indian'],
-        ['Oruvan Oruvan Mudhalali Muthu', 'muthu'],
+        ['Randakka Anniyan', 'anniyan'],
+        ['Balleilakka Sivaji', 'sivaji'],
         ['Devathaiya Kandein Kadhal Kondaen', 'kadhal-kondaen'],
         ['Rakkamma Kaiya Thattu Thalapathi', 'thalapathi'],
         ['Mandram Vandha Mouna Ragam', 'mouna-ragam'],
-        ['Kokkarakko Ghilli', 'ghilli'],
+        ['Google Google Thuppakki', 'thuppakki'],
         ['Munbe Vaa Sillunu Oru Kaadhal', 'sillunu'],
       ];
       const melodyOsts: Array<[string, string]> = [
