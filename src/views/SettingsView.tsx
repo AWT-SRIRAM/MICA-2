@@ -4,7 +4,7 @@ declare const __MICA_VERSION__: string;
 import { ChevronDown, Cpu, Download, KeyRound, Lock, Palette, RefreshCw, Unlock, Upload } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import { platformAdapter } from '../platform/adapter';
-import type { MicaThemeId } from '../shared/types';
+import type { MicaThemeId, NormalizationMode } from '../shared/types';
 import { CreatorCrest } from '../components/CreatorCrest';
 import { dismissMobileKeypad } from '../utils/keypad';
 
@@ -64,6 +64,10 @@ export const SettingsView: React.FC = () => {
   const {
     theme,
     setTheme,
+    normalizationMode,
+    setNormalizationMode,
+    crossfadeSeconds,
+    setCrossfadeSeconds,
     exportLibraryBackup,
     importLibraryBackup,
     syncUsername,
@@ -317,6 +321,61 @@ export const SettingsView: React.FC = () => {
               ))}
             </select>
             <ChevronDown className="w-4 h-4 text-[var(--mica-text-muted)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
+        </div>
+      </section>
+
+      {/* 1.2 Audio Normalization & Gapless / Crossfade */}
+      <section className="rounded-2xl mica-surface p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-base font-semibold text-[var(--mica-text)]">
+              Audio Normalization
+            </h2>
+            <p className="text-[11px] text-[var(--mica-text-muted)] mt-0.5">
+              Attenuation-first gain (zero compressor, zero clipping)
+            </p>
+          </div>
+          <div className="relative w-full sm:w-56">
+            <select
+              aria-label="Audio Normalization"
+              value={normalizationMode}
+              onChange={(e) => setNormalizationMode(e.target.value as NormalizationMode)}
+              className="w-full appearance-none pl-3.5 pr-9 py-2.5 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border-strong)] text-xs font-semibold text-[var(--mica-text)] focus:outline-none focus:border-[var(--mica-accent)] cursor-pointer"
+            >
+              <option value="off">Off</option>
+              <option value="normal">Normal (-14 LUFS)</option>
+              <option value="quiet">Quiet (-18 LUFS)</option>
+            </select>
+            <ChevronDown className="w-4 h-4 text-[var(--mica-text-muted)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-3 border-t border-[var(--mica-border)]">
+          <div>
+            <h2 className="font-display text-base font-semibold text-[var(--mica-text)]">
+              Gapless / Crossfade
+            </h2>
+            <p className="text-[11px] text-[var(--mica-text-muted)] mt-0.5">
+              {crossfadeSeconds === 0
+                ? 'Gapless mode active (mutually exclusive with crossfade)'
+                : `Equal-power ${crossfadeSeconds}s crossfade active`}
+            </p>
+          </div>
+          <div className="flex items-center gap-3 w-full sm:w-56">
+            <input
+              type="range"
+              aria-label="Gapless / Crossfade seconds"
+              min={0}
+              max={12}
+              step={1}
+              value={crossfadeSeconds}
+              onChange={(e) => setCrossfadeSeconds(Number(e.target.value))}
+              className="flex-1 accent-[var(--mica-accent)] cursor-pointer"
+            />
+            <span className="text-xs font-semibold text-[var(--mica-text)] w-16 text-right shrink-0">
+              {crossfadeSeconds === 0 ? 'Gapless' : `${crossfadeSeconds}s`}
+            </span>
           </div>
         </div>
       </section>

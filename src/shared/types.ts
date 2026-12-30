@@ -7,6 +7,8 @@ export type MicaThemeId =
   | 'white-liquid-glass'
   | 'light';
 
+export type NormalizationMode = 'off' | 'normal' | 'quiet';
+
 export interface Track {
   id: string;
   provider: MusicProvider;
@@ -21,6 +23,15 @@ export interface Track {
   isHls?: boolean;
   isLive?: boolean;
   bitrate?: string;
+  /** Optional loudness metadata for attenuation-first normalization (-14 LUFS target). */
+  loudnessDb?: number;
+  replayGainDb?: number;
+  replayGainPeak?: number;
+  albumGainDb?: number;
+  albumPeak?: number;
+  r128TrackGain?: number;
+  albumId?: string;
+  trackNumber?: number;
 }
 
 export interface SpotifyImportResult {

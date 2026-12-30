@@ -18,6 +18,7 @@ import {
 } from '../utils/micaShareCodec';
 import type {
   HistoryEntry,
+  NormalizationMode,
   JamBridgeMode,
   JamRoomState,
   LyricsPayload,
@@ -139,6 +140,10 @@ interface MicaContextValue {
   playbackRate: number;
   shuffle: boolean;
   repeat: 'off' | 'all' | 'one';
+  normalizationMode: NormalizationMode;
+  setNormalizationMode: (mode: NormalizationMode) => void;
+  crossfadeSeconds: number;
+  setCrossfadeSeconds: (sec: number) => void;
   sleepTimerSec: number | null;
   playTrack: (track: Track, newQueue?: Track[], options?: { userInitiated?: boolean }) => void;
   playKodaiFm: () => void;
@@ -441,6 +446,22 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [playbackRate, setPlaybackRateState] = useState(1);
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<'off' | 'all' | 'one'>('off');
+  const [normalizationMode, setNormalizationModeState] = useState<NormalizationMode>(() => {
+    try {
+      const saved = localStorage.getItem('mica:normalization-mode');
+      return saved === 'off' || saved === 'quiet' || saved === 'normal' ? saved : 'normal';
+    } catch {
+      return 'normal';
+    }
+  });
+  const [crossfadeSeconds, setCrossfadeSecondsState] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem('mica:crossfade-seconds') || '0');
+      return Number.isFinite(raw) ? Math.max(0, Math.min(12, Math.round(raw))) : 0;
+    } catch {
+      return 0;
+    }
+  });
   const [sleepTimerSec, setSleepTimerSec] = useState<number | null>(null);
 
   // Synced Lyrics
@@ -658,6 +679,27 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         playNextInternalRef.current();
       },
+      onDeckTransition: (nextTrack) => {
+        if (videoFocusActiveRef.current) return;
+        const prev = currentTrackRef.current;
+        if (shuffleRef.current && prev) {
+          playedShuffleIdsRef.current.add(prev.id);
+          playedShuffleIdsRef.current.add(nextTrack.id);
+          shuffleHistoryRef.current = [...shuffleHistoryRef.current.slice(-30), prev];
+        }
+        retriedStreamIdRef.current = null;
+        currentTrackRef.current = nextTrack;
+        setCurrentTrack(nextTrack);
+        setCurrentTime(0);
+        setDuration(nextTrack.durationSec || 0);
+        setIsPlaying(true);
+        setIsBuffering(false);
+        broadcastJamPlayback({ currentTrack: nextTrack, isPlaying: true, positionSec: 0 });
+        void appendHistoryTrack(nextTrack)
+          .then(() => loadHistory())
+          .then(setHistory)
+          .catch(() => {});
+      },
       onError: (msg) => {
         if (videoFocusActiveRef.current) return;
         const tr = currentTrackRef.current;
@@ -759,15 +801,36 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => window.clearInterval(timer);
   }, [volume, playbackRate, shuffle, repeat]);
 
-  // Preload next track in queue for gapless feel
+  // Sync audio normalization, crossfade & repeat mode into engine
   useEffect(() => {
-    if (!currentTrack || queue.length < 2) return;
-    const idx = queue.findIndex((t) => t.id === currentTrack.id);
-    const next = idx >= 0 ? queue[idx + 1] : queue[0];
-    if (next) {
-      engineRef.current?.preloadNextTrack(next);
+    engineRef.current?.setNormalizationMode(normalizationMode);
+  }, [normalizationMode]);
+
+  useEffect(() => {
+    engineRef.current?.setCrossfadeSeconds(crossfadeSeconds);
+  }, [crossfadeSeconds]);
+
+  useEffect(() => {
+    engineRef.current?.setRepeatMode(repeat);
+  }, [repeat]);
+
+  // Preload next track candidate for dual-deck gapless/crossfade handoff
+  useEffect(() => {
+    if (!currentTrack || queue.length < 2 || repeat === 'one') {
+      engineRef.current?.setPreloadCandidate(null);
+      return;
     }
-  }, [currentTrack, queue]);
+    const idx = queue.findIndex((t) => t.id === currentTrack.id);
+    const next =
+      idx >= 0
+        ? idx + 1 < queue.length
+          ? queue[idx + 1]
+          : repeat === 'all'
+            ? queue[0]
+            : null
+        : queue[0];
+    engineRef.current?.setPreloadCandidate(next ?? null);
+  }, [currentTrack, queue, repeat]);
 
   // Fetch Synced Lyrics when currentTrack changes
   useEffect(() => {
@@ -1139,6 +1202,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     shuffleRef.current = nextShuffle;
 
     if (nextShuffle) {
+      engineRef.current?.clearStandby();
       const active = currentTrackRef.current;
       const list = queueRef.current;
       playedShuffleIdsRef.current = active ? new Set([active.id]) : new Set();
@@ -1173,6 +1237,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
       }
     } else {
+      engineRef.current?.clearStandby();
       if (originalQueueRef.current && originalQueueRef.current.length > 0) {
         setQueue(originalQueueRef.current);
         broadcastJamPlayback({ queue: originalQueueRef.current });
@@ -1182,6 +1247,25 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       notify('Random Shuffle OFF.');
     }
   }, [broadcastJamPlayback, fetchRandomCatalogTracks, fisherYatesShuffle, notify, playTrack]);
+  const setNormalizationMode = useCallback((mode: NormalizationMode) => {
+    setNormalizationModeState(mode);
+    try {
+      localStorage.setItem('mica:normalization-mode', mode);
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
+  const setCrossfadeSeconds = useCallback((sec: number) => {
+    const clamped = Math.max(0, Math.min(12, Math.round(sec)));
+    setCrossfadeSecondsState(clamped);
+    try {
+      localStorage.setItem('mica:crossfade-seconds', String(clamped));
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
   const cycleRepeat = useCallback(
     () => setRepeat((r) => (r === 'off' ? 'all' : r === 'all' ? 'one' : 'off')),
     []
@@ -1201,6 +1285,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const enqueueTrack = useCallback(
     (track: Track) => {
+      engineRef.current?.clearStandby();
       setQueue((prev) => {
         if (prev.some((t) => t.id === track.id)) return prev;
         const next = [...prev, track];
@@ -1214,6 +1299,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const removeFromQueue = useCallback(
     (trackId: string) => {
+      engineRef.current?.clearStandby();
       setQueue((prev) => {
         const next = prev.filter((t) => t.id !== trackId);
         broadcastJamPlayback({ queue: next });
@@ -1224,6 +1310,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const clearQueue = useCallback(() => {
+    engineRef.current?.clearStandby();
     const active = currentTrackRef.current;
     const next = active ? [active] : [];
     setQueue(next);
@@ -2501,6 +2588,10 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     playbackRate,
     shuffle,
     repeat,
+    normalizationMode,
+    setNormalizationMode,
+    crossfadeSeconds,
+    setCrossfadeSeconds,
     sleepTimerSec,
     playTrack,
     playKodaiFm,
