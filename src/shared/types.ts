@@ -9,13 +9,11 @@ export type MicaThemeId =
 
 export type NormalizationMode = 'off' | 'normal' | 'quiet';
 
-export type AudioSourceMode = 'yt-iframe' | 'jiosaavn';
-
 export interface AudioStreamInfo {
   source: string;
   codec: string;
   bitrateKbps: number | null;
-  path: 'native' | 'webaudio' | 'fallback' | 'iframe';
+  path: 'native' | 'webaudio' | 'fallback';
   urlPath: string;
   label: string;
 }

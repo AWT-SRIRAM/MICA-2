@@ -4,7 +4,7 @@ declare const __MICA_VERSION__: string;
 import { ChevronDown, Cpu, Download, KeyRound, Lock, Palette, RefreshCw, Unlock, Upload } from 'lucide-react';
 import { useMica } from '../context/MicaContext';
 import { platformAdapter } from '../platform/adapter';
-import type { AudioSourceMode, MicaThemeId } from '../shared/types';
+import type { MicaThemeId } from '../shared/types';
 import { CreatorCrest } from '../components/CreatorCrest';
 import { dismissMobileKeypad } from '../utils/keypad';
 import {
@@ -74,8 +74,6 @@ export const SettingsView: React.FC = () => {
     setTheme,
     normalizationMode,
     setNormalizationMode,
-    audioSourceMode,
-    setAudioSourceMode,
     exportLibraryBackup,
     importLibraryBackup,
     syncUsername,
@@ -432,34 +430,9 @@ export const SettingsView: React.FC = () => {
         </div>
       </section>
 
-      {/* 1.2 Audio Source & Auto Volume Leveling */}
-      <section className="rounded-2xl mica-surface p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="font-display text-base font-semibold text-[var(--mica-text)]">
-              Audio Source
-            </h2>
-            <p className="text-[11px] text-[var(--mica-text-muted)] mt-0.5">
-              {audioSourceMode === 'yt-iframe'
-                ? 'Official YouTube IFrame Player (auto-falls back to JioSaavn 320k if unavailable)'
-                : 'Direct JioSaavn 320k AAC with lockscreen and -14 LUFS leveling'}
-            </p>
-          </div>
-          <div className="relative w-full sm:w-64">
-            <select
-              aria-label="Audio Source"
-              value={audioSourceMode}
-              onChange={(e) => setAudioSourceMode(e.target.value as AudioSourceMode)}
-              className="w-full appearance-none pl-3.5 pr-9 py-2.5 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border-strong)] text-xs font-semibold text-[var(--mica-text)] focus:outline-none focus:border-[var(--mica-accent)] cursor-pointer"
-            >
-              <option value="yt-iframe">YouTube (Official Player)</option>
-              <option value="jiosaavn">JioSaavn (320k AAC)</option>
-            </select>
-            <ChevronDown className="w-4 h-4 text-[var(--mica-text-muted)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-4 pt-3 border-t border-[var(--mica-border)]">
+      {/* 1.2 Auto Volume Leveling */}
+      <section className="rounded-2xl mica-surface p-5">
+        <div className="flex items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-base font-semibold text-[var(--mica-text)]">
               Auto Volume Leveling

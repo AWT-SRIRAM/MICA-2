@@ -7,7 +7,6 @@ export interface Env {
   USER_SYNC: DurableObjectNamespace;
   MICA_AI_TOTP_SECRET?: string;
   MICA_AI_SESSION_SECRET?: string;
-  YOUTUBE_API_KEY?: string;
 }
 
 const ALLOWED_MEDIA_SUFFIXES = [
@@ -267,7 +266,7 @@ function normalizeTitle(raw: string): string {
   return raw
     .replace(/\((?:from|feat\.?|ft\.?|with|official|lyrical|audio|video|remix|reverb|slowed|320\s*kbps|hd)[^)]*\)/gi, ' ')
     .replace(/\[(?:from|feat\.?|ft\.?|official|lyrical|audio|video)[^\]]*\]/gi, ' ')
-    .replace(/\s*[-–|]\s*(?:best of|from|full song|lyrical|official|audio).*$/i, '')
+    .replace(/\s*[-â€“|]\s*(?:best of|from|full song|lyrical|official|audio).*$/i, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
@@ -326,7 +325,7 @@ function dedupeEdgeTracks(tracks: EdgeTrack[]): EdgeTrack[] {
     if (seenIds.has(t.id)) continue;
     seenIds.add(t.id);
     const norm = tamilTranslitKey(t.title) || normalizeTitle(t.title) || t.title.toLowerCase().trim();
-    const key = norm.length >= 4 ? norm : `${norm}::${t.artist.toLowerCase().split(/[,&•]/)[0]?.trim() || ''}`;
+    const key = norm.length >= 4 ? norm : `${norm}::${t.artist.toLowerCase().split(/[,&â€¢]/)[0]?.trim() || ''}`;
     const existing = byKey.get(key);
     if (!existing) {
       byKey.set(key, t);
@@ -1175,268 +1174,6 @@ export default {
       return applyShieldHeaders(response);
     }
 
-    // Official YouTube Data API v3 lookup (cached 7 days in Cloudflare Cache API).
-    // Returns { videoId: null } gracefully when YOUTUBE_API_KEY is unset, quota exceeded, or no match.
-    if (url.pathname === '/api/music/yt-id' && request.method === 'GET') {
-      const title = (url.searchParams.get('title') || '').trim().slice(0, 120);
-      const artist = (url.searchParams.get('artist') || '').trim().slice(0, 120);
-      if (!title) {
-        return applyShieldHeaders(Response.json({ videoId: null, reason: 'Missing title' }));
-      }
-      const apiKey = (env.YOUTUBE_API_KEY || '').trim();
-      if (!apiKey) {
-        return applyShieldHeaders(
-          Response.json({ videoId: null, reason: 'YOUTUBE_API_KEY not configured' })
-        );
-      }
-
-      const normKey = `${title.toLowerCase()}::${artist.toLowerCase()}`.replace(/\s+/g, ' ').trim();
-      const cacheReq = new Request(
-        `${url.origin}/__mica_cache/yt-id/${encodeURIComponent(normKey)}`,
-        { method: 'GET' }
-      );
-      const cached = await caches.default.match(cacheReq);
-      if (cached) {
-        return applyShieldHeaders(cached);
-      }
-
-      const query = `${title} ${artist} audio`.trim();
-      const ytApiUrl =
-        `https://www.googleapis.com/youtube/v3/search` +
-        `?part=snippet&type=video&videoCategoryId=10&maxResults=3` +
-        `&q=${encodeURIComponent(query)}&key=${encodeURIComponent(apiKey)}`;
-      try {
-        const res = await fetch(ytApiUrl, { signal: AbortSignal.timeout(4500) });
-        if (!res.ok) {
-          const reason =
-            res.status === 403 || res.status === 429
-              ? `YouTube API quota/key HTTP ${res.status}`
-              : `YouTube API HTTP ${res.status}`;
-          return applyShieldHeaders(Response.json({ videoId: null, reason }));
-        }
-        const json = (await res.json()) as {
-          items?: Array<{
-            id?: { videoId?: string };
-            snippet?: { title?: string; channelTitle?: string };
-          }>;
-        };
-        const items = (json.items || []).filter((it) => Boolean(it.id?.videoId));
-        if (items.length === 0) {
-          const missRes = Response.json(
-            { videoId: null, reason: 'No YouTube music match' },
-            { headers: { 'Cache-Control': 'public, max-age=3600' } }
-          );
-          ctx.waitUntil(caches.default.put(cacheReq, missRes.clone()));
-          return applyShieldHeaders(missRes);
-        }
-
-        const titleLower = title.toLowerCase();
-        const artistFirst = artist.toLowerCase().split(/[,&•]/)[0]?.trim() || '';
-        const badWords = /\b(lyric|lyrics|lyrical|karaoke|cover|slowed|reverb|8d|instrumental|reaction|tutorial|remix)\b/i;
-
-        const scoreItem = (it: { snippet?: { title?: string; channelTitle?: string } }): number => {
-          const st = (it.snippet?.title || '').toLowerCase();
-          const ch = (it.snippet?.channelTitle || '').toLowerCase();
-          let score = 0;
-          if (ch.endsWith('- topic')) score += 60;
-          if (ch.includes('official') || ch.includes('vevo') || ch.includes('music')) score += 20;
-          if (artistFirst && (ch.includes(artistFirst) || st.includes(artistFirst))) score += 25;
-          if (st.includes(titleLower)) score += 30;
-          if (badWords.test(st) && !badWords.test(titleLower)) score -= 50;
-          return score;
-        };
-
-        items.sort((a, b) => scoreItem(b) - scoreItem(a));
-        const best = items[0];
-        const videoId = best.id?.videoId || null;
-        const payload = {
-          videoId,
-          channelTitle: best.snippet?.channelTitle || '',
-          matchedTitle: best.snippet?.title || '',
-        };
-        const out = Response.json(payload, {
-          headers: { 'Cache-Control': 'public, max-age=604800' }, // 7 days
-        });
-        ctx.waitUntil(caches.default.put(cacheReq, out.clone()));
-        return applyShieldHeaders(out);
-      } catch (err) {
-        const reason = err instanceof Error && err.name === 'TimeoutError'
-          ? 'YouTube API timeout'
-          : 'YouTube API network error';
-        return applyShieldHeaders(Response.json({ videoId: null, reason }));
-      }
-    }
-
-    if (url.pathname === '/api/music/resolve-audio' && request.method === 'GET') {
-      const title = (url.searchParams.get('title') || '').trim().slice(0, 120);
-      const artist = (url.searchParams.get('artist') || '').trim().slice(0, 120);
-      const expectedSec = Number(url.searchParams.get('duration')) || 0;
-      const sourceMode = (url.searchParams.get('source') || 'auto').toLowerCase();
-      if (!title) {
-        return applyShieldHeaders(Response.json({ error: 'Missing title' }, { status: 400 }));
-      }
-
-      const pipedHosts = [
-        'https://pipedapi.kavin.rocks',
-        'https://api.piped.private.coffee',
-        'https://pipedapi.adminforge.de',
-      ];
-      const badTitleRe = /\b(lyric|lyrics|lyrical|official\s+video|music\s+video|video\s+song|karaoke|slowed|reverb|8d|instrumental|cover)\b/i;
-
-      const tryResolveYtOpus = async (
-        timeoutMs: number
-      ): Promise<{
-        result: {
-          streamUrl: string;
-          provider: string;
-          codec: string;
-          bitrateKbps: number;
-          bitrate: string;
-          loudnessDb?: number;
-        } | null;
-        reason: string;
-      }> => {
-        const q = `${title} ${artist}`.trim();
-        const reasons: string[] = [];
-        for (const host of pipedHosts) {
-          const shortHost = host.replace(/^https?:\/\//, '');
-          try {
-            const sRes = await fetch(
-              `${host}/search?q=${encodeURIComponent(q)}&filter=music_songs`,
-              { signal: AbortSignal.timeout(timeoutMs) }
-            );
-            if (!sRes.ok) {
-              reasons.push(`${shortHost} search HTTP ${sRes.status}`);
-              continue;
-            }
-            const sJson = (await sRes.json()) as {
-              items?: Array<{ url?: string; title?: string; uploaderName?: string; duration?: number }>;
-            };
-            const hit = (sJson.items || []).find((it) => {
-              const itTitle = String(it.title || '');
-              if (badTitleRe.test(itTitle) && !badTitleRe.test(title)) return false;
-              const itDur = Number(it.duration) || 0;
-              if (expectedSec > 0 && itDur > 0 && Math.abs(itDur - expectedSec) > 5) return false;
-              return Boolean(it.url && it.url.includes('v='));
-            });
-            if (!hit?.url) {
-              reasons.push(`${shortHost} no strict match`);
-              continue;
-            }
-            const videoId = new URL(hit.url, 'https://youtube.com').searchParams.get('v');
-            if (!videoId) {
-              reasons.push(`${shortHost} invalid videoId`);
-              continue;
-            }
-            const stRes = await fetch(`${host}/streams/${encodeURIComponent(videoId)}`, {
-              signal: AbortSignal.timeout(timeoutMs),
-            });
-            if (!stRes.ok) {
-              let detail = `HTTP ${stRes.status}`;
-              try {
-                const errJson = (await stRes.json()) as { error?: string; message?: string };
-                if ((errJson.error || '').includes('SignInConfirmNotBot') || (errJson.message || '').includes('LOGIN_REQUIRED')) {
-                  detail = `HTTP ${stRes.status} YouTube bot-check`;
-                } else if (errJson.message) {
-                  detail = `HTTP ${stRes.status} ${errJson.message.slice(0, 60)}`;
-                }
-              } catch {
-                // ignore parse failure
-              }
-              reasons.push(`${shortHost} streams ${detail}`);
-              continue;
-            }
-            const stJson = (await stRes.json()) as {
-              audioStreams?: Array<{ url?: string; mimeType?: string; bitrate?: number; itag?: number }>;
-              loudnessDb?: number;
-            };
-            const streams = (stJson.audioStreams || []).filter((s) => Boolean(s.url));
-            if (streams.length === 0) {
-              reasons.push(`${shortHost} empty audioStreams`);
-              continue;
-            }
-            streams.sort((a, b) => {
-              const aOpus = a.itag === 251 || a.mimeType?.toLowerCase().includes('opus') || a.url?.includes('itag=251') ? 1 : 0;
-              const bOpus = b.itag === 251 || b.mimeType?.toLowerCase().includes('opus') || b.url?.includes('itag=251') ? 1 : 0;
-              if (aOpus !== bOpus) return bOpus - aOpus;
-              return (b.bitrate || 0) - (a.bitrate || 0);
-            });
-            const best = streams[0];
-            if (!best.url) continue;
-            const isOpus =
-              best.itag === 251 ||
-              Boolean(best.mimeType?.toLowerCase().includes('opus')) ||
-              best.url.includes('itag=251');
-            const kbps = best.bitrate ? Math.round(best.bitrate / 1000) : isOpus ? 160 : 128;
-            return {
-              result: {
-                streamUrl: `/api/music/stream?url=${encodeURIComponent(best.url)}`,
-                provider: 'ytmusic',
-                codec: isOpus ? 'Opus' : 'AAC',
-                bitrateKbps: kbps,
-                bitrate: `${kbps}kbps`,
-                loudnessDb: typeof stJson.loudnessDb === 'number' ? stJson.loudnessDb : undefined,
-              },
-              reason: '',
-            };
-          } catch (err) {
-            const msg = err instanceof Error && err.name === 'TimeoutError' ? 'timeout' : 'network error';
-            reasons.push(`${shortHost} ${msg}`);
-          }
-        }
-        return {
-          result: null,
-          reason: reasons.length > 0 ? reasons.join('; ') : 'All Piped hosts unavailable',
-        };
-      };
-
-      const tryResolveSaavn = async () => {
-        const tracks = await searchSaavnSongs(`${title} ${artist}`.trim(), 5);
-        const match = tracks.find((t) => t.streamUrl);
-        if (!match) return null;
-        return {
-          streamUrl: match.streamUrl,
-          provider: 'jiosaavn',
-          codec: 'AAC',
-          bitrateKbps: 320,
-          bitrate: match.bitrate || '320kbps',
-          loudnessDb: undefined,
-        };
-      };
-
-      if (sourceMode === 'jiosaavn') {
-        const saavn = await tryResolveSaavn();
-        return applyShieldHeaders(
-          saavn ? Response.json(saavn) : Response.json({ error: 'JioSaavn not found' }, { status: 404 })
-        );
-      }
-
-      if (sourceMode === 'yt-opus') {
-        const yt = await tryResolveYtOpus(5000);
-        return applyShieldHeaders(
-          yt.result
-            ? Response.json(yt.result)
-            : Response.json(
-                { error: 'YouTube Opus unavailable', fallbackReason: yt.reason },
-                { status: 404 }
-              )
-        );
-      }
-
-      // Default: 'auto' -> YT Music Opus (2.5s budget) -> fallback to JioSaavn 320k AAC
-      const ytAuto = await tryResolveYtOpus(2500);
-      if (ytAuto.result) return applyShieldHeaders(Response.json(ytAuto.result));
-      const saavnFallback = await tryResolveSaavn();
-      return applyShieldHeaders(
-        saavnFallback
-          ? Response.json({ ...saavnFallback, fallbackReason: ytAuto.reason })
-          : Response.json(
-              { error: 'No playable stream found', fallbackReason: ytAuto.reason },
-              { status: 404 }
-            )
-      );
-    }
-
     if (url.pathname === '/api/music/search' && request.method === 'GET') {
       const q = (url.searchParams.get('q') || '').trim().slice(0, 180);
       const limit = Math.min(60, Math.max(1, Number(url.searchParams.get('limit')) || 24));
@@ -1667,7 +1404,7 @@ export default {
           id: 'radio:kodai-fm-100-5',
           provider: 'audius',
           title: 'Kodai FM 100.5',
-          artist: 'Tamil Nadu · Akashvani 100.5 FM',
+          artist: 'Tamil Nadu Â· Akashvani 100.5 FM',
           album: 'Live Radio',
           language: 'Tamil',
           durationSec: 0,
@@ -1681,7 +1418,7 @@ export default {
           id: 'radio:fcc-coderadio',
           provider: 'audius',
           title: 'freeCodeCamp Code Radio',
-          artist: 'Focus · Instrumental Beats',
+          artist: 'Focus Â· Instrumental Beats',
           album: 'Live Radio',
           language: 'Global',
           durationSec: 0,
@@ -1695,7 +1432,7 @@ export default {
           id: 'radio:nightwave-plaza',
           provider: 'audius',
           title: 'Nightwave Plaza',
-          artist: 'Synthwave · Vaporwave',
+          artist: 'Synthwave Â· Vaporwave',
           album: 'Live Radio',
           language: 'Global',
           durationSec: 0,
@@ -1736,7 +1473,7 @@ export default {
               id: `radio:${r.stationuuid || r.name || ''}`,
               provider: 'audius' as const,
               title: (r.name || 'Live Station').trim(),
-              artist: `${(r.tags || 'Radio').split(',').slice(0, 2).join(' · ')} · ${r.country || 'Global'}`,
+              artist: `${(r.tags || 'Radio').split(',').slice(0, 2).join(' Â· ')} Â· ${r.country || 'Global'}`,
               album: 'Live Radio',
               language: r.country || 'Global',
               durationSec: 0,
@@ -1763,7 +1500,7 @@ export default {
       if (!rawTitle) return applyShieldHeaders(Response.json({ synced: false, lines: [], source: 'Unavailable' }));
 
       const cleanTitle = rawTitle
-        .split(/[•·|]/)[0]
+        .split(/[â€¢Â·|]/)[0]
         .replace(/\s*\([^)]*from\s+[^)]*\)/gi, '')
         .replace(/\s*\[[^\]]*\]/g, '')
         .replace(/['"`]/g, ' ')
