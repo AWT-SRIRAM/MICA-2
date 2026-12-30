@@ -1,5 +1,5 @@
 import Hls from 'hls.js';
-import type { NormalizationMode, Track } from '../shared/types';
+import type { AudioStreamInfo, NormalizationMode, Track } from '../shared/types';
 import { platformAdapter, resolveGatewayUrl } from '../platform/adapter';
 
 export interface AudioEngineCallbacks {
@@ -9,6 +9,8 @@ export interface AudioEngineCallbacks {
   onEnded: () => void;
   /** Called immediately when the standby deck takes over seamlessly (gapless or crossfade). */
   onDeckTransition?: (nextTrack: Track) => void;
+  /** Emitted on every track load / handoff with detected codec, bitrate, and signal path. */
+  onStreamInfo?: (info: AudioStreamInfo | null) => void;
   onError: (message: string) => void;
   onAutoplayBlocked?: () => void;
   onAutoplayMutedChange?: (mutedForAutoplay: boolean) => void;
@@ -105,13 +107,75 @@ function isCorsSafeUrl(url: string): boolean {
   return false;
 }
 
+function isIosDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /iP(ad|hone|od)/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+function extractStreamInfo(
+  track: Track,
+  resolvedSrc: string,
+  path: 'native' | 'webaudio' | 'fallback'
+): AudioStreamInfo {
+  let decoded = resolvedSrc;
+  try {
+    const parsed = new URL(resolvedSrc, typeof window !== 'undefined' ? window.location.origin : 'https://localhost');
+    const nested = parsed.searchParams.get('url');
+    decoded = nested ? decodeURIComponent(nested) : parsed.pathname + parsed.search;
+  } catch {
+    decoded = resolvedSrc;
+  }
+  const lower = decoded.toLowerCase();
+  const isSaavn320 = /_320\.mp4/.test(lower);
+  const isSaavn160 = /_160\.mp4/.test(lower);
+  const isSaavn96 = /_96\.mp4/.test(lower);
+  const isYt251 = lower.includes('itag=251');
+  const isYt140 = lower.includes('itag=140');
+
+  let codec = 'AAC';
+  if (track.isHls || lower.includes('.m3u8')) codec = 'HLS';
+  else if (isYt251 || lower.includes('.opus') || lower.includes('codecs=opus') || lower.includes('.webm')) codec = 'Opus';
+  else if (lower.includes('.flac')) codec = 'FLAC';
+  else if (lower.includes('.mp3')) codec = 'MP3';
+  else if (isSaavn320 || isSaavn160 || isSaavn96 || isYt140 || lower.includes('.m4a') || lower.includes('.mp4')) codec = 'AAC';
+
+  let bitrateKbps: number | null = null;
+  if (isSaavn320) bitrateKbps = 320;
+  else if (isSaavn160) bitrateKbps = 160;
+  else if (isSaavn96) bitrateKbps = 96;
+  else if (isYt251) bitrateKbps = 160;
+  else if (isYt140) bitrateKbps = 128;
+  else if (track.bitrate) {
+    const m = track.bitrate.match(/(\d{2,4})/);
+    if (m) bitrateKbps = Number(m[1]);
+  }
+
+  const label = bitrateKbps ? `${bitrateKbps}k ${codec}` : codec;
+  const urlPath = decoded.length > 96 ? `${decoded.slice(0, 64)}…${decoded.slice(-28)}` : decoded;
+
+  return {
+    source: track.provider || 'stream',
+    codec,
+    bitrateKbps,
+    path,
+    urlPath,
+    label,
+  };
+}
+
 /**
- * Dual-Deck Clean Audio Engine (Zero EQ, Zero Compressor).
- * - deckA & deckB are permanently bound ONLY to CORS-clean / gateway URLs:
- *     Source -> deckGainNode -> masterGainNode -> destination (native sample rate).
- * - fallbackAudio is NEVER bound to WebAudio (safe for non-CORS third-party hosts).
- * - Foreground uses requestAnimationFrame lookahead (<= 0.06s) for gapless handoff;
- *   background/locked mobile tabs fall back to the native `ended` listener.
+ * Dual-Deck Clean Audio Engine (Native Direct Path by default, zero EQ, zero compressor).
+ * - When crossfadeSeconds === 0 and gainSafe <= 1.0 (non-iOS), deckA & deckB stay
+ *   completely UNBOUND from WebAudio and play straight through HTMLAudioElement
+ *   with attenuation-only `element.volume = clamp(userVolume * gainSafe, 0, 1)`.
+ * - Lazily attaches WebAudio ONLY when Crossfade (> 0s), boost (> 1.0), or iOS
+ *   read-only volume requires it.
+ * - fallbackAudio is permanently unbound from WebAudio for non-CORS third-party hosts.
  */
 export class MicaAudioEngine {
   private deckA: DeckState;
@@ -394,6 +458,30 @@ export class MicaAudioEngine {
     }
   }
 
+  /**
+   * Returns true only when WebAudio is genuinely required:
+   * - already attached to deckA/deckB (irreversible per browser spec)
+   * - Crossfade > 0s enabled
+   * - Positive gain boost (> 1.0) with known peak metadata
+   * - iOS/iPadOS where HTMLAudioElement.volume is read-only
+   */
+  private shouldUseWebAudio(gainSafe: number): boolean {
+    if (this.audioCtx) return true;
+    return this.crossfadeSeconds > 0 || gainSafe > 1.001 || isIosDevice();
+  }
+
+  private applyNativeDeckVolume(deck: DeckState, gainOverride?: number): void {
+    const base = this.isMuted ? 0 : this.currentVolume;
+    const g = gainOverride ?? deck.gainSafe;
+    deck.element.volume = clamp01(base * g);
+  }
+
+  private reportStreamInfo(track: Track, resolvedSrc: string, path: 'native' | 'webaudio' | 'fallback'): void {
+    const info = extractStreamInfo(track, resolvedSrc, path);
+    console.info('[MicaAudio]', info);
+    this.callbacks.onStreamInfo?.(info);
+  }
+
   private ensureAudioGraph(): void {
     if (typeof window === 'undefined') return;
     const Ctx =
@@ -606,8 +694,13 @@ export class MicaAudioEngine {
     if (this.activeTrack) {
       const nextGain = computeTrackNormalizationGain(this.activeTrack, mode);
       this.activeDeck.gainSafe = nextGain;
+      if (this.shouldUseWebAudio(nextGain) && !this.usingFallback) {
+        this.ensureAudioGraph();
+      }
       if (this.audioCtx && this.activeDeck.gainNode) {
         this.activeDeck.gainNode.gain.setTargetAtTime(nextGain, this.audioCtx.currentTime, 0.015);
+      } else {
+        this.applyNativeDeckVolume(this.activeDeck);
       }
     }
     if (this.standbyDeck.track) {
@@ -646,7 +739,10 @@ export class MicaAudioEngine {
     const incomingGain = incoming.gainSafe;
 
     try {
-      this.ensureAudioGraph();
+      const useWebAudio = this.shouldUseWebAudio(Math.max(outgoingGain, incomingGain));
+      if (useWebAudio) {
+        this.ensureAudioGraph();
+      }
       incoming.element.playbackRate = this.playbackRate;
       if ('preservesPitch' in incoming.element) {
         incoming.element.preservesPitch = Math.abs(this.playbackRate - 1.0) >= 0.01;
@@ -677,7 +773,31 @@ export class MicaAudioEngine {
           }, Math.round(clampedFade * 1000));
         });
       } else {
+        // Pure Native Direct Path: equal-power micro-ramp via element.volume (no WebAudio!)
+        const baseVol = this.isMuted ? 0 : this.currentVolume;
+        incoming.element.volume = 0;
         await incoming.element.play();
+
+        if (typeof window !== 'undefined' && typeof document !== 'undefined' && !document.hidden) {
+          const startMs = performance.now();
+          const durMs = Math.max(15, clampedFade * 1000);
+          await new Promise<void>((resolve) => {
+            const step = (nowMs: number) => {
+              const t = Math.min(1, (nowMs - startMs) / durMs);
+              outgoing.element.volume = clamp01(baseVol * outgoingGain * Math.cos(t * (Math.PI / 2)));
+              incoming.element.volume = clamp01(baseVol * incomingGain * Math.sin(t * (Math.PI / 2)));
+              if (t >= 1) {
+                resolve();
+              } else {
+                window.requestAnimationFrame(step);
+              }
+            };
+            window.requestAnimationFrame(step);
+          });
+        } else {
+          incoming.element.volume = clamp01(baseVol * incomingGain);
+          outgoing.element.volume = 0;
+        }
       }
 
       if (!this.isTransitioning) return;
@@ -701,8 +821,15 @@ export class MicaAudioEngine {
         incoming.gainNode.gain.cancelScheduledValues(now);
         outgoing.gainNode.gain.setValueAtTime(0, now);
         incoming.gainNode.gain.setTargetAtTime(incomingGain, now, 0.015);
+      } else {
+        this.applyNativeDeckVolume(incoming);
       }
 
+      this.reportStreamInfo(
+        nextTrack,
+        incoming.element.currentSrc || incoming.element.src || nextTrack.streamUrl,
+        this.audioCtx ? 'webaudio' : 'native'
+      );
       this.updateMediaSessionMetadata(nextTrack);
       this.updatePositionState();
       this.callbacks.onPlayStateChange(true);
@@ -788,7 +915,9 @@ export class MicaAudioEngine {
   public primeForDirectPlay(): void {
     this.userGestureUnlocked = true;
     this.clearAutoplayMute();
-    this.ensureAudioGraph();
+    if (this.shouldUseWebAudio(this.activeDeck.gainSafe)) {
+      this.ensureAudioGraph();
+    }
 
     const primeDeck = (deck: DeckState) => {
       if (deck === this.activeDeck && deck.element.getAttribute('src')) {
@@ -848,7 +977,9 @@ export class MicaAudioEngine {
 
   private async startPlaybackWithAutoplayFallback(el: HTMLAudioElement): Promise<void> {
     try {
-      if (!this.usingFallback) this.ensureAudioGraph();
+      if (!this.usingFallback && this.shouldUseWebAudio(this.activeDeck.gainSafe)) {
+        this.ensureAudioGraph();
+      }
       el.muted = this.isMuted;
       await el.play();
       if (this.autoplayMuted) this.clearAutoplayMute();
@@ -910,6 +1041,7 @@ export class MicaAudioEngine {
       this.fallbackAudio.playbackRate = this.playbackRate;
       this.fallbackAudio.src = src;
       this.fallbackAudio.load();
+      this.reportStreamInfo(track, src, 'fallback');
       if (startSec > 0) this.fallbackAudio.currentTime = startSec;
       if (autoPlay && gen === this.loadGen) {
         await this.startPlaybackWithAutoplayFallback(this.fallbackAudio);
@@ -937,14 +1069,20 @@ export class MicaAudioEngine {
       oldActive.trackId = null;
       this.usingFallback = false;
       this.activeDeck.gainSafe = gainSafe;
-      this.ensureAudioGraph();
+      const useWebAudio = this.shouldUseWebAudio(gainSafe);
+      if (useWebAudio) {
+        this.ensureAudioGraph();
+      }
       if (this.audioCtx && this.activeDeck.gainNode && this.standbyDeck.gainNode) {
         const now = this.audioCtx.currentTime;
         this.standbyDeck.gainNode.gain.setValueAtTime(0, now);
         this.activeDeck.gainNode.gain.setTargetAtTime(gainSafe, now, 0.015);
+      } else {
+        this.applyNativeDeckVolume(this.activeDeck);
       }
       this.activeDeck.element.currentTime = 0;
       this.activeDeck.element.playbackRate = this.playbackRate;
+      this.reportStreamInfo(track, src, this.audioCtx ? 'webaudio' : 'native');
       if (autoPlay && gen === this.loadGen) {
         await this.startPlaybackWithAutoplayFallback(this.activeDeck.element);
       } else {
@@ -966,10 +1104,15 @@ export class MicaAudioEngine {
     deck.element.crossOrigin = 'anonymous';
     deck.element.playbackRate = this.playbackRate;
 
-    this.ensureAudioGraph();
+    if (this.shouldUseWebAudio(gainSafe)) {
+      this.ensureAudioGraph();
+    }
     if (this.audioCtx && deck.gainNode) {
       deck.gainNode.gain.setTargetAtTime(gainSafe, this.audioCtx.currentTime, 0.015);
+    } else {
+      this.applyNativeDeckVolume(deck);
     }
+    this.reportStreamInfo(track, src, this.audioCtx ? 'webaudio' : 'native');
 
     if (isHlsStream && Hls.isSupported()) {
       let triedProxyFallback = false;
@@ -1062,7 +1205,9 @@ export class MicaAudioEngine {
   public async play(): Promise<void> {
     this.shouldBePlaying = true;
     const el = this.activeElement;
-    if (!this.usingFallback) this.ensureAudioGraph();
+    if (!this.usingFallback && this.shouldUseWebAudio(this.activeDeck.gainSafe)) {
+      this.ensureAudioGraph();
+    }
     if (this.autoplayMuted) this.clearAutoplayMute();
     try {
       await el.play();
@@ -1127,6 +1272,8 @@ export class MicaAudioEngine {
     const target = this.isMuted ? 0 : clamped;
     if (this.audioCtx && this.masterGainNode) {
       this.masterGainNode.gain.setTargetAtTime(target, this.audioCtx.currentTime, 0.015);
+    } else {
+      this.applyNativeDeckVolume(this.activeDeck);
     }
     this.fallbackAudio.volume = target * (this.usingFallback ? Math.min(this.activeDeck.gainSafe, 1.0) : 1.0);
   }

@@ -309,7 +309,9 @@ function mapSumitSong(item: Record<string, unknown>): EdgeTrack | null {
     downloads.find((d) => d.quality === '320kbps') ||
     downloads.find((d) => d.quality === '160kbps') ||
     downloads[downloads.length - 1];
-  const rawStream = bestDl?.url || bestDl?.link || '';
+  const rawStream = (bestDl?.url || bestDl?.link || '')
+    .replace(/^http:\/\//i, 'https://')
+    .replace(/(saavncdn\.com\/[^?#]*)_(?:96|160)\.mp4(\?|$)/i, '$1_320.mp4$2');
   if (!rawStream) return null;
 
   const imgs = Array.isArray(item.image)

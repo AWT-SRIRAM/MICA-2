@@ -157,7 +157,9 @@ function mapSumitSongToTrack(item: SumitSongPayload): Track | null {
     downloads.find((d) => d.quality === '320kbps') ||
     downloads.find((d) => d.quality === '160kbps') ||
     downloads[downloads.length - 1];
-  const rawStream = bestDownload?.url || bestDownload?.link || '';
+  const rawStream = (bestDownload?.url || bestDownload?.link || '')
+    .replace(/^http:\/\//i, 'https://')
+    .replace(/(saavncdn\.com\/[^?#]*)_(?:96|160)\.mp4(\?|$)/i, '$1_320.mp4$2');
   if (!rawStream) return null;
 
   const images = Array.isArray(item.image) ? item.image : [];
@@ -426,9 +428,11 @@ export async function resolveYouTubeAudioUrl(videoId: string): Promise<string | 
       const streams = (json.audioStreams || []).filter((s) => Boolean(s.url));
       if (streams.length === 0) continue;
       streams.sort((a, b) => {
-        const aMp4 = a.mimeType?.includes('mp4') ? 1 : 0;
-        const bMp4 = b.mimeType?.includes('mp4') ? 1 : 0;
-        if (aMp4 !== bMp4) return bMp4 - aMp4;
+        const aOpus =
+          a.mimeType?.toLowerCase().includes('opus') || a.url?.includes('itag=251') ? 1 : 0;
+        const bOpus =
+          b.mimeType?.toLowerCase().includes('opus') || b.url?.includes('itag=251') ? 1 : 0;
+        if (aOpus !== bOpus) return bOpus - aOpus;
         return (b.bitrate || 0) - (a.bitrate || 0);
       });
       return streams[0].url || null;
@@ -443,13 +447,24 @@ export async function resolveYouTubeAudioUrl(videoId: string): Promise<string | 
       const res = await fetchWithTimeout(`${host}/api/v1/videos/${encodeURIComponent(videoId)}`);
       if (!res.ok) continue;
       const json = (await res.json()) as {
-        adaptiveFormats?: Array<{ url?: string; type?: string; bitrate?: string }>;
+        adaptiveFormats?: Array<{ url?: string; type?: string; bitrate?: string; itag?: string }>;
       };
       const audio = (json.adaptiveFormats || []).filter(
         (f) => f.url && f.type?.startsWith('audio/')
       );
       if (audio.length === 0) continue;
-      audio.sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+      audio.sort((a, b) => {
+        const a251 =
+          a.itag === '251' || a.type?.toLowerCase().includes('opus') || a.url?.includes('itag=251')
+            ? 1
+            : 0;
+        const b251 =
+          b.itag === '251' || b.type?.toLowerCase().includes('opus') || b.url?.includes('itag=251')
+            ? 1
+            : 0;
+        if (a251 !== b251) return b251 - a251;
+        return Number(b.bitrate || 0) - Number(a.bitrate || 0);
+      });
       return audio[0].url || null;
     } catch {
       // Next Invidious host

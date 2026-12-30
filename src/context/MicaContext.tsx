@@ -17,6 +17,7 @@ import {
   encodeMicaSongShareClient,
 } from '../utils/micaShareCodec';
 import type {
+  AudioStreamInfo,
   HistoryEntry,
   NormalizationMode,
   JamBridgeMode,
@@ -144,6 +145,7 @@ interface MicaContextValue {
   setNormalizationMode: (mode: NormalizationMode) => void;
   crossfadeSeconds: number;
   setCrossfadeSeconds: (sec: number) => void;
+  activeStreamInfo: AudioStreamInfo | null;
   sleepTimerSec: number | null;
   playTrack: (track: Track, newQueue?: Track[], options?: { userInitiated?: boolean }) => void;
   playKodaiFm: () => void;
@@ -462,6 +464,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return 0;
     }
   });
+  const [activeStreamInfo, setActiveStreamInfo] = useState<AudioStreamInfo | null>(null);
   const [sleepTimerSec, setSleepTimerSec] = useState<number | null>(null);
 
   // Synced Lyrics
@@ -699,6 +702,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           .then(() => loadHistory())
           .then(setHistory)
           .catch(() => {});
+      },
+      onStreamInfo: (info) => {
+        setActiveStreamInfo(info);
       },
       onError: (msg) => {
         if (videoFocusActiveRef.current) return;
@@ -2592,6 +2598,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setNormalizationMode,
     crossfadeSeconds,
     setCrossfadeSeconds,
+    activeStreamInfo,
     sleepTimerSec,
     playTrack,
     playKodaiFm,

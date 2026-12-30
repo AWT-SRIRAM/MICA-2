@@ -63,6 +63,7 @@ export const NowPlayingModal: React.FC = () => {
     toggleMute,
     toggleShuffle,
     cycleRepeat,
+    activeStreamInfo,
     toggleFavorite,
     toggleOfflineTrack,
     shareTrack,
@@ -381,7 +382,17 @@ export const NowPlayingModal: React.FC = () => {
                 <h2 className="font-display text-xl sm:text-2xl font-bold text-white line-clamp-2 leading-snug">
                   {currentTrack.title}
                 </h2>
-                <p className="text-sm text-white/75 truncate mt-0.5">{currentTrack.artist}</p>
+                <p className="text-sm text-white/75 truncate mt-0.5 flex items-center gap-2">
+                  <span className="truncate">{currentTrack.artist}</span>
+                  {activeStreamInfo?.label && (
+                    <span
+                      title={`${activeStreamInfo.source} · ${activeStreamInfo.path}`}
+                      className="shrink-0 px-1.5 py-0.5 rounded-md bg-white/10 text-[10px] font-semibold tracking-wide text-white/70 uppercase"
+                    >
+                      {activeStreamInfo.label}
+                    </span>
+                  )}
+                </p>
               </div>
               <button
                 type="button"

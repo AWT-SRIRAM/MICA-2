@@ -9,6 +9,15 @@ export type MicaThemeId =
 
 export type NormalizationMode = 'off' | 'normal' | 'quiet';
 
+export interface AudioStreamInfo {
+  source: string;
+  codec: string;
+  bitrateKbps: number | null;
+  path: 'native' | 'webaudio' | 'fallback';
+  urlPath: string;
+  label: string;
+}
+
 export interface Track {
   id: string;
   provider: MusicProvider;
