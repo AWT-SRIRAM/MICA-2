@@ -9,37 +9,32 @@ export interface GoogleUserProfile {
 const STORAGE_KEY = 'mica:google-user';
 const GIS_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
 
-interface GisCredentialResponse {
-  credential?: string;
+interface GisTokenResponse {
+  access_token?: string;
+  error?: string;
+  error_description?: string;
 }
 
-interface GoogleAccountsId {
-  initialize: (config: {
+interface GoogleAccountsOAuth2 {
+  initTokenClient: (config: {
     client_id: string;
-    callback: (response: GisCredentialResponse) => void;
-    auto_select?: boolean;
-    cancel_on_tap_outside?: boolean;
-    use_fedcm_for_prompt?: boolean;
-  }) => void;
-  renderButton: (
-    parent: HTMLElement,
-    options: {
-      theme?: 'outline' | 'filled_blue' | 'filled_black';
-      size?: 'large' | 'medium' | 'small';
-      shape?: 'pill' | 'rectangular';
-      text?: 'signin_with' | 'continue_with' | 'signin';
-      width?: number;
-    }
-  ) => void;
-  prompt: () => void;
-  disableAutoSelect: () => void;
+    scope: string;
+    callback: (response: GisTokenResponse) => void;
+    error_callback?: (err: { type?: string; message?: string }) => void;
+  }) => {
+    requestAccessToken: (overrideConfig?: { prompt?: string }) => void;
+  };
+  revoke?: (token: string, done?: () => void) => void;
 }
 
 declare global {
   interface Window {
     google?: {
       accounts?: {
-        id?: GoogleAccountsId;
+        id?: {
+          disableAutoSelect: () => void;
+        };
+        oauth2?: GoogleAccountsOAuth2;
       };
     };
   }
@@ -102,40 +97,38 @@ export function deriveSyncUsernameFromEmail(email: string): string {
   return cleaned.length >= 3 ? cleaned : `mica_${cleaned}`.padEnd(6, '0').slice(0, 32);
 }
 
-function decodeJwtPayload(token: string): Record<string, unknown> | null {
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 3) return null;
-    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
-    const json = atob(padded);
-    return JSON.parse(json) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-}
+let gisLoadPromise: Promise<GoogleAccountsOAuth2> | null = null;
 
-let gisLoadPromise: Promise<GoogleAccountsId> | null = null;
-
-export function loadGoogleIdentityServices(): Promise<GoogleAccountsId> {
+function loadGoogleOAuth2(): Promise<GoogleAccountsOAuth2> {
   if (typeof window === 'undefined') {
     return Promise.reject(new Error('Google Sign-In requires a browser environment.'));
   }
-  if (window.google?.accounts?.id) {
-    return Promise.resolve(window.google.accounts.id);
+  if (window.google?.accounts?.oauth2) {
+    return Promise.resolve(window.google.accounts.oauth2);
   }
   if (gisLoadPromise) return gisLoadPromise;
 
-  gisLoadPromise = new Promise<GoogleAccountsId>((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>(`script[src="${GIS_SCRIPT_SRC}"]`);
+  gisLoadPromise = new Promise<GoogleAccountsOAuth2>((resolve, reject) => {
     const onReady = () => {
-      const id = window.google?.accounts?.id;
-      if (id) resolve(id);
-      else reject(new Error('Google Identity Services loaded without accounts.id.'));
+      const oauth2 = window.google?.accounts?.oauth2;
+      if (oauth2) resolve(oauth2);
+      else reject(new Error('Google Identity Services loaded without oauth2.'));
     };
+    const existing = document.querySelector<HTMLScriptElement>(`script[src="${GIS_SCRIPT_SRC}"]`);
     if (existing) {
+      if (window.google?.accounts?.oauth2) {
+        resolve(window.google.accounts.oauth2);
+        return;
+      }
       existing.addEventListener('load', onReady, { once: true });
-      existing.addEventListener('error', () => reject(new Error('Failed to load Google Sign-In script.')), { once: true });
+      existing.addEventListener(
+        'error',
+        () => {
+          gisLoadPromise = null;
+          reject(new Error('Failed to load Google Sign-In script.'));
+        },
+        { once: true }
+      );
       return;
     }
     const script = document.createElement('script');
@@ -143,63 +136,66 @@ export function loadGoogleIdentityServices(): Promise<GoogleAccountsId> {
     script.async = true;
     script.defer = true;
     script.addEventListener('load', onReady, { once: true });
-    script.addEventListener('error', () => {
-      gisLoadPromise = null;
-      reject(new Error('Failed to load Google Sign-In script.'));
-    }, { once: true });
+    script.addEventListener(
+      'error',
+      () => {
+        gisLoadPromise = null;
+        reject(new Error('Failed to load Google Sign-In script.'));
+      },
+      { once: true }
+    );
     document.head.appendChild(script);
   });
 
   return gisLoadPromise;
 }
 
-export async function mountGoogleSignInButton(
-  container: HTMLElement,
-  onSuccess: (profile: GoogleUserProfile) => void,
-  onError?: (message: string) => void
-): Promise<void> {
+/**
+ * Triggers official Google Identity Services OAuth2 popup flow using a custom
+ * MICA-themed button (no white rectangular GSI iframe border on dark themes).
+ */
+export async function signInWithGooglePopup(): Promise<GoogleUserProfile> {
   const clientId = getGoogleClientId();
   if (!isGoogleAuthConfigured()) {
-    onError?.('Set VITE_GOOGLE_CLIENT_ID in .env to enable Google Sign-In.');
-    return;
+    throw new Error('Set VITE_GOOGLE_CLIENT_ID in .env to enable Google Sign-In.');
   }
-  try {
-    const gis = await loadGoogleIdentityServices();
-    gis.initialize({
+  const oauth2 = await loadGoogleOAuth2();
+  return new Promise<GoogleUserProfile>((resolve, reject) => {
+    const client = oauth2.initTokenClient({
       client_id: clientId,
-      auto_select: false,
-      cancel_on_tap_outside: true,
-      use_fedcm_for_prompt: true,
+      scope: 'openid email profile',
       callback: (response) => {
-        if (!response.credential) {
-          onError?.('Google Sign-In did not return a credential.');
+        if (response.error || !response.access_token) {
+          reject(new Error(response.error_description || response.error || 'Google Sign-In canceled.'));
           return;
         }
-        const payload = decodeJwtPayload(response.credential);
-        if (!payload?.sub || !payload?.email) {
-          onError?.('Unable to decode Google account profile.');
-          return;
-        }
-        const profile: GoogleUserProfile = {
-          uid: String(payload.sub),
-          name: String(payload.name || String(payload.email).split('@')[0]),
-          email: String(payload.email),
-          photoURL: String(payload.picture || ''),
-          signedInAt: Date.now(),
-        };
-        saveGoogleUser(profile);
-        onSuccess(profile);
+        void fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { Authorization: `Bearer ${response.access_token}` },
+        })
+          .then((r) => {
+            if (!r.ok) throw new Error('Unable to load Google account profile.');
+            return r.json();
+          })
+          .then((info: { sub?: string; name?: string; email?: string; picture?: string }) => {
+            if (!info.sub || !info.email) {
+              throw new Error('Google profile missing email or ID.');
+            }
+            const profile: GoogleUserProfile = {
+              uid: String(info.sub),
+              name: String(info.name || info.email.split('@')[0]),
+              email: String(info.email),
+              photoURL: String(info.picture || ''),
+              signedInAt: Date.now(),
+            };
+            saveGoogleUser(profile);
+            resolve(profile);
+          })
+          .catch((err) => reject(err instanceof Error ? err : new Error('Profile fetch failed.')));
+      },
+      error_callback: (err) => {
+        reject(new Error(err.message || (err.type === 'popup_closed' ? 'Sign-in popup closed.' : 'Google Sign-In failed.')));
       },
     });
-    container.innerHTML = '';
-    gis.renderButton(container, {
-      theme: 'filled_black',
-      size: 'large',
-      shape: 'pill',
-      text: 'continue_with',
-      width: 260,
-    });
-  } catch (err) {
-    onError?.(err instanceof Error ? err.message : 'Google Sign-In unavailable.');
-  }
+    client.requestAccessToken({ prompt: 'select_account' });
+  });
 }

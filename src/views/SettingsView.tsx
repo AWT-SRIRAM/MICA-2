@@ -11,7 +11,7 @@ import {
   deriveSyncUsernameFromEmail,
   getStoredGoogleUser,
   isGoogleAuthConfigured,
-  mountGoogleSignInButton,
+  signInWithGooglePopup,
   signOutGoogle,
   type GoogleUserProfile,
 } from '../auth/googleAuth';
@@ -76,8 +76,6 @@ export const SettingsView: React.FC = () => {
     setNormalizationMode,
     audioSourceMode,
     setAudioSourceMode,
-    crossfadeSeconds,
-    setCrossfadeSeconds,
     exportLibraryBackup,
     importLibraryBackup,
     syncUsername,
@@ -125,32 +123,27 @@ export const SettingsView: React.FC = () => {
     });
   };
   const backupInputRef = useRef<HTMLInputElement | null>(null);
-  const googleBtnRef = useRef<HTMLDivElement | null>(null);
   const [googleUser, setGoogleUser] = useState<GoogleUserProfile | null>(() => getStoredGoogleUser());
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [googleError, setGoogleError] = useState<string>('');
   const googleConfigured = isGoogleAuthConfigured();
 
-  useEffect(() => {
-    if (googleUser || !googleConfigured || !googleBtnRef.current) return;
-    let active = true;
-    void mountGoogleSignInButton(
-      googleBtnRef.current,
-      (profile) => {
-        if (!active) return;
-        setGoogleUser(profile);
-        setGoogleError('');
-        const targetSync = syncUsername || deriveSyncUsernameFromEmail(profile.email);
-        void linkSyncUsername(targetSync);
-        notify(`Signed in as ${profile.name}`, 'accent');
-      },
-      (msg) => {
-        if (active) setGoogleError(msg);
-      }
-    );
-    return () => {
-      active = false;
-    };
-  }, [googleConfigured, googleUser, linkSyncUsername, notify, syncUsername]);
+  const handleGoogleSignIn = async () => {
+    if (googleBusy) return;
+    setGoogleBusy(true);
+    setGoogleError('');
+    try {
+      const profile = await signInWithGooglePopup();
+      setGoogleUser(profile);
+      const targetSync = syncUsername || deriveSyncUsernameFromEmail(profile.email);
+      void linkSyncUsername(targetSync);
+      notify(`Signed in as ${profile.name}`, 'accent');
+    } catch (err) {
+      setGoogleError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
   const [engines, setEngines] = useState<MicaEnginesStatus | null>(null);
   const [updateInfo, setUpdateInfo] = useState<{
     current_version: string;
@@ -328,30 +321,42 @@ export const SettingsView: React.FC = () => {
     <div className="space-y-5 pb-10 max-w-3xl">
       <h1 className="font-display text-2xl font-bold text-[var(--mica-text)]">Settings</h1>
 
-      {/* 0. Google Account Sign-In (Optional — Guest Mode works seamlessly) */}
+      {/* 0. Google Account Sign-In (Native MICA Liquid Glass Design — Zero White Iframe) */}
       <section className="rounded-2xl mica-surface p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-3.5 min-w-0">
             {googleUser?.photoURL ? (
               <img
                 src={googleUser.photoURL}
                 alt={googleUser.name}
                 referrerPolicy="no-referrer"
-                className="w-10 h-10 rounded-full object-cover border border-white/15 shrink-0"
+                className="w-11 h-11 rounded-full object-cover border border-[var(--mica-border-strong)] ring-2 ring-[var(--mica-accent)]/30 shrink-0"
               />
             ) : (
-              <div className="w-10 h-10 rounded-full bg-[var(--mica-accent)]/20 border border-[var(--mica-accent)]/35 flex items-center justify-center text-sm font-bold text-[var(--mica-accent)] shrink-0">
-                {googleUser ? googleUser.name.charAt(0).toUpperCase() : 'G'}
+              <div className="w-11 h-11 rounded-full bg-white/[0.06] border border-[var(--mica-border-strong)] flex items-center justify-center shrink-0">
+                <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" />
+                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                  <path fill="#FBBC05" d="M5.84 14.09a6.97 6.97 0 0 1 0-4.18V7.07H2.18A11 11 0 0 0 1 12c0 1.77.43 3.45 1.18 4.93l3.66-2.84z" />
+                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+                </svg>
               </div>
             )}
             <div className="min-w-0">
-              <h2 className="font-display text-base font-semibold text-[var(--mica-text)] truncate">
-                {googleUser ? googleUser.name : 'Google Account'}
-              </h2>
-              <p className="text-[11px] text-[var(--mica-text-muted)] truncate">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="font-display text-base font-semibold text-[var(--mica-text)] truncate">
+                  {googleUser ? googleUser.name : 'Google Account'}
+                </h2>
+                {googleUser ? (
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--mica-accent)]/15 border border-[var(--mica-accent)]/35 text-[10.5px] font-semibold text-[var(--mica-accent)]">
+                    @{syncUsername || deriveSyncUsernameFromEmail(googleUser.email)}
+                  </span>
+                ) : null}
+              </div>
+              <p className="text-[11.5px] text-[var(--mica-text-muted)] truncate mt-0.5">
                 {googleUser
-                  ? `${googleUser.email} · Sync ID: @${syncUsername || deriveSyncUsernameFromEmail(googleUser.email)}`
-                  : 'Optional — continue as Guest or sign in to sync across Web & Android'}
+                  ? `${googleUser.email} · Synced across Web & Android`
+                  : 'Optional — continue as Guest or sign in to sync your library'}
               </p>
             </div>
           </div>
@@ -364,12 +369,25 @@ export const SettingsView: React.FC = () => {
                 setGoogleUser(null);
                 notify('Signed out of Google. Playback settings preserved.');
               }}
-              className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-[var(--mica-text)] cursor-pointer shrink-0"
+              className="px-4 py-2 rounded-full bg-[var(--mica-canvas)] hover:bg-[var(--mica-surface-hover)] border border-[var(--mica-border-strong)] text-xs font-semibold text-[var(--mica-text)] transition-colors cursor-pointer shrink-0"
             >
               Sign Out
             </button>
           ) : googleConfigured ? (
-            <div ref={googleBtnRef} className="shrink-0 min-h-[40px]" />
+            <button
+              type="button"
+              disabled={googleBusy}
+              onClick={() => void handleGoogleSignIn()}
+              className="inline-flex items-center justify-center gap-2.5 h-10 px-5 rounded-full bg-[var(--mica-canvas)] hover:bg-[var(--mica-surface-hover)] border border-[var(--mica-border-strong)] hover:border-[var(--mica-accent)]/50 text-xs font-semibold text-[var(--mica-text)] shadow-sm transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer shrink-0"
+            >
+              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" />
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                <path fill="#FBBC05" d="M5.84 14.09a6.97 6.97 0 0 1 0-4.18V7.07H2.18A11 11 0 0 0 1 12c0 1.77.43 3.45 1.18 4.93l3.66-2.84z" />
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+              </svg>
+              <span>{googleBusy ? 'Signing in…' : 'Continue with Google'}</span>
+            </button>
           ) : (
             <span className="text-[11px] text-amber-300/90 font-medium shrink-0">
               Set VITE_GOOGLE_CLIENT_ID
@@ -377,7 +395,7 @@ export const SettingsView: React.FC = () => {
           )}
         </div>
         {googleError ? (
-          <p className="text-[11px] text-amber-300/90">{googleError}</p>
+          <p className="text-[11.5px] text-amber-300/90 pl-0.5">{googleError}</p>
         ) : null}
       </section>
 
@@ -414,7 +432,7 @@ export const SettingsView: React.FC = () => {
         </div>
       </section>
 
-      {/* 1.2 Audio Source, Auto Volume Leveling & Gapless / Crossfade */}
+      {/* 1.2 Audio Source & Auto Volume Leveling */}
       <section className="rounded-2xl mica-surface p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -424,7 +442,7 @@ export const SettingsView: React.FC = () => {
             <p className="text-[11px] text-[var(--mica-text-muted)] mt-0.5">
               {audioSourceMode === 'yt-iframe'
                 ? 'Official YouTube IFrame Player (auto-falls back to JioSaavn 320k if unavailable)'
-                : 'Direct JioSaavn 320k AAC with gapless, lockscreen, and -14 LUFS leveling'}
+                : 'Direct JioSaavn 320k AAC with lockscreen and -14 LUFS leveling'}
             </p>
           </div>
           <div className="relative w-full sm:w-64">
@@ -467,34 +485,6 @@ export const SettingsView: React.FC = () => {
               }`}
             />
           </button>
-        </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-3 border-t border-[var(--mica-border)]">
-          <div>
-            <h2 className="font-display text-base font-semibold text-[var(--mica-text)]">
-              Gapless / Crossfade
-            </h2>
-            <p className="text-[11px] text-[var(--mica-text-muted)] mt-0.5">
-              {crossfadeSeconds === 0
-                ? 'Gapless mode active (mutually exclusive with crossfade)'
-                : `Equal-power ${crossfadeSeconds}s crossfade active`}
-            </p>
-          </div>
-          <div className="flex items-center gap-3 w-full sm:w-56">
-            <input
-              type="range"
-              aria-label="Gapless / Crossfade seconds"
-              min={0}
-              max={12}
-              step={1}
-              value={crossfadeSeconds}
-              onChange={(e) => setCrossfadeSeconds(Number(e.target.value))}
-              className="flex-1 accent-[var(--mica-accent)] cursor-pointer"
-            />
-            <span className="text-xs font-semibold text-[var(--mica-text)] w-16 text-right shrink-0">
-              {crossfadeSeconds === 0 ? 'Gapless' : `${crossfadeSeconds}s`}
-            </span>
-          </div>
         </div>
       </section>
 

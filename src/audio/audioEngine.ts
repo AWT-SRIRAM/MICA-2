@@ -93,9 +93,6 @@ interface DeckState {
 const PRELOAD_WINDOW_SEC = 15;
 const PRELOAD_SEEK_WINDOW_SEC = 20;
 const PRELOAD_MAX_AGE_MS = 15 * 60_000;
-const LOOKAHEAD_ARM_SEC = 1.5;
-const LOOKAHEAD_FIRE_SEC = 0.06;
-const GAPLESS_MICRO_FADE_SEC = 0.02;
 const SILENT_WAV_DATA_URI =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
@@ -194,7 +191,6 @@ export class MicaAudioEngine {
   private isMuted = false;
   private playbackRate = 1.0;
   private normalizationMode: NormalizationMode = 'normal';
-  private crossfadeSeconds = 0;
   private repeatMode: 'off' | 'all' | 'one' = 'off';
 
   private userGestureUnlocked = false;
@@ -207,24 +203,8 @@ export class MicaAudioEngine {
   private preloadingTrackId: string | null = null;
   private preloadRequested = false;
 
-  private isTransitioning = false;
-  private transitionTimer: number | null = null;
-  private rafId: number | null = null;
   private unmuteCleanup: (() => void) | null = null;
   private visibilityCleanup: (() => void) | null = null;
-
-  private static readonly FADE_OUT_CURVE: Float32Array = (() => {
-    const n = 64;
-    const arr = new Float32Array(n);
-    for (let i = 0; i < n; i++) arr[i] = Math.cos((i / (n - 1)) * (Math.PI / 2));
-    return arr;
-  })();
-  private static readonly FADE_IN_CURVE: Float32Array = (() => {
-    const n = 64;
-    const arr = new Float32Array(n);
-    for (let i = 0; i < n; i++) arr[i] = Math.sin((i / (n - 1)) * (Math.PI / 2));
-    return arr;
-  })();
 
   constructor(callbacks: AudioEngineCallbacks) {
     this.callbacks = callbacks;
@@ -304,8 +284,7 @@ export class MicaAudioEngine {
     });
 
     el.addEventListener('pause', () => {
-      if (this.usingFallback || this.activeDeck !== deck || this.isTransitioning) return;
-      this.stopLookaheadLoop();
+      if (this.usingFallback || this.activeDeck !== deck) return;
       this.callbacks.onPlayStateChange(false);
       if ('mediaSession' in navigator) {
         navigator.mediaSession.playbackState = 'paused';
@@ -331,13 +310,7 @@ export class MicaAudioEngine {
 
     el.addEventListener('ended', () => {
       if (this.usingFallback || this.activeDeck !== deck) return;
-      this.stopLookaheadLoop();
-      if (this.isTransitioning) return;
-      // Background / lockscreen safeguard (rAF pauses when document.hidden is true)
-      if (this.repeatMode !== 'one' && this.isStandbyReady()) {
-        void this.performDeckSwap(GAPLESS_MICRO_FADE_SEC);
-        return;
-      }
+      // Direct handoff with zero gapless fade / crossfade
       this.callbacks.onEnded();
     });
 
@@ -414,15 +387,6 @@ export class MicaAudioEngine {
           const p = el.play();
           if (p && typeof p.catch === 'function') p.catch(() => {});
         }
-        // Re-arm foreground lookahead if near end of track
-        if (!this.usingFallback && Number.isFinite(el.duration) && el.duration > 10) {
-          const remaining = el.duration - (el.currentTime || 0);
-          if (remaining <= LOOKAHEAD_ARM_SEC && remaining > 0) {
-            this.startLookaheadLoop();
-          }
-        }
-      } else {
-        this.stopLookaheadLoop();
       }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -467,7 +431,7 @@ export class MicaAudioEngine {
    */
   private shouldUseWebAudio(gainSafe: number): boolean {
     if (this.audioCtx) return true;
-    return this.crossfadeSeconds > 0 || gainSafe > 1.001 || isIosDevice();
+    return gainSafe > 1.001 || isIosDevice();
   }
 
   private applyNativeDeckVolume(deck: DeckState, gainOverride?: number): void {
@@ -543,75 +507,17 @@ export class MicaAudioEngine {
     this.callbacks.onTimeUpdate(cur, duration);
     this.updatePositionState();
 
-    // Strictly gate preload/handoff on finite decoder duration > 10s
+    // Pre-warm next track URL near end of track (zero fade)
     if (!this.usingFallback && Number.isFinite(el.duration) && el.duration > 10) {
       const remaining = el.duration - cur;
       if (remaining <= PRELOAD_WINDOW_SEC) {
         this.maybePreloadStandby(remaining);
       }
-      if (this.crossfadeSeconds > 0) {
-        if (
-          this.repeatMode !== 'one' &&
-          !this.isTransitioning &&
-          remaining <= this.crossfadeSeconds &&
-          this.isStandbyReady()
-        ) {
-          void this.performDeckSwap(this.crossfadeSeconds);
-        }
-      } else if (
-        this.repeatMode !== 'one' &&
-        remaining <= LOOKAHEAD_ARM_SEC &&
-        remaining > 0 &&
-        typeof document !== 'undefined' &&
-        !document.hidden
-      ) {
-        this.startLookaheadLoop();
-      }
     }
-  }
-
-  private startLookaheadLoop(): void {
-    if (this.rafId !== null || typeof window === 'undefined' || typeof document === 'undefined') return;
-    if (document.hidden || this.usingFallback || this.crossfadeSeconds > 0) return;
-
-    const tick = () => {
-      this.rafId = null;
-      if (document.hidden || !this.shouldBePlaying || this.isTransitioning || this.usingFallback) {
-        return;
-      }
-      const el = this.activeDeck.element;
-      if (!Number.isFinite(el.duration) || el.duration <= 10) return;
-      const remaining = el.duration - (el.currentTime || 0);
-      if (remaining <= LOOKAHEAD_FIRE_SEC && this.repeatMode !== 'one' && this.isStandbyReady()) {
-        void this.performDeckSwap(GAPLESS_MICRO_FADE_SEC);
-        return;
-      }
-      if (remaining > 0 && remaining <= LOOKAHEAD_ARM_SEC + 0.5) {
-        this.rafId = window.requestAnimationFrame(tick);
-      }
-    };
-    this.rafId = window.requestAnimationFrame(tick);
-  }
-
-  private stopLookaheadLoop(): void {
-    if (this.rafId !== null && typeof window !== 'undefined') {
-      window.cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
-  }
-
-  private isStandbyReady(): boolean {
-    const standby = this.standbyDeck;
-    if (!standby.track || !standby.trackId || !standby.element.getAttribute('src')) return false;
-    if (Date.now() - standby.resolvedAtMs > PRELOAD_MAX_AGE_MS) {
-      this.clearStandby();
-      return false;
-    }
-    return standby.element.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
   }
 
   private maybePreloadStandby(_remainingSec: number): void {
-    if (this.isTransitioning || this.repeatMode === 'one' || this.usingFallback) return;
+    if (this.repeatMode === 'one' || this.usingFallback) return;
     const candidate = this.preloadCandidate;
     if (!candidate || !candidate.streamUrl || candidate.isHls || candidate.isLive) return;
     if (candidate.id === this.activeTrack?.id) return;
@@ -712,144 +618,14 @@ export class MicaAudioEngine {
     }
   }
 
-  public setCrossfadeSeconds(seconds: number): void {
-    this.crossfadeSeconds = Math.max(0, Math.min(12, Math.round(seconds)));
-  }
-
   public setRepeatMode(mode: 'off' | 'all' | 'one'): void {
     this.repeatMode = mode;
     if (mode === 'one') {
-      this.stopLookaheadLoop();
       this.clearStandby();
     }
   }
 
-  private async performDeckSwap(fadeSec: number): Promise<void> {
-    if (this.isTransitioning || !this.standbyDeck.track) return;
-    const outgoing = this.activeDeck;
-    const incoming = this.standbyDeck;
-    const nextTrack = incoming.track;
-    if (!nextTrack) return;
-
-    this.stopLookaheadLoop();
-    this.isTransitioning = true;
-
-    const clampedFade = Math.max(0.015, Math.min(12, fadeSec));
-    const outgoingGain = outgoing.gainSafe;
-    const incomingGain = incoming.gainSafe;
-
-    try {
-      const useWebAudio = this.shouldUseWebAudio(Math.max(outgoingGain, incomingGain));
-      if (useWebAudio) {
-        this.ensureAudioGraph();
-      }
-      incoming.element.playbackRate = this.playbackRate;
-      if ('preservesPitch' in incoming.element) {
-        incoming.element.preservesPitch = Math.abs(this.playbackRate - 1.0) >= 0.01;
-      }
-
-      if (this.audioCtx && outgoing.gainNode && incoming.gainNode) {
-        const now = this.audioCtx.currentTime;
-        outgoing.gainNode.gain.cancelScheduledValues(now);
-        incoming.gainNode.gain.cancelScheduledValues(now);
-        incoming.gainNode.gain.setValueAtTime(0, now);
-
-        await incoming.element.play();
-
-        const startAt = this.audioCtx.currentTime;
-        const scaledOut = new Float32Array(64);
-        const scaledIn = new Float32Array(64);
-        for (let i = 0; i < 64; i++) {
-          scaledOut[i] = MicaAudioEngine.FADE_OUT_CURVE[i] * outgoingGain;
-          scaledIn[i] = MicaAudioEngine.FADE_IN_CURVE[i] * incomingGain;
-        }
-        outgoing.gainNode.gain.setValueCurveAtTime(scaledOut, startAt, clampedFade);
-        incoming.gainNode.gain.setValueCurveAtTime(scaledIn, startAt, clampedFade);
-
-        await new Promise<void>((resolve) => {
-          this.transitionTimer = window.setTimeout(() => {
-            this.transitionTimer = null;
-            resolve();
-          }, Math.round(clampedFade * 1000));
-        });
-      } else {
-        // Pure Native Direct Path: equal-power micro-ramp via element.volume (no WebAudio!)
-        const baseVol = this.isMuted ? 0 : this.currentVolume;
-        incoming.element.volume = 0;
-        await incoming.element.play();
-
-        if (typeof window !== 'undefined' && typeof document !== 'undefined' && !document.hidden) {
-          const startMs = performance.now();
-          const durMs = Math.max(15, clampedFade * 1000);
-          await new Promise<void>((resolve) => {
-            const step = (nowMs: number) => {
-              const t = Math.min(1, (nowMs - startMs) / durMs);
-              outgoing.element.volume = clamp01(baseVol * outgoingGain * Math.cos(t * (Math.PI / 2)));
-              incoming.element.volume = clamp01(baseVol * incomingGain * Math.sin(t * (Math.PI / 2)));
-              if (t >= 1) {
-                resolve();
-              } else {
-                window.requestAnimationFrame(step);
-              }
-            };
-            window.requestAnimationFrame(step);
-          });
-        } else {
-          incoming.element.volume = clamp01(baseVol * incomingGain);
-          outgoing.element.volume = 0;
-        }
-      }
-
-      if (!this.isTransitioning) return;
-
-      // Swap deck references (listeners stay permanently bound & gated on this.activeDeck!)
-      this.activeDeck = incoming;
-      this.standbyDeck = outgoing;
-      this.activeTrack = nextTrack;
-      this.preloadingTrackId = null;
-      this.preloadRequested = false;
-
-      // Cleanly park previous deck
-      outgoing.element.pause();
-      outgoing.element.removeAttribute('src');
-      outgoing.track = null;
-      outgoing.trackId = null;
-      outgoing.resolvedAtMs = 0;
-      if (this.audioCtx && outgoing.gainNode && incoming.gainNode) {
-        const now = this.audioCtx.currentTime;
-        outgoing.gainNode.gain.cancelScheduledValues(now);
-        incoming.gainNode.gain.cancelScheduledValues(now);
-        outgoing.gainNode.gain.setValueAtTime(0, now);
-        incoming.gainNode.gain.setTargetAtTime(incomingGain, now, 0.015);
-      } else {
-        this.applyNativeDeckVolume(incoming);
-      }
-
-      this.reportStreamInfo(
-        nextTrack,
-        incoming.element.currentSrc || incoming.element.src || nextTrack.streamUrl,
-        this.audioCtx ? 'webaudio' : 'native'
-      );
-      this.updateMediaSessionMetadata(nextTrack);
-      this.updatePositionState();
-      this.callbacks.onPlayStateChange(true);
-      this.callbacks.onDeckTransition?.(nextTrack);
-    } catch {
-      // If autoplay or play failed on standby, let standard ended fallback handle it
-      this.cancelTransition();
-      this.callbacks.onEnded();
-    } finally {
-      this.isTransitioning = false;
-    }
-  }
-
   private cancelTransition(): void {
-    this.stopLookaheadLoop();
-    if (this.transitionTimer !== null && typeof window !== 'undefined') {
-      window.clearTimeout(this.transitionTimer);
-      this.transitionTimer = null;
-    }
-    this.isTransitioning = false;
     if (this.audioCtx) {
       const now = this.audioCtx.currentTime;
       this.activeDeck.gainNode?.gain.cancelScheduledValues(now);

@@ -147,8 +147,6 @@ interface MicaContextValue {
   setNormalizationMode: (mode: NormalizationMode) => void;
   audioSourceMode: AudioSourceMode;
   setAudioSourceMode: (mode: AudioSourceMode) => void;
-  crossfadeSeconds: number;
-  setCrossfadeSeconds: (sec: number) => void;
   activeStreamInfo: AudioStreamInfo | null;
   activeEngine: 'native' | 'yt-iframe';
   activeYtVideoId: string | null;
@@ -469,14 +467,6 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return saved === 'yt-iframe' || saved === 'jiosaavn' ? saved : 'jiosaavn';
     } catch {
       return 'jiosaavn';
-    }
-  });
-  const [crossfadeSeconds, setCrossfadeSecondsState] = useState<number>(() => {
-    try {
-      const raw = Number(localStorage.getItem('mica:crossfade-seconds') || '0');
-      return Number.isFinite(raw) ? Math.max(0, Math.min(12, Math.round(raw))) : 0;
-    } catch {
-      return 0;
     }
   });
   const [activeStreamInfo, setActiveStreamInfo] = useState<AudioStreamInfo | null>(null);
@@ -918,10 +908,6 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     engineRef.current?.setNormalizationMode(normalizationMode);
   }, [normalizationMode]);
-
-  useEffect(() => {
-    engineRef.current?.setCrossfadeSeconds(crossfadeSeconds);
-  }, [crossfadeSeconds]);
 
   useEffect(() => {
     engineRef.current?.setRepeatMode(repeat);
@@ -1487,16 +1473,6 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
   }, [isPlaying, lookupYouTubeVideoId, notify]);
-
-  const setCrossfadeSeconds = useCallback((sec: number) => {
-    const clamped = Math.max(0, Math.min(12, Math.round(sec)));
-    setCrossfadeSecondsState(clamped);
-    try {
-      localStorage.setItem('mica:crossfade-seconds', String(clamped));
-    } catch {
-      // ignore storage failure
-    }
-  }, []);
 
   const cycleRepeat = useCallback(
     () => setRepeat((r) => (r === 'off' ? 'all' : r === 'all' ? 'one' : 'off')),
@@ -2824,8 +2800,6 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setNormalizationMode,
     audioSourceMode,
     setAudioSourceMode,
-    crossfadeSeconds,
-    setCrossfadeSeconds,
     activeStreamInfo,
     activeEngine,
     activeYtVideoId,
