@@ -154,7 +154,7 @@ function applyShieldHeaders(response: Response, strippedCount = 0, isHtmlDocumen
   );
   headers.set(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' https: blob:; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com; connect-src 'self' https: wss:;"
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' https: blob:; frame-src 'self' https://accounts.google.com https://www.youtube-nocookie.com https://www.youtube.com; connect-src 'self' https: wss:;"
   );
   if (strippedCount > 0) {
     headers.set('X-MICA-Shield-Stripped', String(strippedCount));
