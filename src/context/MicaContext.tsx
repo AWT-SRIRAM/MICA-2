@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import { MicaAudioEngine } from '../audio/audioEngine';
+import { YouTubeIframeEngine } from '../audio/youtubeIframeEngine';
 import { platformAdapter, resolveGatewayUrl } from '../platform/adapter';
 import { mpvClient } from '../platform/mpvClient';
 import { isStrictlyTamilTrack, recordTamilSignal } from '../utils/tamilAffinityEngine';
@@ -149,6 +150,9 @@ interface MicaContextValue {
   crossfadeSeconds: number;
   setCrossfadeSeconds: (sec: number) => void;
   activeStreamInfo: AudioStreamInfo | null;
+  activeEngine: 'native' | 'yt-iframe';
+  activeYtVideoId: string | null;
+  attachYouTubeContainer: (el: HTMLElement | null) => void;
   sleepTimerSec: number | null;
   playTrack: (track: Track, newQueue?: Track[], options?: { userInitiated?: boolean }) => void;
   playKodaiFm: () => void;
@@ -462,7 +466,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [audioSourceMode, setAudioSourceModeState] = useState<AudioSourceMode>(() => {
     try {
       const saved = localStorage.getItem('mica:audio-source-mode');
-      return saved === 'auto' || saved === 'yt-opus' || saved === 'jiosaavn' ? saved : 'jiosaavn';
+      return saved === 'yt-iframe' || saved === 'jiosaavn' ? saved : 'jiosaavn';
     } catch {
       return 'jiosaavn';
     }
@@ -476,6 +480,10 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   });
   const [activeStreamInfo, setActiveStreamInfo] = useState<AudioStreamInfo | null>(null);
+  const [activeEngine, setActiveEngine] = useState<'native' | 'yt-iframe'>('native');
+  const [activeYtVideoId, setActiveYtVideoId] = useState<string | null>(null);
+  const activeEngineRef = useRef<'native' | 'yt-iframe'>('native');
+  activeEngineRef.current = activeEngine;
   const [sleepTimerSec, setSleepTimerSec] = useState<number | null>(null);
 
   // Synced Lyrics
@@ -504,64 +512,43 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [jamDriftMs, setJamDriftMs] = useState(0);
   const recentDiceIdsRef = useRef<string[]>([]);
   const resolvedStreamCacheRef = useRef<Map<string, { track: Track; ts: number }>>(new Map());
+  const ytIdCacheRef = useRef<Map<string, { videoId: string | null; reason?: string; ts: number }>>(new Map());
   const audioSourceModeRef = useRef<AudioSourceMode>('jiosaavn');
   audioSourceModeRef.current = audioSourceMode;
 
-  const resolveTrackForSource = useCallback(async (track: Track, mode: AudioSourceMode): Promise<Track> => {
-    if (!track || track.isLive || track.isHls) return track;
-    if (mode === 'jiosaavn' && track.provider === 'jiosaavn' && track.streamUrl) {
-      return track;
-    }
-    const cacheKey = `${track.id}::${mode}`;
-    const cached = resolvedStreamCacheRef.current.get(cacheKey);
-    if (cached && Date.now() - cached.ts < 15 * 60_000) {
-      return cached.track;
-    }
-    try {
-      const params = new URLSearchParams({
-        title: track.title,
-        artist: track.artist,
-        duration: String(Math.round(track.durationSec || 0)),
-        source: mode,
-      });
-      const res = await fetch(resolveGatewayUrl(`/api/music/resolve-audio?${params.toString()}`), {
-        signal: AbortSignal.timeout(mode === 'auto' ? 4500 : 6500),
-      });
-      if (!res.ok) {
-        let reason = `HTTP ${res.status}`;
-        try {
-          const errData = (await res.json()) as { fallbackReason?: string; error?: string };
-          reason = errData.fallbackReason || errData.error || reason;
-        } catch {
-          // ignore
-        }
-        return mode === 'yt-opus'
-          ? { ...track, fallbackReason: reason }
-          : track;
+  const lookupYouTubeVideoId = useCallback(
+    async (track: Track): Promise<{ videoId: string | null; reason?: string }> => {
+      const key = `${track.title.toLowerCase()}::${track.artist.toLowerCase()}`.replace(/\s+/g, ' ').trim();
+      const cached = ytIdCacheRef.current.get(key);
+      if (cached && Date.now() - cached.ts < 60 * 60_000) {
+        return { videoId: cached.videoId, reason: cached.reason };
       }
-      const data = (await res.json()) as {
-        streamUrl?: string;
-        provider?: Track['provider'];
-        bitrate?: string;
-        loudnessDb?: number;
-        fallbackReason?: string;
-      };
-      if (!data.streamUrl) return track;
-      const resolved: Track = {
-        ...track,
-        streamUrl: data.streamUrl,
-        provider: data.provider || track.provider,
-        bitrate: data.bitrate || track.bitrate,
-        loudnessDb: typeof data.loudnessDb === 'number' ? data.loudnessDb : track.loudnessDb,
-        fallbackReason: data.fallbackReason,
-      };
-      resolvedStreamCacheRef.current.set(cacheKey, { track: resolved, ts: Date.now() });
-      return resolved;
-    } catch (err) {
-      return mode === 'yt-opus'
-        ? { ...track, fallbackReason: err instanceof Error ? err.message : 'Resolver timeout' }
-        : track;
-    }
+      try {
+        const params = new URLSearchParams({
+          title: track.title,
+          artist: track.artist,
+        });
+        const res = await fetch(resolveGatewayUrl(`/api/music/yt-id?${params.toString()}`), {
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!res.ok) {
+          return { videoId: null, reason: `yt-id HTTP ${res.status}` };
+        }
+        const data = (await res.json()) as { videoId?: string | null; reason?: string };
+        const result = { videoId: data.videoId || null, reason: data.reason };
+        if (result.videoId) {
+          ytIdCacheRef.current.set(key, { ...result, ts: Date.now() });
+        }
+        return result;
+      } catch (err) {
+        return { videoId: null, reason: err instanceof Error ? err.message : 'yt-id timeout' };
+      }
+    },
+    []
+  );
+
+  const resolveTrackForSource = useCallback(async (track: Track, _mode: AudioSourceMode): Promise<Track> => {
+    return track;
   }, []);
 
   // Toast
@@ -570,6 +557,10 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Mutable refs for audio engine callbacks & Jam Sync reconciliation
   const engineRef = useRef<MicaAudioEngine | null>(null);
+  const ytEngineRef = useRef<YouTubeIframeEngine | null>(null);
+  const attachYouTubeContainer = useCallback((el: HTMLElement | null) => {
+    ytEngineRef.current?.attach(el);
+  }, []);
   const wsRef = useRef<WebSocket | null>(null);
   const clockOffsetMsRef = useRef(0);
   const isRemoteSyncRef = useRef(false);
@@ -813,7 +804,52 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       },
     });
     engineRef.current = engine;
+    const ytEngine = new YouTubeIframeEngine({
+      onTimeUpdate: (time, dur) => {
+        if (activeEngineRef.current !== 'yt-iframe') return;
+        setCurrentTime(time);
+        if (dur > 0) setDuration(dur);
+      },
+      onPlayStateChange: (playing) => {
+        if (activeEngineRef.current !== 'yt-iframe') return;
+        setIsPlaying(playing);
+        if (playing) setAutoplayBlocked(false);
+      },
+      onBufferingChange: (buf) => {
+        if (activeEngineRef.current !== 'yt-iframe') return;
+        setIsBuffering(buf);
+      },
+      onEnded: () => {
+        if (activeEngineRef.current !== 'yt-iframe' || videoFocusActiveRef.current) return;
+        if (repeatRef.current === 'one' && currentTrackRef.current) {
+          ytEngine.seek(0);
+          ytEngine.play();
+          return;
+        }
+        playNextInternalRef.current();
+      },
+      onError: (_code, msg) => {
+        if (activeEngineRef.current !== 'yt-iframe') return;
+        const tr = currentTrackRef.current;
+        ytEngine.stop();
+        activeEngineRef.current = 'native';
+        setActiveEngine('native');
+        setActiveYtVideoId(null);
+        if (tr && tr.streamUrl) {
+          const fallbackTrack: Track = { ...tr, fallbackReason: msg };
+          currentTrackRef.current = fallbackTrack;
+          setCurrentTrack(fallbackTrack);
+          void engineRef.current?.loadTrack(fallbackTrack, true, 0);
+          notify(`Playing JioSaavn 320k (YT fallback: ${msg})`, 'error');
+        } else {
+          notify(msg, 'error');
+        }
+      },
+    });
+    ytEngineRef.current = ytEngine;
     return () => {
+      ytEngine.destroy();
+      ytEngineRef.current = null;
       engine.destroy();
       engineRef.current = null;
     };
@@ -891,9 +927,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     engineRef.current?.setRepeatMode(repeat);
   }, [repeat]);
 
-  // Preload next track candidate for dual-deck gapless/crossfade handoff
+  // Preload next track candidate for dual-deck gapless/crossfade handoff (JioSaavn native mode only)
   useEffect(() => {
-    if (!currentTrack || queue.length < 2 || repeat === 'one') {
+    if (!currentTrack || queue.length < 2 || repeat === 'one' || audioSourceMode === 'yt-iframe') {
       engineRef.current?.setPreloadCandidate(null);
       return;
     }
@@ -906,20 +942,8 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ? queue[0]
             : null
         : queue[0];
-    if (!next) {
-      engineRef.current?.setPreloadCandidate(null);
-      return;
-    }
-    let cancelled = false;
-    void resolveTrackForSource(next, audioSourceMode).then((resolved) => {
-      if (!cancelled) {
-        engineRef.current?.setPreloadCandidate(resolved);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentTrack, queue, repeat, audioSourceMode, resolveTrackForSource]);
+    engineRef.current?.setPreloadCandidate(next ?? null);
+  }, [currentTrack, queue, repeat, audioSourceMode]);
 
   // Fetch Synced Lyrics when currentTrack changes
   useEffect(() => {
@@ -1013,23 +1037,52 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       setAutoplayBlocked(false);
-      if (typeof window !== 'undefined' && window.innerWidth >= 768) {
-        setRightPanelOpen(true);
-      } else {
+      const wantsYtIframe = audioSourceModeRef.current === 'yt-iframe' && !track.isLive && !track.isHls;
+      if (wantsYtIframe || (typeof window !== 'undefined' && window.innerWidth < 768)) {
         setNowPlayingOpen(true);
+      } else if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+        setRightPanelOpen(true);
       }
       recordArtistPlay(track);
       if (gen !== playbackGenRef.current) return;
-      const targetMode = audioSourceModeRef.current;
-      if (targetMode === 'jiosaavn' && track.provider === 'jiosaavn' && track.streamUrl) {
-        void engineRef.current?.loadTrack(track, true, 0);
-      } else {
-        void resolveTrackForSource(track, targetMode).then((resolved) => {
+
+      const startNative = (t: Track) => {
+        ytEngineRef.current?.stop();
+        activeEngineRef.current = 'native';
+        setActiveEngine('native');
+        setActiveYtVideoId(null);
+        void engineRef.current?.loadTrack(t, true, 0);
+      };
+
+      if (wantsYtIframe) {
+        void lookupYouTubeVideoId(track).then(({ videoId, reason }) => {
           if (gen !== playbackGenRef.current) return;
-          currentTrackRef.current = resolved;
-          setCurrentTrack(resolved);
-          void engineRef.current?.loadTrack(resolved, true, 0);
+          if (videoId) {
+            engineRef.current?.stop();
+            activeEngineRef.current = 'yt-iframe';
+            setActiveEngine('yt-iframe');
+            setActiveYtVideoId(videoId);
+            setActiveStreamInfo({
+              source: 'youtube',
+              codec: 'YouTube IFrame',
+              bitrateKbps: null,
+              path: 'iframe',
+              urlPath: videoId,
+              label: 'YouTube IFrame (Official)',
+            });
+            const ytTrack: Track = { ...track, fallbackReason: undefined };
+            currentTrackRef.current = ytTrack;
+            setCurrentTrack(ytTrack);
+            ytEngineRef.current?.loadVideoById(videoId, true, 0);
+          } else {
+            const fb: Track = { ...track, fallbackReason: reason || 'No YouTube videoId' };
+            currentTrackRef.current = fb;
+            setCurrentTrack(fb);
+            startNative(fb);
+          }
         });
+      } else {
+        startNative(track);
       }
       void appendHistoryTrack(track)
         .then(() => loadHistory())
@@ -1062,13 +1115,21 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [currentTrack, currentTime, duration]);
 
   const pauseAudio = useCallback(() => {
-    engineRef.current?.pause();
+    if (activeEngineRef.current === 'yt-iframe') {
+      ytEngineRef.current?.pause();
+    } else {
+      engineRef.current?.pause();
+    }
     broadcastJamPlayback({ isPlaying: false });
   }, [broadcastJamPlayback]);
 
   const stopPlayback = useCallback(() => {
+    ytEngineRef.current?.stop();
     engineRef.current?.pause();
     engineRef.current?.seek(0);
+    activeEngineRef.current = 'native';
+    setActiveEngine('native');
+    setActiveYtVideoId(null);
     setCurrentTime(0);
     currentTimeRef.current = 0;
     setCurrentTrack(null);
@@ -1211,8 +1272,12 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
     if (isPlaying) {
-      engineRef.current?.pause();
+      if (activeEngineRef.current === 'yt-iframe') ytEngineRef.current?.pause();
+      else engineRef.current?.pause();
       broadcastJamPlayback({ isPlaying: false });
+    } else if (activeEngineRef.current === 'yt-iframe') {
+      ytEngineRef.current?.play();
+      broadcastJamPlayback({ isPlaying: true });
     } else if (active.isLive && (engineRef.current?.getReadyState() ?? 0) < 2) {
       playTrack(active, queueRef.current);
     } else {
@@ -1223,7 +1288,8 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const seekTo = useCallback(
     (sec: number) => {
-      engineRef.current?.seek(sec);
+      if (activeEngineRef.current === 'yt-iframe') ytEngineRef.current?.seek(sec);
+      else engineRef.current?.seek(sec);
       setCurrentTime(sec);
       broadcastJamPlayback({ positionSec: sec });
     },
@@ -1235,12 +1301,15 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (v > 0) setMuted(false);
     engineRef.current?.setMuted(false);
     engineRef.current?.setVolume(v);
+    ytEngineRef.current?.setMuted(false);
+    ytEngineRef.current?.setVolume(v);
   }, []);
 
   const toggleMute = useCallback(() => {
     setMuted((prev) => {
       const next = !prev;
       engineRef.current?.setMuted(next);
+      ytEngineRef.current?.setMuted(next);
       return next;
     });
   }, []);
@@ -1248,6 +1317,7 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const setPlaybackRate = useCallback((rate: number) => {
     setPlaybackRateState(rate);
     engineRef.current?.setPlaybackRate(rate);
+    ytEngineRef.current?.setPlaybackRate(rate);
   }, []);
 
   const playKodaiFm = useCallback(() => {
@@ -1367,22 +1437,56 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     const active = currentTrackRef.current;
     if (active && !active.isLive && !active.isHls) {
-      const resumePos = engineRef.current?.getCurrentTime() || 0;
+      const resumePos =
+        activeEngineRef.current === 'yt-iframe'
+          ? ytEngineRef.current?.getCurrentTime() || 0
+          : engineRef.current?.getCurrentTime() || 0;
       const shouldResume = isPlaying;
       const gen = ++playbackGenRef.current;
-      void resolveTrackForSource(active, mode).then((resolved) => {
-        if (gen !== playbackGenRef.current) return;
-        currentTrackRef.current = resolved;
-        setCurrentTrack(resolved);
-        void engineRef.current?.loadTrack(resolved, shouldResume, resumePos);
-        if (resolved.fallbackReason) {
-          notify(`Using ${resolved.provider} (YT fallback: ${resolved.fallbackReason})`, 'error');
-        } else {
-          notify(`Audio source switched to ${mode === 'yt-opus' ? 'YouTube Opus' : mode === 'jiosaavn' ? 'JioSaavn 320k' : 'Auto'}.`);
-        }
-      });
+      if (mode === 'yt-iframe') {
+        setNowPlayingOpen(true);
+        void lookupYouTubeVideoId(active).then(({ videoId, reason }) => {
+          if (gen !== playbackGenRef.current) return;
+          if (videoId) {
+            engineRef.current?.stop();
+            activeEngineRef.current = 'yt-iframe';
+            setActiveEngine('yt-iframe');
+            setActiveYtVideoId(videoId);
+            setActiveStreamInfo({
+              source: 'youtube',
+              codec: 'YouTube IFrame',
+              bitrateKbps: null,
+              path: 'iframe',
+              urlPath: videoId,
+              label: 'YouTube IFrame (Official)',
+            });
+            ytEngineRef.current?.loadVideoById(videoId, shouldResume, resumePos);
+            notify('Switched to YouTube (Official Player).');
+          } else {
+            const fb: Track = { ...active, fallbackReason: reason || 'No YouTube videoId' };
+            currentTrackRef.current = fb;
+            setCurrentTrack(fb);
+            ytEngineRef.current?.stop();
+            activeEngineRef.current = 'native';
+            setActiveEngine('native');
+            setActiveYtVideoId(null);
+            void engineRef.current?.loadTrack(fb, shouldResume, resumePos);
+            notify(`Playing JioSaavn 320k (YT fallback: ${fb.fallbackReason})`, 'error');
+          }
+        });
+      } else {
+        ytEngineRef.current?.stop();
+        activeEngineRef.current = 'native';
+        setActiveEngine('native');
+        setActiveYtVideoId(null);
+        const clean: Track = { ...active, fallbackReason: undefined };
+        currentTrackRef.current = clean;
+        setCurrentTrack(clean);
+        void engineRef.current?.loadTrack(clean, shouldResume, resumePos);
+        notify('Switched to JioSaavn (320k AAC).');
+      }
     }
-  }, [isPlaying, notify, resolveTrackForSource]);
+  }, [isPlaying, lookupYouTubeVideoId, notify]);
 
   const setCrossfadeSeconds = useCallback((sec: number) => {
     const clamped = Math.max(0, Math.min(12, Math.round(sec)));
@@ -2723,6 +2827,9 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     crossfadeSeconds,
     setCrossfadeSeconds,
     activeStreamInfo,
+    activeEngine,
+    activeYtVideoId,
+    attachYouTubeContainer,
     sleepTimerSec,
     playTrack,
     playKodaiFm,

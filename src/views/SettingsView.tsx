@@ -422,7 +422,9 @@ export const SettingsView: React.FC = () => {
               Audio Source
             </h2>
             <p className="text-[11px] text-[var(--mica-text-muted)] mt-0.5">
-              Choose stream source for A/B quality testing
+              {audioSourceMode === 'yt-iframe'
+                ? 'Official YouTube IFrame Player (auto-falls back to JioSaavn 320k if unavailable)'
+                : 'Direct JioSaavn 320k AAC with gapless, lockscreen, and -14 LUFS leveling'}
             </p>
           </div>
           <div className="relative w-full sm:w-64">
@@ -432,8 +434,7 @@ export const SettingsView: React.FC = () => {
               onChange={(e) => setAudioSourceMode(e.target.value as AudioSourceMode)}
               className="w-full appearance-none pl-3.5 pr-9 py-2.5 rounded-xl bg-[var(--mica-canvas)] border border-[var(--mica-border-strong)] text-xs font-semibold text-[var(--mica-text)] focus:outline-none focus:border-[var(--mica-accent)] cursor-pointer"
             >
-              <option value="auto">Auto (YT Opus → JioSaavn)</option>
-              <option value="yt-opus">YouTube Opus (160k)</option>
+              <option value="yt-iframe">YouTube (Official Player)</option>
               <option value="jiosaavn">JioSaavn (320k AAC)</option>
             </select>
             <ChevronDown className="w-4 h-4 text-[var(--mica-text-muted)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />

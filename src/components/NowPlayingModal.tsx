@@ -66,6 +66,9 @@ export const NowPlayingModal: React.FC = () => {
     toggleShuffle,
     cycleRepeat,
     activeStreamInfo,
+    activeEngine,
+    activeYtVideoId,
+    attachYouTubeContainer,
     toggleFavorite,
     toggleOfflineTrack,
     shareTrack,
@@ -312,16 +315,23 @@ export const NowPlayingModal: React.FC = () => {
               opacity: dragX !== 0 ? Math.max(0.45, 1 - Math.abs(dragX) / 260) : 1,
               transition: isDragging ? 'none' : 'transform 300ms cubic-bezier(0.16, 1, 0.3, 1), opacity 250ms ease',
             }}
-            className={`touch-none relative w-[min(82vw,360px)] max-h-[38vh] lg:w-[min(36vh,380px)] xl:w-[min(42vh,440px)] aspect-square rounded-2xl sm:rounded-3xl overflow-hidden border border-white/15 shrink-0 ${
+            className={`touch-none relative w-[min(82vw,360px)] max-h-[38vh] lg:w-[min(36vh,380px)] xl:w-[min(42vh,440px)] min-w-[200px] min-h-[200px] aspect-square rounded-2xl sm:rounded-3xl overflow-hidden border border-white/15 shrink-0 ${
               swipeAnim === 'next' ? 'mica-slide-in-right' : swipeAnim === 'prev' ? 'mica-slide-in-left' : ''
             } ${isPlaying ? 'scale-100 shadow-[0_24px_70px_rgba(0,0,0,0.6)]' : 'scale-[0.92] opacity-90 shadow-[0_12px_36px_rgba(0,0,0,0.45)]'}`}
           >
-            <TrackArtwork
-              src={currentTrack.artworkUrl}
-              alt={currentTrack.title}
-              className="w-full h-full"
-            />
-            {(autoplayBlocked || autoplayMuted || (currentTrack.id === 'radio:kodai-fm-100-5' && !isPlaying && !isBuffering)) ? (
+            {activeEngine === 'yt-iframe' && activeYtVideoId ? (
+              <div
+                ref={attachYouTubeContainer}
+                className="w-full h-full min-w-[200px] min-h-[200px] bg-black"
+              />
+            ) : (
+              <TrackArtwork
+                src={currentTrack.artworkUrl}
+                alt={currentTrack.title}
+                className="w-full h-full"
+              />
+            )}
+            {activeEngine !== 'yt-iframe' && (autoplayBlocked || autoplayMuted || (currentTrack.id === 'radio:kodai-fm-100-5' && !isPlaying && !isBuffering)) ? (
               <button
                 type="button"
                 onClick={() => {
@@ -699,36 +709,44 @@ export const NowPlayingModal: React.FC = () => {
 
       {/* Track Info Bottom Sheet */}
       {trackInfoOpen ? (() => {
-        const providerLabel =
-          currentTrack.provider === 'jiosaavn'
+        const isYtIframe = activeStreamInfo?.path === 'iframe' || activeEngine === 'yt-iframe';
+        const providerLabel = isYtIframe
+          ? 'YouTube'
+          : currentTrack.provider === 'jiosaavn'
             ? 'JioSaavn'
             : currentTrack.provider === 'ytmusic' || currentTrack.provider === 'invidious'
               ? 'YT Music'
               : currentTrack.provider === 'audius'
                 ? 'Audius'
                 : currentTrack.provider;
-        const codecFormat = (() => {
-          const c = (activeStreamInfo?.codec || '').toUpperCase();
-          if (c === 'OPUS') return 'Opus';
-          if (c === 'AAC') return 'AAC / M4A';
-          if (c === 'FLAC') return 'FLAC';
-          if (c === 'MP3') return 'MP3';
-          if (c === 'HLS') return 'HLS Stream';
-          return currentTrack.isHls ? 'HLS Stream' : 'AAC / M4A';
-        })();
-        const bitrateText = activeStreamInfo?.bitrateKbps
-          ? `${activeStreamInfo.bitrateKbps} kbps`
-          : currentTrack.bitrate || 'Unknown';
-        const fidelityHeadline =
-          codecFormat === 'FLAC'
+        const codecFormat = isYtIframe
+          ? 'YouTube IFrame'
+          : (() => {
+              const c = (activeStreamInfo?.codec || '').toUpperCase();
+              if (c === 'OPUS') return 'Opus';
+              if (c === 'AAC') return 'AAC / M4A';
+              if (c === 'FLAC') return 'FLAC';
+              if (c === 'MP3') return 'MP3';
+              if (c === 'HLS') return 'HLS Stream';
+              return currentTrack.isHls ? 'HLS Stream' : 'AAC / M4A';
+            })();
+        const bitrateText = isYtIframe
+          ? 'Adaptive (Official Player)'
+          : activeStreamInfo?.bitrateKbps
+            ? `${activeStreamInfo.bitrateKbps} kbps`
+            : currentTrack.bitrate || 'Unknown';
+        const fidelityHeadline = isYtIframe
+          ? 'YouTube IFrame (Official)'
+          : codecFormat === 'FLAC'
             ? 'FLAC Lossless'
             : activeStreamInfo?.codec
               ? `${activeStreamInfo.codec} • ${
-                  activeStreamInfo.bitrateKbps ? `~${activeStreamInfo.bitrateKbps} kbps` : bitrateText
+                  activeStreamInfo.bitrateKbps ? `${activeStreamInfo.bitrateKbps} kbps` : bitrateText
                 } (${providerLabel})`
               : `${codecFormat} • ${bitrateText} (${providerLabel})`;
-        const signalPathLabel =
-          activeStreamInfo?.path === 'native'
+        const signalPathLabel = isYtIframe
+          ? 'YouTube IFrame Player API'
+          : activeStreamInfo?.path === 'native'
             ? 'Native Direct <audio>'
             : activeStreamInfo?.path === 'webaudio'
               ? 'WebAudio Graph'

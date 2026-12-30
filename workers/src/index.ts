@@ -6,6 +6,7 @@ export interface Env {
   USER_SYNC: DurableObjectNamespace;
   MICA_AI_TOTP_SECRET?: string;
   MICA_AI_SESSION_SECRET?: string;
+  YOUTUBE_API_KEY?: string;
 }
 
 const ALLOWED_MEDIA_SUFFIXES = [
@@ -941,6 +942,98 @@ export default {
           hindi: [],
         })
       );
+    }
+
+    // Official YouTube Data API v3 lookup (cached 7 days in Cloudflare Cache API).
+    // Returns { videoId: null } gracefully when YOUTUBE_API_KEY is unset, quota exceeded, or no match.
+    if (url.pathname === '/api/music/yt-id' && request.method === 'GET') {
+      const title = (url.searchParams.get('title') || '').trim().slice(0, 120);
+      const artist = (url.searchParams.get('artist') || '').trim().slice(0, 120);
+      if (!title) {
+        return applyShieldHeaders(Response.json({ videoId: null, reason: 'Missing title' }));
+      }
+      const apiKey = (env.YOUTUBE_API_KEY || '').trim();
+      if (!apiKey) {
+        return applyShieldHeaders(
+          Response.json({ videoId: null, reason: 'YOUTUBE_API_KEY not configured' })
+        );
+      }
+
+      const normKey = `${title.toLowerCase()}::${artist.toLowerCase()}`.replace(/\s+/g, ' ').trim();
+      const cacheReq = new Request(
+        `${url.origin}/__mica_cache/yt-id/${encodeURIComponent(normKey)}`,
+        { method: 'GET' }
+      );
+      const cached = await caches.default.match(cacheReq);
+      if (cached) {
+        return applyShieldHeaders(cached);
+      }
+
+      const query = `${title} ${artist} audio`.trim();
+      const ytApiUrl =
+        `https://www.googleapis.com/youtube/v3/search` +
+        `?part=snippet&type=video&videoCategoryId=10&maxResults=3` +
+        `&q=${encodeURIComponent(query)}&key=${encodeURIComponent(apiKey)}`;
+      try {
+        const res = await fetch(ytApiUrl, { signal: AbortSignal.timeout(4500) });
+        if (!res.ok) {
+          const reason =
+            res.status === 403 || res.status === 429
+              ? `YouTube API quota/key HTTP ${res.status}`
+              : `YouTube API HTTP ${res.status}`;
+          return applyShieldHeaders(Response.json({ videoId: null, reason }));
+        }
+        const json = (await res.json()) as {
+          items?: Array<{
+            id?: { videoId?: string };
+            snippet?: { title?: string; channelTitle?: string };
+          }>;
+        };
+        const items = (json.items || []).filter((it) => Boolean(it.id?.videoId));
+        if (items.length === 0) {
+          const missRes = Response.json(
+            { videoId: null, reason: 'No YouTube music match' },
+            { headers: { 'Cache-Control': 'public, max-age=3600' } }
+          );
+          ctx.waitUntil(caches.default.put(cacheReq, missRes.clone()));
+          return applyShieldHeaders(missRes);
+        }
+
+        const titleLower = title.toLowerCase();
+        const artistFirst = artist.toLowerCase().split(/[,&•]/)[0]?.trim() || '';
+        const badWords = /\b(lyric|lyrics|lyrical|karaoke|cover|slowed|reverb|8d|instrumental|reaction|tutorial|remix)\b/i;
+
+        const scoreItem = (it: { snippet?: { title?: string; channelTitle?: string } }): number => {
+          const st = (it.snippet?.title || '').toLowerCase();
+          const ch = (it.snippet?.channelTitle || '').toLowerCase();
+          let score = 0;
+          if (ch.endsWith('- topic')) score += 60;
+          if (ch.includes('official') || ch.includes('vevo') || ch.includes('music')) score += 20;
+          if (artistFirst && (ch.includes(artistFirst) || st.includes(artistFirst))) score += 25;
+          if (st.includes(titleLower)) score += 30;
+          if (badWords.test(st) && !badWords.test(titleLower)) score -= 50;
+          return score;
+        };
+
+        items.sort((a, b) => scoreItem(b) - scoreItem(a));
+        const best = items[0];
+        const videoId = best.id?.videoId || null;
+        const payload = {
+          videoId,
+          channelTitle: best.snippet?.channelTitle || '',
+          matchedTitle: best.snippet?.title || '',
+        };
+        const out = Response.json(payload, {
+          headers: { 'Cache-Control': 'public, max-age=604800' }, // 7 days
+        });
+        ctx.waitUntil(caches.default.put(cacheReq, out.clone()));
+        return applyShieldHeaders(out);
+      } catch (err) {
+        const reason = err instanceof Error && err.name === 'TimeoutError'
+          ? 'YouTube API timeout'
+          : 'YouTube API network error';
+        return applyShieldHeaders(Response.json({ videoId: null, reason }));
+      }
     }
 
     if (url.pathname === '/api/music/resolve-audio' && request.method === 'GET') {
