@@ -960,61 +960,158 @@ export default {
     }
 
     if (url.pathname === '/api/music/home' && request.method === 'GET') {
-      const onlyTamil = (list: EdgeTrack[]) =>
-        list.filter((t) => {
-          const lang = (t.language || '').toLowerCase();
-          const meta = `${t.title} ${t.album}`.toLowerCase();
-          // Reject explicit dubbed/other-language OST tracks (e.g. 'From "3 (Telugu)"')
-          if (/\((telugu|hindi|malayalam|kannada|punjabi|bengali|marathi)\)/i.test(meta)) return false;
-          if (/-(telugu|hindi|malayalam|kannada)-/.test(t.artworkUrl.toLowerCase())) return false;
-          if (lang === 'tamil') return true;
-          if (/^(hindi|telugu|malayalam|punjabi|kannada|bhojpuri|english)$/i.test(lang)) return false;
-          return /tamil|anirudh|rahman|harris|yuvan|ilayaraja|ilaiyaraaja|santhosh|vidyasagar/i.test(
-            `${t.title} ${t.artist} ${t.album}`
-          );
-        });
-      const [trendingRaw, top50Raw, rahmanRaw, melodiesRaw, yuvanRaw, classicsRaw] = await Promise.all([
-        searchSaavnSongs('Latest Tamil Hit Songs Anirudh', 25),
-        searchSaavnSongs('Tamil Top 50 Hits 2025', 25),
-        searchSaavnSongs('AR Rahman Tamil Hits', 25),
-        searchSaavnSongs('Harris Jayaraj Tamil Melody', 25),
-        searchSaavnSongs('Yuvan Shankar Raja Tamil Hits', 25),
-        searchSaavnSongs('Ilaiyaraaja GV Prakash Tamil Hits', 25),
-      ]);
-      const isCompilation = isCompilationLikeTrack;
-      const merged = dedupeEdgeTracks([
-        ...onlyTamil(trendingRaw),
-        ...onlyTamil(top50Raw),
-        ...onlyTamil(rahmanRaw),
-        ...onlyTamil(melodiesRaw),
-        ...onlyTamil(yuvanRaw),
-        ...onlyTamil(classicsRaw),
-      ]);
-      // Prioritize genuine single/OST covers and cap repeated artwork URLs on the Home page
-      const ordered = [
-        ...merged.filter((t) => !isCompilation(t)),
-        ...merged.filter((t) => isCompilation(t)),
-      ];
-      const artCount = new Map<string, number>();
-      const tamil: EdgeTrack[] = [];
-      for (const t of ordered) {
-        const artKey = (t.artworkUrl || '').toLowerCase();
-        const used = artCount.get(artKey) || 0;
-        if (artKey && isCompilation(t) && used >= 1) continue;
-        if (artKey && used >= 2) continue;
-        artCount.set(artKey, used + 1);
-        tamil.push(t);
-        if (tamil.length >= 50) break;
+      // 6-hour Cloudflare Cache API entry so cold-cache subrequests stay rare & fast
+      const homeCacheKey = new Request('https://mica-home-cache.internal/v2/ost-home', { method: 'GET' });
+      const cachedHome = await caches.default.match(homeCacheKey);
+      if (cachedHome) {
+        return applyShieldHeaders(cachedHome);
       }
-      return applyShieldHeaders(
-        Response.json({
-          tamil,
-          classics: onlyTamil(classicsRaw).slice(0, 16),
-          melodies: onlyTamil(melodiesRaw).slice(0, 16),
-          english: [],
-          hindi: [],
-        })
+
+      // Strictly 22 + 10 + 6 = 38 single-mirror subrequests (12 below Cloudflare's 50-subrequest cap)
+      const tamilOsts: Array<[string, string]> = [
+        ['Hukum Jailer', 'jailer'],
+        ['Badass Leo', 'leo'],
+        ['Vikram Title Track', 'vikram'],
+        ['Manasilaayo Vettaiyan', 'vettaiyan'],
+        ['Hey Minnale Amaran', 'amaran'],
+        ['Vaathi Coming Master', 'master'],
+        ['Selfie Pulla Kaththi', 'kaththi'],
+        ['Marana Mass Petta', 'petta'],
+        ['Machi Open the Bottle Mankatha', 'mankatha'],
+        ['Kilimanjaro Enthiran', 'enthiran'],
+        ['Donu Donu Donu Maari', 'maari'],
+        ['Idhazhin Oram 3', '3'],
+        ['Vaadi Pulla Vaadi Meesaya Murukku', 'meesaya'],
+        ['Kill and Destroy Kaithi', 'kaithi'],
+        ['Chellamma Doctor', 'doctor'],
+        ['Arabic Kuthu Beast', 'beast'],
+        ['Megham Karukatha Thiruchitrambalam', 'thiruchitrambalam'],
+        ['Maara Theme Soorarai Pottru', 'soorarai'],
+        ['Yennoda Vaazhkai Asuran', 'asuran'],
+        ['Goindhamma Vada Chennai', 'vada-chennai'],
+        ['Assaultu Jigarthanda', 'jigarthanda'],
+        ['Othaiyadi Pathayila Kanaa', 'kanaa'],
+      ];
+      const classicOsts: Array<[string, string]> = [
+        ['Kaadhal Rojave Roja', 'roja'],
+        ['Pachai Nirame Alaipayuthey', 'alaipayuthey'],
+        ['Uyire Bombay', 'bombay'],
+        ['Telephone Manipol Indian', 'indian'],
+        ['Thilana Thilana Muthu', 'muthu'],
+        ['Devathaiya Kandein Kadhal Kondaen', 'kadhal-kondaen'],
+        ['Rakkamma Kaiya Thattu Thalapathi', 'thalapathi'],
+        ['Mandram Vandha Mouna Ragam', 'mouna-ragam'],
+        ['Appadi Podu Ghilli', 'ghilli'],
+        ['Munbe Vaa Sillunu Oru Kaadhal', 'sillunu'],
+      ];
+      const melodyOsts: Array<[string, string]> = [
+        ['Annul Maelae Vaaranam Aayiram', 'vaaranam'],
+        ['Vaseegara Minnale', 'minnale'],
+        ['Hosanna Vinnaithaandi Varuvaayaa', 'vinnaithaandi'],
+        ['Adada Mazhaida Paiyaa', 'paiyaa'],
+        ['Nenje Nenje Ayan', 'ayan'],
+        ['Kaathalae Kaathalae 96', '96'],
+      ];
+
+      const strictBadRe =
+        /(best[-_ ]?of|patriotic|top[-_ ]?\d+|top[-_ ]?tamil|top[-_ ]?singers|hits[-_ ]?of|evergreen|non[-_ ]?stop|jukebox|super[-_ ]?hits|mashup|on[-_ ]?repeat|dance[-_ ]?hits|dancing[-_ ]?dhamaka|beat[-_ ]?the[-_ ]?heat|love[-_ ]?vibes|feelings[-_ ]?pop|pop[-_ ]?remix|love[-_ ]?anthems?|love[-_ ]?notes|star[-_ ]?hits|melody[-_ ]?hits|party[-_ ]?time|tamil[-_ ]?hits|manirathnam[-_ ]?hits|dhanush[-_ ]?hits|yuvan[-_ ]?hits|dhanush[-_ ]?and[-_ ]?simbu|summer[-_ ]?vibes|favorites[-_ ]?of|love[-_ ]?diaries|kollywood[-_ ]?|chartbusters|reels?|whatsapp|shorts|rap[-_ ]?mix|remix|lofi|lo[-_ ]?fi|slowed|reverb|karaoke|instrumental|8d[-_ ]?audio|\/artists\/|yt3\.|\bpov[-_ ]|(?:hits|top|best|party|remix|mashup|trending|playlist)[-_ ]?(?:of[-_ ]?)?202\d|202\d[-_ ]?(?:hits|top|best|party|remix|mashup|special|tamil))/i;
+      const otherLangRe = /\((telugu|hindi|malayalam|kannada|punjabi|bengali|marathi)\)/i;
+      const otherLangSlugRe = /(?:[-_/]|^)(telugu|hindi|malayalam|kannada|punjabi|bhojpuri|bengali|marathi)(?:[-_/]|$)/i;
+
+      const decodeRawArt = (artUrl: string) => {
+        try {
+          if (artUrl.includes('/api/music/artwork?')) {
+            return (
+              new URLSearchParams(artUrl.slice(artUrl.indexOf('?') + 1)).get('url') || artUrl
+            ).toLowerCase();
+          }
+        } catch {
+          // ignore
+        }
+        return artUrl.toLowerCase();
+      };
+
+      const fetchOstCandidates = async (query: string, movieSlug: string): Promise<EdgeTrack[]> => {
+        try {
+          // Single-mirror fetch (1 subrequest per OST)
+          const res = await fetch(
+            `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&page=0&limit=8`,
+            { headers: { 'User-Agent': 'MICA-Edge/1.1' }, signal: AbortSignal.timeout(4500) }
+          );
+          if (!res.ok) return [];
+          const json = (await res.json()) as { data?: { results?: Array<Record<string, unknown>> } };
+          const results = Array.isArray(json?.data?.results) ? json.data.results : [];
+          const mapped = results
+            .map(mapSumitSong)
+            .filter((t): t is EdgeTrack => Boolean(t && t.artworkUrl && t.streamUrl))
+            .filter((t) => {
+              const lang = (t.language || '').toLowerCase();
+              const rawArt = decodeRawArt(t.artworkUrl);
+              const meta = `${t.title} ${t.album}`.toLowerCase();
+              if (lang && lang !== 'tamil') return false;
+              if (otherLangRe.test(meta) || otherLangSlugRe.test(rawArt)) return false;
+              if (strictBadRe.test(meta) || strictBadRe.test(rawArt)) return false;
+              if (isCompilationLikeTrack(t)) return false;
+              return true;
+            });
+          const slugNorm = movieSlug.replace(/[^a-z0-9]/g, '');
+          mapped.sort((a, b) => {
+            const aArt = decodeRawArt(a.artworkUrl).replace(/[^a-z0-9]/g, '');
+            const bArt = decodeRawArt(b.artworkUrl).replace(/[^a-z0-9]/g, '');
+            const aAlb = (a.album || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+            const bAlb = (b.album || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+            const aScore =
+              (slugNorm.length >= 2 && (aArt.includes(slugNorm) || aAlb.includes(slugNorm)) ? 100 : 0) +
+              (a.streamUrl.includes('_320') ? 20 : 0) +
+              (a.album.toLowerCase().includes('original') || aArt.includes('soundtrack') ? 15 : 0);
+            const bScore =
+              (slugNorm.length >= 2 && (bArt.includes(slugNorm) || bAlb.includes(slugNorm)) ? 100 : 0) +
+              (b.streamUrl.includes('_320') ? 20 : 0) +
+              (b.album.toLowerCase().includes('original') || bArt.includes('soundtrack') ? 15 : 0);
+            return bScore - aScore;
+          });
+          return mapped;
+        } catch {
+          return [];
+        }
+      };
+
+      const [tamilLists, classicLists, melodyLists] = await Promise.all([
+        Promise.all(tamilOsts.map(([q, slug]) => fetchOstCandidates(q, slug))),
+        Promise.all(classicOsts.map(([q, slug]) => fetchOstCandidates(q, slug))),
+        Promise.all(melodyOsts.map(([q, slug]) => fetchOstCandidates(q, slug))),
+      ]);
+
+      const seenIds = new Set<string>();
+      const seenArt = new Set<string>();
+      const pickUnique = (lists: EdgeTrack[][]): EdgeTrack[] => {
+        const out: EdgeTrack[] = [];
+        for (const list of lists) {
+          const hit = list.find((t) => {
+            const artKey = decodeRawArt(t.artworkUrl);
+            return !seenIds.has(t.id) && !seenArt.has(artKey);
+          });
+          if (hit) {
+            seenIds.add(hit.id);
+            seenArt.add(decodeRawArt(hit.artworkUrl));
+            out.push(hit);
+          }
+        }
+        return out;
+      };
+
+      const tamil = pickUnique(tamilLists);
+      const classics = pickUnique(classicLists);
+      const melodies = pickUnique(melodyLists);
+
+      const response = Response.json(
+        { tamil, classics, melodies, english: [], hindi: [] },
+        { headers: { 'Cache-Control': 'public, max-age=21600' } } // 6 hours
       );
+      if (tamil.length >= 10) {
+        ctx.waitUntil(caches.default.put(homeCacheKey, response.clone()));
+      }
+      return applyShieldHeaders(response);
     }
 
     // Official YouTube Data API v3 lookup (cached 7 days in Cloudflare Cache API).
