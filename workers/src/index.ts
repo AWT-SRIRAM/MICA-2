@@ -961,7 +961,7 @@ export default {
 
     if (url.pathname === '/api/music/home' && request.method === 'GET') {
       // 6-hour Cloudflare Cache API entry so cold-cache subrequests stay rare & fast
-      const homeCacheKey = new Request('https://mica-home-cache.internal/v2/ost-home', { method: 'GET' });
+      const homeCacheKey = new Request('https://mica-home-cache.internal/v3/ost-home', { method: 'GET' });
       const cachedHome = await caches.default.match(homeCacheKey);
       if (cachedHome) {
         return applyShieldHeaders(cachedHome);
@@ -996,12 +996,12 @@ export default {
         ['Kaadhal Rojave Roja', 'roja'],
         ['Pachai Nirame Alaipayuthey', 'alaipayuthey'],
         ['Uyire Bombay', 'bombay'],
-        ['Telephone Manipol Indian', 'indian'],
-        ['Thilana Thilana Muthu', 'muthu'],
+        ['Pachai Kiligal Indian', 'indian'],
+        ['Oruvan Oruvan Mudhalali Muthu', 'muthu'],
         ['Devathaiya Kandein Kadhal Kondaen', 'kadhal-kondaen'],
         ['Rakkamma Kaiya Thattu Thalapathi', 'thalapathi'],
         ['Mandram Vandha Mouna Ragam', 'mouna-ragam'],
-        ['Appadi Podu Ghilli', 'ghilli'],
+        ['Kokkarakko Ghilli', 'ghilli'],
         ['Munbe Vaa Sillunu Oru Kaadhal', 'sillunu'],
       ];
       const melodyOsts: Array<[string, string]> = [
@@ -1051,6 +1051,7 @@ export default {
               if (lang && lang !== 'tamil') return false;
               if (otherLangRe.test(meta) || otherLangSlugRe.test(rawArt)) return false;
               if (strictBadRe.test(meta) || strictBadRe.test(rawArt)) return false;
+              if (/\b(bgm|love[-_ ]?duet|beats[-_ ]?of[-_ ]?love|duet[-_ ]?songs)\b/i.test(`${meta} ${rawArt}`)) return false;
               if (isCompilationLikeTrack(t)) return false;
               return true;
             });
