@@ -9,6 +9,8 @@ export type MicaThemeId =
 
 export type NormalizationMode = 'off' | 'normal' | 'quiet';
 
+export type AudioSourceMode = 'auto' | 'yt-opus' | 'jiosaavn';
+
 export interface AudioStreamInfo {
   source: string;
   codec: string;

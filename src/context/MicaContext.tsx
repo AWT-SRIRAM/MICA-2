@@ -17,6 +17,7 @@ import {
   encodeMicaSongShareClient,
 } from '../utils/micaShareCodec';
 import type {
+  AudioSourceMode,
   AudioStreamInfo,
   HistoryEntry,
   NormalizationMode,
@@ -143,6 +144,8 @@ interface MicaContextValue {
   repeat: 'off' | 'all' | 'one';
   normalizationMode: NormalizationMode;
   setNormalizationMode: (mode: NormalizationMode) => void;
+  audioSourceMode: AudioSourceMode;
+  setAudioSourceMode: (mode: AudioSourceMode) => void;
   crossfadeSeconds: number;
   setCrossfadeSeconds: (sec: number) => void;
   activeStreamInfo: AudioStreamInfo | null;
@@ -456,6 +459,14 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return 'normal';
     }
   });
+  const [audioSourceMode, setAudioSourceModeState] = useState<AudioSourceMode>(() => {
+    try {
+      const saved = localStorage.getItem('mica:audio-source-mode');
+      return saved === 'auto' || saved === 'yt-opus' || saved === 'jiosaavn' ? saved : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
   const [crossfadeSeconds, setCrossfadeSecondsState] = useState<number>(() => {
     try {
       const raw = Number(localStorage.getItem('mica:crossfade-seconds') || '0');
@@ -492,6 +503,51 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [jamRoom, setJamRoom] = useState<JamRoomState | null>(null);
   const [jamDriftMs, setJamDriftMs] = useState(0);
   const recentDiceIdsRef = useRef<string[]>([]);
+  const resolvedStreamCacheRef = useRef<Map<string, { track: Track; ts: number }>>(new Map());
+  const audioSourceModeRef = useRef<AudioSourceMode>('auto');
+  audioSourceModeRef.current = audioSourceMode;
+
+  const resolveTrackForSource = useCallback(async (track: Track, mode: AudioSourceMode): Promise<Track> => {
+    if (!track || track.isLive || track.isHls) return track;
+    if (mode === 'jiosaavn' && track.provider === 'jiosaavn' && track.streamUrl) {
+      return track;
+    }
+    const cacheKey = `${track.id}::${mode}`;
+    const cached = resolvedStreamCacheRef.current.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 15 * 60_000) {
+      return cached.track;
+    }
+    try {
+      const params = new URLSearchParams({
+        title: track.title,
+        artist: track.artist,
+        duration: String(Math.round(track.durationSec || 0)),
+        source: mode,
+      });
+      const res = await fetch(resolveGatewayUrl(`/api/music/resolve-audio?${params.toString()}`), {
+        signal: AbortSignal.timeout(mode === 'auto' ? 4000 : 5500),
+      });
+      if (!res.ok) return track;
+      const data = (await res.json()) as {
+        streamUrl?: string;
+        provider?: Track['provider'];
+        bitrate?: string;
+        loudnessDb?: number;
+      };
+      if (!data.streamUrl) return track;
+      const resolved: Track = {
+        ...track,
+        streamUrl: data.streamUrl,
+        provider: data.provider || track.provider,
+        bitrate: data.bitrate || track.bitrate,
+        loudnessDb: typeof data.loudnessDb === 'number' ? data.loudnessDb : track.loudnessDb,
+      };
+      resolvedStreamCacheRef.current.set(cacheKey, { track: resolved, ts: Date.now() });
+      return resolved;
+    } catch {
+      return track;
+    }
+  }, []);
 
   // Toast
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -835,8 +891,20 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ? queue[0]
             : null
         : queue[0];
-    engineRef.current?.setPreloadCandidate(next ?? null);
-  }, [currentTrack, queue, repeat]);
+    if (!next) {
+      engineRef.current?.setPreloadCandidate(null);
+      return;
+    }
+    let cancelled = false;
+    void resolveTrackForSource(next, audioSourceMode).then((resolved) => {
+      if (!cancelled) {
+        engineRef.current?.setPreloadCandidate(resolved);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrack, queue, repeat, audioSourceMode, resolveTrackForSource]);
 
   // Fetch Synced Lyrics when currentTrack changes
   useEffect(() => {
@@ -937,7 +1005,17 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       recordArtistPlay(track);
       if (gen !== playbackGenRef.current) return;
-      void engineRef.current?.loadTrack(track, true, 0);
+      const targetMode = audioSourceModeRef.current;
+      if (targetMode === 'jiosaavn' && track.provider === 'jiosaavn' && track.streamUrl) {
+        void engineRef.current?.loadTrack(track, true, 0);
+      } else {
+        void resolveTrackForSource(track, targetMode).then((resolved) => {
+          if (gen !== playbackGenRef.current) return;
+          currentTrackRef.current = resolved;
+          setCurrentTrack(resolved);
+          void engineRef.current?.loadTrack(resolved, true, 0);
+        });
+      }
       void appendHistoryTrack(track)
         .then(() => loadHistory())
         .then(setHistory)
@@ -1257,6 +1335,18 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setNormalizationModeState(mode);
     try {
       localStorage.setItem('mica:normalization-mode', mode);
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
+  const setAudioSourceMode = useCallback((mode: AudioSourceMode) => {
+    setAudioSourceModeState(mode);
+    audioSourceModeRef.current = mode;
+    resolvedStreamCacheRef.current.clear();
+    engineRef.current?.clearStandby();
+    try {
+      localStorage.setItem('mica:audio-source-mode', mode);
     } catch {
       // ignore storage failure
     }
@@ -2596,6 +2686,8 @@ export const MicaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     repeat,
     normalizationMode,
     setNormalizationMode,
+    audioSourceMode,
+    setAudioSourceMode,
     crossfadeSeconds,
     setCrossfadeSeconds,
     activeStreamInfo,

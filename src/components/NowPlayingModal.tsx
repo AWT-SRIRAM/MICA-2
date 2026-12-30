@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AudioLines,
   ChevronDown,
   Heart,
   MoreVertical,
@@ -7,6 +8,7 @@ import {
   Play,
   Repeat1,
   Square,
+  User,
   Volume2,
   VolumeX,
   X,
@@ -77,7 +79,7 @@ export const NowPlayingModal: React.FC = () => {
   const [swipeAnim, setSwipeAnim] = useState<'next' | 'prev' | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [trackInfoOpen, setTrackInfoOpen] = useState(false);
   const [rightTab, setRightTab] = useState<'upnext' | 'lyrics'>('upnext');
   const touchStartXRef = useRef(0);
   const touchStartYRef = useRef(0);
@@ -288,46 +290,13 @@ export const NowPlayingModal: React.FC = () => {
           <div className="relative">
             <button
               type="button"
-              onClick={() => setMoreMenuOpen((v) => !v)}
+              onClick={() => setTrackInfoOpen(true)}
               className="w-10 h-10 rounded-full mica-surface flex items-center justify-center text-[var(--mica-text-secondary)] hover:text-[var(--mica-text)] cursor-pointer"
-              aria-label="More options"
+              aria-label="Track Info"
+              title="Track Info"
             >
               <MoreVertical className="w-4 h-4" />
             </button>
-            {moreMenuOpen ? (
-              <div className="absolute right-0 mt-2 z-50 w-44 rounded-2xl bg-[#141821] border border-white/15 p-1.5 shadow-2xl space-y-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMoreMenuOpen(false);
-                    toggleDrawer('queue');
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-white hover:bg-white/10 cursor-pointer"
-                >
-                  Playing Queue
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    cycleRepeat();
-                    setMoreMenuOpen(false);
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-white hover:bg-white/10 cursor-pointer"
-                >
-                  Loop: {repeat === 'one' ? 'One' : repeat === 'all' ? 'All' : 'Off'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void shareTrack(currentTrack);
-                    setMoreMenuOpen(false);
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-white hover:bg-white/10 cursor-pointer"
-                >
-                  Share Song Code
-                </button>
-              </div>
-            ) : null}
           </div>
         </div>
       </div>
@@ -382,17 +351,7 @@ export const NowPlayingModal: React.FC = () => {
                 <h2 className="font-display text-xl sm:text-2xl font-bold text-white line-clamp-2 leading-snug">
                   {currentTrack.title}
                 </h2>
-                <p className="text-sm text-white/75 truncate mt-0.5 flex items-center gap-2">
-                  <span className="truncate">{currentTrack.artist}</span>
-                  {activeStreamInfo?.label && (
-                    <span
-                      title={`${activeStreamInfo.source} · ${activeStreamInfo.path}`}
-                      className="shrink-0 px-1.5 py-0.5 rounded-md bg-white/10 text-[10px] font-semibold tracking-wide text-white/70 uppercase"
-                    >
-                      {activeStreamInfo.label}
-                    </span>
-                  )}
-                </p>
+                <p className="text-sm text-white/75 truncate mt-0.5">{currentTrack.artist}</p>
               </div>
               <button
                 type="button"
@@ -737,6 +696,130 @@ export const NowPlayingModal: React.FC = () => {
           </div>
         </div>
       ) : null}
+
+      {/* Track Info Bottom Sheet */}
+      {trackInfoOpen ? (() => {
+        const providerLabel =
+          currentTrack.provider === 'jiosaavn'
+            ? 'JioSaavn'
+            : currentTrack.provider === 'ytmusic' || currentTrack.provider === 'invidious'
+              ? 'YT Music'
+              : currentTrack.provider === 'audius'
+                ? 'Audius'
+                : currentTrack.provider;
+        const codecFormat = (() => {
+          const c = (activeStreamInfo?.codec || '').toUpperCase();
+          if (c === 'OPUS') return 'Opus';
+          if (c === 'AAC') return 'AAC / M4A';
+          if (c === 'FLAC') return 'FLAC';
+          if (c === 'MP3') return 'MP3';
+          if (c === 'HLS') return 'HLS Stream';
+          return currentTrack.isHls ? 'HLS Stream' : 'AAC / M4A';
+        })();
+        const bitrateText = activeStreamInfo?.bitrateKbps
+          ? `${activeStreamInfo.bitrateKbps} kbps`
+          : currentTrack.bitrate || 'Unknown';
+        const fidelityHeadline =
+          codecFormat === 'FLAC'
+            ? 'FLAC Lossless'
+            : activeStreamInfo?.codec
+              ? `${activeStreamInfo.codec} • ${
+                  activeStreamInfo.bitrateKbps ? `~${activeStreamInfo.bitrateKbps} kbps` : bitrateText
+                } (${providerLabel})`
+              : `${codecFormat} • ${bitrateText} (${providerLabel})`;
+        const signalPathLabel =
+          activeStreamInfo?.path === 'native'
+            ? 'Native Direct <audio>'
+            : activeStreamInfo?.path === 'webaudio'
+              ? 'WebAudio Graph'
+              : 'Direct Fallback';
+        return (
+          <div
+            className="fixed inset-0 z-[130] bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setTrackInfoOpen(false)}
+          >
+            <div
+              className="w-full sm:max-w-md max-h-[85dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-[#111520] border border-white/15 p-5 shadow-2xl space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Drag handle */}
+              <div className="w-10 h-1 rounded-full bg-white/25 mx-auto -mt-1 mb-1 sm:hidden" />
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-base font-bold text-white">Track Info</h3>
+                <button
+                  type="button"
+                  onClick={() => setTrackInfoOpen(false)}
+                  aria-label="Close Track Info"
+                  className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Artist Card */}
+              <div className="flex items-center gap-3 p-3.5 rounded-2xl bg-white/[0.06] border border-white/10">
+                <div className="w-10 h-10 rounded-full bg-emerald-500/20 border border-emerald-400/35 flex items-center justify-center shrink-0">
+                  <User className="w-5 h-5 text-emerald-400" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] text-white/60">Artist</div>
+                  <div className="text-sm font-bold text-white break-words">
+                    {currentTrack.artist || 'Unknown Artist'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Audio Bitrate & Fidelity Card */}
+              <div className="flex items-center gap-3 p-3.5 rounded-2xl bg-white/[0.06] border border-white/10">
+                <div className="w-10 h-10 rounded-full bg-[var(--mica-accent)]/20 border border-[var(--mica-accent)]/40 flex items-center justify-center shrink-0">
+                  <AudioLines className="w-5 h-5 text-[var(--mica-accent)]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] text-white/60">Audio Bitrate &amp; Fidelity</div>
+                  <div className="text-sm font-bold text-white break-words">{fidelityHeadline}</div>
+                </div>
+              </div>
+
+              {/* File Section */}
+              <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-white/50">
+                  File
+                </div>
+                {[
+                  ['File', currentTrack.title],
+                  ['Location', `${providerLabel} · ${currentTrack.album || 'Single'}`],
+                  ['Size', 'Streaming'],
+                  ['Date', currentTrack.releaseYear || '—'],
+                  ['Subtitle', 'Synced Lyrics (LRCLIB)'],
+                ].map(([k, v]) => (
+                  <div key={k} className="flex items-start justify-between gap-4 text-xs">
+                    <span className="text-white/55 shrink-0">{k}</span>
+                    <span className="text-white/90 text-right break-words min-w-0">{v}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Media Section */}
+              <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-white/50">
+                  Media
+                </div>
+                {[
+                  ['Format', codecFormat],
+                  ['Bitrate', bitrateText],
+                  ['Length', formatDuration(duration || currentTrack.durationSec || 0)],
+                  ['Encoding SW', signalPathLabel],
+                ].map(([k, v]) => (
+                  <div key={k} className="flex items-start justify-between gap-4 text-xs">
+                    <span className="text-white/55 shrink-0">{k}</span>
+                    <span className="text-white/90 text-right break-words min-w-0">{v}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      })() : null}
     </div>
   );
 };

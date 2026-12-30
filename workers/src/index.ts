@@ -943,6 +943,121 @@ export default {
       );
     }
 
+    if (url.pathname === '/api/music/resolve-audio' && request.method === 'GET') {
+      const title = (url.searchParams.get('title') || '').trim().slice(0, 120);
+      const artist = (url.searchParams.get('artist') || '').trim().slice(0, 120);
+      const expectedSec = Number(url.searchParams.get('duration')) || 0;
+      const sourceMode = (url.searchParams.get('source') || 'auto').toLowerCase();
+      if (!title) {
+        return applyShieldHeaders(Response.json({ error: 'Missing title' }, { status: 400 }));
+      }
+
+      const pipedHosts = [
+        'https://pipedapi.kavin.rocks',
+        'https://api.piped.private.coffee',
+        'https://pipedapi.adminforge.de',
+      ];
+      const badTitleRe = /\b(lyric|lyrics|lyrical|official\s+video|music\s+video|video\s+song|karaoke|slowed|reverb|8d|instrumental|cover)\b/i;
+
+      const tryResolveYtOpus = async (timeoutMs: number) => {
+        const q = `${title} ${artist}`.trim();
+        for (const host of pipedHosts) {
+          try {
+            const sRes = await fetch(
+              `${host}/search?q=${encodeURIComponent(q)}&filter=music_songs`,
+              { signal: AbortSignal.timeout(timeoutMs) }
+            );
+            if (!sRes.ok) continue;
+            const sJson = (await sRes.json()) as {
+              items?: Array<{ url?: string; title?: string; uploaderName?: string; duration?: number }>;
+            };
+            const hit = (sJson.items || []).find((it) => {
+              const itTitle = String(it.title || '');
+              if (badTitleRe.test(itTitle) && !badTitleRe.test(title)) return false;
+              const itDur = Number(it.duration) || 0;
+              if (expectedSec > 0 && itDur > 0 && Math.abs(itDur - expectedSec) > 5) return false;
+              return Boolean(it.url && it.url.includes('v='));
+            });
+            if (!hit?.url) continue;
+            const videoId = new URL(hit.url, 'https://youtube.com').searchParams.get('v');
+            if (!videoId) continue;
+            const stRes = await fetch(`${host}/streams/${encodeURIComponent(videoId)}`, {
+              signal: AbortSignal.timeout(timeoutMs),
+            });
+            if (!stRes.ok) continue;
+            const stJson = (await stRes.json()) as {
+              audioStreams?: Array<{ url?: string; mimeType?: string; bitrate?: number; itag?: number }>;
+              loudnessDb?: number;
+            };
+            const streams = (stJson.audioStreams || []).filter((s) => Boolean(s.url));
+            if (streams.length === 0) continue;
+            streams.sort((a, b) => {
+              const aOpus = a.itag === 251 || a.mimeType?.toLowerCase().includes('opus') || a.url?.includes('itag=251') ? 1 : 0;
+              const bOpus = b.itag === 251 || b.mimeType?.toLowerCase().includes('opus') || b.url?.includes('itag=251') ? 1 : 0;
+              if (aOpus !== bOpus) return bOpus - aOpus;
+              return (b.bitrate || 0) - (a.bitrate || 0);
+            });
+            const best = streams[0];
+            if (!best.url) continue;
+            const isOpus =
+              best.itag === 251 ||
+              Boolean(best.mimeType?.toLowerCase().includes('opus')) ||
+              best.url.includes('itag=251');
+            const kbps = best.bitrate ? Math.round(best.bitrate / 1000) : isOpus ? 160 : 128;
+            return {
+              streamUrl: `/api/music/stream?url=${encodeURIComponent(best.url)}`,
+              provider: 'ytmusic',
+              codec: isOpus ? 'Opus' : 'AAC',
+              bitrateKbps: kbps,
+              bitrate: `${kbps}kbps`,
+              loudnessDb: typeof stJson.loudnessDb === 'number' ? stJson.loudnessDb : undefined,
+            };
+          } catch {
+            // Try next Piped host
+          }
+        }
+        return null;
+      };
+
+      const tryResolveSaavn = async () => {
+        const tracks = await searchSaavnSongs(`${title} ${artist}`.trim(), 5);
+        const match = tracks.find((t) => t.streamUrl);
+        if (!match) return null;
+        return {
+          streamUrl: match.streamUrl,
+          provider: 'jiosaavn',
+          codec: 'AAC',
+          bitrateKbps: 320,
+          bitrate: match.bitrate || '320kbps',
+          loudnessDb: undefined,
+        };
+      };
+
+      if (sourceMode === 'jiosaavn') {
+        const saavn = await tryResolveSaavn();
+        return applyShieldHeaders(
+          saavn ? Response.json(saavn) : Response.json({ error: 'JioSaavn not found' }, { status: 404 })
+        );
+      }
+
+      if (sourceMode === 'yt-opus') {
+        const yt = await tryResolveYtOpus(4500);
+        return applyShieldHeaders(
+          yt ? Response.json(yt) : Response.json({ error: 'YouTube Opus unavailable' }, { status: 404 })
+        );
+      }
+
+      // Default: 'auto' -> YT Music Opus (2.5s budget) -> fallback to JioSaavn 320k AAC
+      const ytAuto = await tryResolveYtOpus(2500);
+      if (ytAuto) return applyShieldHeaders(Response.json(ytAuto));
+      const saavnFallback = await tryResolveSaavn();
+      return applyShieldHeaders(
+        saavnFallback
+          ? Response.json(saavnFallback)
+          : Response.json({ error: 'No playable stream found' }, { status: 404 })
+      );
+    }
+
     if (url.pathname === '/api/music/search' && request.method === 'GET') {
       const q = (url.searchParams.get('q') || '').trim().slice(0, 180);
       const limit = Math.min(60, Math.max(1, Number(url.searchParams.get('limit')) || 24));
