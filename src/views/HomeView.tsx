@@ -222,7 +222,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
     const topAffinities = getTopAffinityArtists(profile, 2);
     const moodQuery = getTimeOfDayTamilMoodQuery();
 
-    const homePromise = fetch('/api/music/home')
+    const homePromise = fetch('/api/music/home', { cache: 'no-store' })
       .then(async (r) => {
         if (!r.ok) return null;
         const j = await r.json();
@@ -233,7 +233,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
       .then(async (first) => {
         if (first) return first;
         // One automatic retry if upstream /api/music/home had a transient cold-start
-        return fetch('/api/music/home')
+        return fetch('/api/music/home', { cache: 'no-store' })
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null);
       });

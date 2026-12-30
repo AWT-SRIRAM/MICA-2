@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
+import { decryptJioSaavnMediaUrl } from './des';
 
 export interface Env {
   ASSETS: Fetcher;
@@ -150,7 +151,7 @@ function applyShieldHeaders(response: Response, strippedCount = 0, isHtmlDocumen
   headers.set('X-Frame-Options', 'SAMEORIGIN');
   headers.set(
     'Permissions-Policy',
-    'camera=(), microphone=(), geolocation=(), interest-cohort=(), fullscreen=(self "https://www.youtube-nocookie.com" "https://www.youtube.com")'
+    'camera=(), microphone=(), geolocation=(), fullscreen=(self "https://www.youtube-nocookie.com" "https://www.youtube.com")'
   );
   headers.set(
     'Content-Security-Policy',
@@ -496,34 +497,90 @@ function scoreAlbumPreference(track: EdgeTrack, expectedTitle: string): number {
   return score;
 }
 
+function mapDirectSaavnSong(item: Record<string, unknown>): EdgeTrack | null {
+  const more = (item.more_info || {}) as Record<string, unknown>;
+  const enc = String(more.encrypted_media_url || item.encrypted_media_url || '').trim();
+  const decrypted = decryptJioSaavnMediaUrl(enc);
+  if (!decrypted) return null;
+
+  const rawArt = String(item.image || '')
+    .replace(/^http:\/\//i, 'https://')
+    .replace(/_(?:50x50|150x150)\.jpg/i, '_500x500.jpg');
+
+  const artistMap = more.artistMap as { primary_artists?: Array<{ name?: string }> } | undefined;
+  const artist =
+    artistMap?.primary_artists
+      ?.map((a) => String(a.name || '').trim())
+      .filter(Boolean)
+      .join(', ') ||
+    String(more.music || item.subtitle || 'Unknown Artist').split(' - ')[0].trim();
+
+  return {
+    id: `jiosaavn:${String(item.id || crypto.randomUUID())}`,
+    provider: 'jiosaavn',
+    title: decodeHtml(String(item.title || 'Untitled')),
+    artist: decodeHtml(artist),
+    album: decodeHtml(String(more.album || item.album || 'Single')),
+    language: String(item.language || 'Global'),
+    durationSec: Number(more.duration || item.duration) || 0,
+    artworkUrl: rawArt ? `/api/music/artwork?url=${encodeURIComponent(rawArt)}` : '',
+    streamUrl: `/api/music/stream?url=${encodeURIComponent(decrypted)}`,
+    bitrate: '320kbps',
+  };
+}
+
+async function searchDirectJioSaavn(query: string, limit = 16): Promise<EdgeTrack[]> {
+  try {
+    const apiUrl =
+      `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0` +
+      `&api_version=4&ctx=web6dot0&q=${encodeURIComponent(query)}&n=${limit}`;
+    const res = await fetch(apiUrl, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Referer: 'https://www.jiosaavn.com/',
+      },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!res.ok) return [];
+    const json = (await res.json()) as { results?: Array<Record<string, unknown>> };
+    const results = Array.isArray(json?.results) ? json.results : [];
+    return results.map(mapDirectSaavnSong).filter((t): t is EdgeTrack => Boolean(t));
+  } catch {
+    return [];
+  }
+}
+
 async function searchSaavnSongs(query: string, limit = 16): Promise<EdgeTrack[]> {
   const lowerQuery = query.toLowerCase();
-  const mirrors = [
-    `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&page=0&limit=${limit}`,
-    `https://jiosaavn-api-privatecvc2.vercel.app/search/songs?query=${encodeURIComponent(query)}&page=1&limit=${limit}`,
-  ];
-  for (const url of mirrors) {
-    try {
-      const res = await fetch(url, {
-        headers: { 'User-Agent': 'MICA-Edge/1.1' },
-        signal: AbortSignal.timeout(4500),
-      });
-      if (!res.ok) continue;
+  const filterAndSort = (rawList: EdgeTrack[]) =>
+    dedupeEdgeTracks(
+      rawList.filter((t) => {
+        const combined = `${t.title.toLowerCase()} ${t.artist.toLowerCase()}`;
+        return !BLOCKED_SAAVN_KEYWORDS.some((kw) => combined.includes(kw) && !lowerQuery.includes(kw));
+      })
+    )
+      .sort((a, b) => scoreAlbumPreference(b, query) - scoreAlbumPreference(a, query))
+      .slice(0, limit);
+
+  // 1. Primary: Official direct jiosaavn.com/api.php (zero third-party quota/402/429 outages)
+  const direct = filterAndSort(await searchDirectJioSaavn(query, limit));
+  if (direct.length > 0) return direct;
+
+  // 2. Secondary fallback: saavn.sumit.co mirror
+  try {
+    const res = await fetch(
+      `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&page=0&limit=${limit}`,
+      { headers: { 'User-Agent': 'MICA-Edge/1.1' }, signal: AbortSignal.timeout(4500) }
+    );
+    if (res.ok) {
       const json = (await res.json()) as { data?: { results?: Array<Record<string, unknown>> } };
       const results = Array.isArray(json?.data?.results) ? json.data.results : [];
-      const tracks = dedupeEdgeTracks(
-        results
-          .map(mapSumitSong)
-          .filter((t): t is EdgeTrack => Boolean(t))
-          .filter((t) => {
-            const combined = `${t.title.toLowerCase()} ${t.artist.toLowerCase()}`;
-            return !BLOCKED_SAAVN_KEYWORDS.some((kw) => combined.includes(kw) && !lowerQuery.includes(kw));
-          })
-      ).sort((a, b) => scoreAlbumPreference(b, query) - scoreAlbumPreference(a, query));
-      if (tracks.length > 0) return tracks.slice(0, limit);
-    } catch {
-      // try next mirror
+      const fallback = filterAndSort(results.map(mapSumitSong).filter((t): t is EdgeTrack => Boolean(t)));
+      if (fallback.length > 0) return fallback;
     }
+  } catch {
+    // ignore
   }
   return [];
 }
@@ -944,16 +1001,20 @@ export default {
       const headers = new Headers(res.headers);
       headers.set('Access-Control-Allow-Origin', '*');
       headers.set('Access-Control-Expose-Headers', 'ETag, Content-Range, Content-Length, Accept-Ranges');
+      // Never cache HTTP 206 byte-range responses at the edge (prevents mismatched Content-Range stalls)
+      const isPartialOrRange = res.status === 206 || Boolean(range);
       headers.set(
         'Cache-Control',
-        isKodaiSegment
-          ? 'public, max-age=60, s-maxage=60'
-          : target.pathname.endsWith('.ts')
-            ? 'public, max-age=60'
-            : 'public, max-age=86400'
+        isPartialOrRange
+          ? 'no-store'
+          : isKodaiSegment
+            ? 'public, max-age=60, s-maxage=60'
+            : target.pathname.endsWith('.ts')
+              ? 'public, max-age=60'
+              : 'public, max-age=86400'
       );
       const mediaRes = new Response(res.body, { status: res.status, headers });
-      if (streamCacheKey && res.ok) {
+      if (streamCacheKey && res.ok && !isPartialOrRange) {
         ctx.waitUntil(cache.put(streamCacheKey, mediaRes.clone()));
       }
       return applyShieldHeaders(mediaRes, strippedCount);
@@ -961,7 +1022,7 @@ export default {
 
     if (url.pathname === '/api/music/home' && request.method === 'GET') {
       // 6-hour Cloudflare Cache API entry so cold-cache subrequests stay rare & fast
-      const homeCacheKey = new Request('https://mica-home-cache.internal/v4/ost-home', { method: 'GET' });
+      const homeCacheKey = new Request('https://mica-home-cache.internal/v5/ost-home', { method: 'GET' });
       const cachedHome = await caches.default.match(homeCacheKey);
       if (cachedHome) {
         return applyShieldHeaders(cachedHome);
@@ -1033,16 +1094,9 @@ export default {
 
       const fetchOstCandidates = async (query: string, movieSlug: string): Promise<EdgeTrack[]> => {
         try {
-          // Single-mirror fetch (1 subrequest per OST)
-          const res = await fetch(
-            `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&page=0&limit=8`,
-            { headers: { 'User-Agent': 'MICA-Edge/1.1' }, signal: AbortSignal.timeout(4500) }
-          );
-          if (!res.ok) return [];
-          const json = (await res.json()) as { data?: { results?: Array<Record<string, unknown>> } };
-          const results = Array.isArray(json?.data?.results) ? json.data.results : [];
-          const mapped = results
-            .map(mapSumitSong)
+          // Single direct jiosaavn.com/api.php fetch (1 subrequest per OST, zero mirror quota limits)
+          const rawTracks = await searchDirectJioSaavn(query, 8);
+          const mapped = rawTracks
             .filter((t): t is EdgeTrack => Boolean(t && t.artworkUrl && t.streamUrl))
             .filter((t) => {
               const lang = (t.language || '').toLowerCase();
@@ -1105,11 +1159,17 @@ export default {
       const classics = pickUnique(classicLists);
       const melodies = pickUnique(melodyLists);
 
+      const canCache = tamil.length >= 10;
       const response = Response.json(
         { tamil, classics, melodies, english: [], hindi: [] },
-        { headers: { 'Cache-Control': 'public, max-age=21600' } } // 6 hours
+        {
+          headers: {
+            // Never cache empty/partial error responses!
+            'Cache-Control': canCache ? 'public, max-age=21600' : 'no-store',
+          },
+        }
       );
-      if (tamil.length >= 10) {
+      if (canCache) {
         ctx.waitUntil(caches.default.put(homeCacheKey, response.clone()));
       }
       return applyShieldHeaders(response);
@@ -1419,8 +1479,43 @@ export default {
     if (url.pathname === '/api/music/playlists' && request.method === 'GET') {
       const q = (url.searchParams.get('q') || '').trim();
       if (!q) return applyShieldHeaders(Response.json({ playlists: await getCuratedPlaylists() }));
+      try {
+        const directRes = await fetch(
+          `https://www.jiosaavn.com/api.php?__call=search.getPlaylistResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&q=${encodeURIComponent(q)}&n=12`,
+          {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+              Referer: 'https://www.jiosaavn.com/',
+            },
+            signal: AbortSignal.timeout(4500),
+          }
+        );
+        if (directRes.ok) {
+          const dJson = (await directRes.json()) as { results?: Array<Record<string, unknown>> };
+          const dItems = Array.isArray(dJson?.results) ? dJson.results : [];
+          if (dItems.length > 0) {
+            const playlists = dItems.map((item) => {
+              const id = String(item.id || '');
+              const title = decodeHtml(String(item.title || 'Playlist'));
+              const rawArt = String(item.image || '').replace(/^http:\/\//i, 'https://').replace(/_(?:50x50|150x150)\.jpg/i, '_500x500.jpg');
+              const more = (item.more_info || {}) as Record<string, unknown>;
+              return {
+                id,
+                key: `id:${id.toLowerCase()}`,
+                title,
+                subtitle: decodeHtml(String(item.subtitle || 'Playlist')),
+                coverUrl: rawArt ? `/api/music/artwork?url=${encodeURIComponent(rawArt)}` : '',
+                searchQuery: title,
+                songCount: Number(more.song_count) || 40,
+              };
+            });
+            return applyShieldHeaders(Response.json({ playlists }));
+          }
+        }
+      } catch {
+        // Fallback to mirror below
+      }
       const mirrors = [
-        `https://jiosaavn-api-privatecvc2.vercel.app/search/playlists?query=${encodeURIComponent(q)}&limit=12`,
         `https://saavn.sumit.co/api/search/playlists?query=${encodeURIComponent(q)}&limit=12`,
       ];
       for (const target of mirrors) {
@@ -1461,8 +1556,30 @@ export default {
       const limit = Math.min(100, Math.max(10, Number(url.searchParams.get('limit')) || 50));
       let collected: EdgeTrack[] = [];
       if (id) {
+        try {
+          const dRes = await fetch(
+            `https://www.jiosaavn.com/api.php?__call=playlist.getDetails&_format=json&_marker=0&api_version=4&ctx=web6dot0&listid=${encodeURIComponent(id)}&n=100`,
+            {
+              headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+                Referer: 'https://www.jiosaavn.com/',
+              },
+              signal: AbortSignal.timeout(4500),
+            }
+          );
+          if (dRes.ok) {
+            const dJson = (await dRes.json()) as { list?: Array<Record<string, unknown>> };
+            const tracks = (Array.isArray(dJson?.list) ? dJson.list : [])
+              .map(mapDirectSaavnSong)
+              .filter((t): t is EdgeTrack => Boolean(t));
+            if (tracks.length > 0) {
+              return applyShieldHeaders(Response.json({ tracks }));
+            }
+          }
+        } catch {
+          // fallback below
+        }
         const plMirrors = [
-          `https://jiosaavn-api-privatecvc2.vercel.app/playlists?id=${encodeURIComponent(id)}&limit=100`,
           `https://saavn.sumit.co/api/playlists?id=${encodeURIComponent(id)}&limit=100`,
         ];
         for (const target of plMirrors) {
