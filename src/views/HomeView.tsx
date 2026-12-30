@@ -47,16 +47,15 @@ const MICA_PILLS = [
   { id: '#trending', label: '#trending', query: 'Tamil hits 2025', icon: TrendingUp },
 ] as const;
 
-function buildCuratedFallbackPlaylists(chart: Track[]): OnlinePlaylist[] {
-  const art = (idx: number) => chart[idx]?.artworkUrl || '';
+function buildCuratedFallbackPlaylists(_chart: Track[]): OnlinePlaylist[] {
   return [
     {
       id: 'curated:anirudh',
       key: 'curated:anirudh',
       title: 'Anirudh Mass & Melodies',
       subtitle: 'Curated Tamil Hits',
-      coverUrl: art(0),
-      searchQuery: 'Anirudh Tamil',
+      coverUrl: '',
+      searchQuery: 'Jailer Anirudh Tamil',
       songCount: 25,
     },
     {
@@ -64,8 +63,8 @@ function buildCuratedFallbackPlaylists(chart: Track[]): OnlinePlaylist[] {
       key: 'curated:arr',
       title: 'A.R. Rahman Evergreen',
       subtitle: 'Timeless Tamil Classics',
-      coverUrl: art(1),
-      searchQuery: 'AR Rahman Tamil',
+      coverUrl: '',
+      searchQuery: 'Roja AR Rahman Tamil',
       songCount: 25,
     },
     {
@@ -73,8 +72,8 @@ function buildCuratedFallbackPlaylists(chart: Track[]): OnlinePlaylist[] {
       key: 'curated:harris',
       title: 'Harris Jayaraj Feel Good',
       subtitle: 'Breezy Tamil Melodies',
-      coverUrl: art(2),
-      searchQuery: 'Harris Jayaraj Tamil',
+      coverUrl: '',
+      searchQuery: 'Vaaranam Aayiram Harris Jayaraj',
       songCount: 25,
     },
     {
@@ -82,8 +81,8 @@ function buildCuratedFallbackPlaylists(chart: Track[]): OnlinePlaylist[] {
       key: 'curated:yuvan',
       title: 'Yuvan Shankar Raja Vibes',
       subtitle: 'Soulful Tamil Hits',
-      coverUrl: art(3),
-      searchQuery: 'Yuvan Tamil',
+      coverUrl: '',
+      searchQuery: 'Paiyaa Yuvan Tamil',
       songCount: 25,
     },
     {
@@ -91,8 +90,8 @@ function buildCuratedFallbackPlaylists(chart: Track[]): OnlinePlaylist[] {
       key: 'curated:ilaiyaraaja',
       title: 'Ilaiyaraaja Night & Sleep',
       subtitle: 'Soothing 80s & 90s Gold',
-      coverUrl: art(4),
-      searchQuery: 'Ilaiyaraaja Tamil',
+      coverUrl: '',
+      searchQuery: 'Mouna Ragam Ilaiyaraaja Tamil',
       songCount: 25,
     },
     {
@@ -100,8 +99,8 @@ function buildCuratedFallbackPlaylists(chart: Track[]): OnlinePlaylist[] {
       key: 'curated:top50',
       title: 'Tamil Top 50 Chart',
       subtitle: 'Trending Kollywood Mix',
-      coverUrl: art(5),
-      searchQuery: 'Tamil hits 2025',
+      coverUrl: '',
+      searchQuery: 'Leo Anirudh Tamil',
       songCount: 50,
     },
     {
@@ -109,8 +108,8 @@ function buildCuratedFallbackPlaylists(chart: Track[]): OnlinePlaylist[] {
       key: 'curated:gvprakash',
       title: 'G.V. Prakash Melodies',
       subtitle: 'Soulful Tamil Hits',
-      coverUrl: art(6),
-      searchQuery: 'GV Prakash Tamil',
+      coverUrl: '',
+      searchQuery: 'Aadukalam GV Prakash Tamil',
       songCount: 25,
     },
     {
@@ -118,8 +117,8 @@ function buildCuratedFallbackPlaylists(chart: Track[]): OnlinePlaylist[] {
       key: 'curated:santhosh',
       title: 'Santhosh Narayanan Indie',
       subtitle: 'Raw & Folk Kollywood',
-      coverUrl: art(7),
-      searchQuery: 'Santhosh Narayanan Tamil',
+      coverUrl: '',
+      searchQuery: 'Jigarthanda Santhosh Narayanan Tamil',
       songCount: 25,
     },
     {
@@ -127,8 +126,8 @@ function buildCuratedFallbackPlaylists(chart: Track[]): OnlinePlaylist[] {
       key: 'curated:vidyasagar',
       title: 'Vidyasagar Classics',
       subtitle: 'Golden Melody Hits',
-      coverUrl: art(8),
-      searchQuery: 'Vidyasagar Tamil',
+      coverUrl: '',
+      searchQuery: 'Ghilli Vidyasagar Tamil',
       songCount: 25,
     },
     {
@@ -136,8 +135,8 @@ function buildCuratedFallbackPlaylists(chart: Track[]): OnlinePlaylist[] {
       key: 'curated:vijayantony',
       title: 'Vijay Antony Mass & Beats',
       subtitle: 'High Energy Kollywood',
-      coverUrl: art(9),
-      searchQuery: 'Vijay Antony Tamil',
+      coverUrl: '',
+      searchQuery: 'Naan Vijay Antony Tamil',
       songCount: 25,
     },
     {
@@ -145,8 +144,8 @@ function buildCuratedFallbackPlaylists(chart: Track[]): OnlinePlaylist[] {
       key: 'curated:hiphop',
       title: 'Hiphop Tamizha Anthems',
       subtitle: 'Workout & Party Mix',
-      coverUrl: art(10),
-      searchQuery: 'Hiphop Tamizha Tamil',
+      coverUrl: '',
+      searchQuery: 'Meesaya Murukku Hiphop Tamizha',
       songCount: 25,
     },
     {
@@ -154,8 +153,8 @@ function buildCuratedFallbackPlaylists(chart: Track[]): OnlinePlaylist[] {
       key: 'curated:sid',
       title: 'Sid Sriram Romantic',
       subtitle: 'Late Night Tamil Vocals',
-      coverUrl: art(11),
-      searchQuery: 'Sid Sriram Tamil',
+      coverUrl: '',
+      searchQuery: 'Vinnai Thaandi Varuvaayaa Tamil',
       songCount: 25,
     },
     {
@@ -163,8 +162,8 @@ function buildCuratedFallbackPlaylists(chart: Track[]): OnlinePlaylist[] {
       key: 'curated:spb',
       title: 'S.P.B. Golden Era',
       subtitle: 'Timeless Legends',
-      coverUrl: art(12),
-      searchQuery: 'SPB Tamil hits',
+      coverUrl: '',
+      searchQuery: 'Keladi Kanmani SPB Tamil',
       songCount: 25,
     },
     {
@@ -172,8 +171,8 @@ function buildCuratedFallbackPlaylists(chart: Track[]): OnlinePlaylist[] {
       key: 'curated:90slove',
       title: '90s Tamil Love Duets',
       subtitle: 'Nostalgic Classics',
-      coverUrl: art(13),
-      searchQuery: '90s Tamil love songs',
+      coverUrl: '',
+      searchQuery: 'Bombay AR Rahman Tamil',
       songCount: 25,
     },
   ];
@@ -267,7 +266,41 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
 
         const strictChart = rawChart.filter(isStrictlyTamilTrack);
         const pool = [...affinityTracks, ...moodTracks, ...rawQuick, ...strictChart, ...rawTamil];
-        const top25 = rankTamilTop10(pool, profile, 25);
+        const translitKey = (t: Track) =>
+          (t.title || '')
+            .replace(/\([^)]*\)|\[[^\]]*\]/g, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, '')
+            .replace(/aa/g, 'a')
+            .replace(/ae/g, 'e')
+            .replace(/oo/g, 'u')
+            .replace(/ee/g, 'i')
+            .replace(/(.)\1+/g, '$1');
+        const isCompCover = (t: Track) =>
+          /(love[-_ ]?anthems?|love[-_ ]?notes|star[-_ ]?hits|hits[-_ ]?of|super[-_ ]?hits|dance[-_ ]?hits|melody[-_ ]?hits|party[-_ ]?time|tamil[-_ ]?hits|manirathnam[-_ ]?hits|dhanush[-_ ]?hits|[-_ ]lofi[-_ ]|\bpov[-_ ]|rap[-_ ]?mix|remix|mashup)/i.test(
+            (() => {
+              try {
+                if (t.artworkUrl?.includes('/api/music/artwork?')) {
+                  return decodeURIComponent(
+                    new URLSearchParams(t.artworkUrl.slice(t.artworkUrl.indexOf('?') + 1)).get('url') || t.artworkUrl
+                  );
+                }
+              } catch {
+                // ignore
+              }
+              return t.artworkUrl || '';
+            })()
+          );
+        const dedupedPoolMap = new Map<string, Track>();
+        for (const t of pool) {
+          const k = translitKey(t);
+          if (!k) continue;
+          const prev = dedupedPoolMap.get(k);
+          if (!prev || (isCompCover(prev) && !isCompCover(t))) {
+            dedupedPoolMap.set(k, t);
+          }
+        }
+        const top25 = rankTamilTop10(Array.from(dedupedPoolMap.values()), profile, 25);
 
         const resolvedChart = strictChart.length > 0 ? strictChart : rawChart.length > 0 ? rawChart : rawTamil;
         setTamilChart(resolvedChart);
@@ -293,7 +326,16 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
           if (!mergedPlMap.has(key)) mergedPlMap.set(key, pl);
         }
         const rawPlaylists = Array.from(mergedPlMap.values());
-        const sortedPlaylists = [...rawPlaylists].sort((a, b) => {
+        // Deduplicate decade playlist aliases sharing the same cover (e.g., "Tamil 1990s Chartbusters" vs "Tamil 1990s")
+        const seenPlCovers = new Set<string>();
+        const dedupedPlaylists: OnlinePlaylist[] = [];
+        for (const pl of rawPlaylists) {
+          const c = (pl.coverUrl || '').toLowerCase();
+          if (c && c.includes('charts_tamil') && seenPlCovers.has(c)) continue;
+          if (c) seenPlCovers.add(c);
+          dedupedPlaylists.push(pl);
+        }
+        const sortedPlaylists = [...dedupedPlaylists].sort((a, b) => {
           const aMatch = topAffinities.some((art) =>
             `${a.title} ${a.subtitle}`.toLowerCase().includes(art.toLowerCase())
           )
@@ -307,20 +349,36 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
           return bMatch - aMatch;
         });
         setFeaturedPlaylists(sortedPlaylists);
-        // Hydrate unique matching cover artwork for curated playlists so covers don't duplicate/mismatch chart tracks
-        const curatedToHydrate = sortedPlaylists.filter((pl) => pl.id.startsWith('curated:'));
+        // Hydrate unique matching OST cover artwork for curated playlists (avoiding compilation/portrait/duplicate URLs)
+        const curatedToHydrate = sortedPlaylists.filter((pl) => pl.id.startsWith('curated:') || !pl.coverUrl);
         if (curatedToHydrate.length > 0) {
           const usedCovers = new Set(
             sortedPlaylists.filter((pl) => !pl.id.startsWith('curated:') && pl.coverUrl).map((pl) => pl.coverUrl)
           );
+          const isBadPlArt = (url: string) => {
+            const lower = (() => {
+              try {
+                if (url.includes('/api/music/artwork?')) {
+                  return decodeURIComponent(new URLSearchParams(url.slice(url.indexOf('?') + 1)).get('url') || url).toLowerCase();
+                }
+              } catch {
+                // ignore
+              }
+              return url.toLowerCase();
+            })();
+            return /\/artists\/|yt3\.|hits|best[-_ ]?of|love[-_ ]?notes|love[-_ ]?anthems?|lofi|mashup|remix|mix|collection|magic[-_ ]?of|blockbuster|star[-_ ]?hits|dhanush[-_ ]?hits|sujatha/i.test(lower);
+          };
           void Promise.all(
             curatedToHydrate.map(async (pl) => {
               try {
-                const r = await fetch(`/api/music/search?q=${encodeURIComponent(pl.searchQuery)}&limit=5`);
+                const r = await fetch(`/api/music/search?q=${encodeURIComponent(pl.searchQuery)}&limit=8`);
                 if (!r.ok) return null;
                 const d = (await r.json()) as { tracks?: Track[] };
                 const tracks = Array.isArray(d.tracks) ? d.tracks : [];
-                const pick = tracks.find((t) => t.artworkUrl && !usedCovers.has(t.artworkUrl)) || tracks.find((t) => Boolean(t.artworkUrl));
+                const pick =
+                  tracks.find((t) => t.artworkUrl && !isBadPlArt(t.artworkUrl) && !usedCovers.has(t.artworkUrl)) ||
+                  tracks.find((t) => t.artworkUrl && !t.artworkUrl.includes('/artists/') && !usedCovers.has(t.artworkUrl)) ||
+                  tracks.find((t) => Boolean(t.artworkUrl));
                 if (pick?.artworkUrl) {
                   usedCovers.add(pick.artworkUrl);
                   return { id: pl.id, coverUrl: pick.artworkUrl };

@@ -287,19 +287,54 @@ interface EdgeTrack {
   bitrate?: string;
 }
 
+function tamilTranslitKey(title: string): string {
+  const base = (normalizeTitle(title) || title.toLowerCase().trim())
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, '')
+    .replace(/[^a-z0-9]/g, '');
+  return base
+    .replace(/aa/g, 'a')
+    .replace(/ae/g, 'e')
+    .replace(/oo/g, 'u')
+    .replace(/ee/g, 'i')
+    .replace(/(.)\1+/g, '$1');
+}
+
+function isCompilationLikeTrack(t: EdgeTrack): boolean {
+  const rawArt = (() => {
+    try {
+      if (t.artworkUrl?.includes('/api/music/artwork?')) {
+        const p = new URLSearchParams(t.artworkUrl.slice(t.artworkUrl.indexOf('?') + 1));
+        return (p.get('url') || t.artworkUrl).toLowerCase();
+      }
+    } catch {
+      // ignore
+    }
+    return (t.artworkUrl || '').toLowerCase();
+  })();
+  const combined = `${(t.album || '').toLowerCase()} ${rawArt}`;
+  return /(best[-_ ]?of|patriotic|top[-_ ]?\d+|top[-_ ]?tamil[-_ ]?hits|hits[-_ ]?of|evergreen|non[-_ ]?stop|jukebox|super[-_ ]?hits|mashup|on[-_ ]?repeat|dance[-_ ]?hits|beat[-_ ]?the[-_ ]?heat|love[-_ ]?vibes|feelings[-_ ]?pop|pop[-_ ]?remix|love[-_ ]?anthems?|love[-_ ]?notes|star[-_ ]?hits|melody[-_ ]?hits|party[-_ ]?time[-_ ]?hits|tamil[-_ ]?hits|manirathnam[-_ ]?hits|dhanush[-_ ]?hits|[-_ ]lofi[-_ ]|\bpov[-_ ]|chartbusters|reels?|whatsapp[-_ ]?status|shorts[-_ ]?(hits|songs|mix)|(?:hits|top|best|party|remix|mashup|trending|playlist)[-_ ]?(?:of[-_ ]?)?202\d|202\d[-_ ]?(?:hits|top|best|party|remix|mashup|special|tamil))/i.test(
+    combined
+  );
+}
+
 function dedupeEdgeTracks(tracks: EdgeTrack[]): EdgeTrack[] {
-  const seen = new Set<string>();
-  const out: EdgeTrack[] = [];
+  const byKey = new Map<string, EdgeTrack>();
+  const seenIds = new Set<string>();
   for (const t of tracks) {
     if (!t.title || t.durationSec > 15 * 60) continue;
-    const norm = normalizeTitle(t.title) || t.title.toLowerCase().trim();
-    const key = norm.length >= 5 ? norm : `${norm}::${t.artist.toLowerCase().split(/[,&•]/)[0]?.trim() || ''}`;
-    if (seen.has(key) || seen.has(`id:${t.id}`)) continue;
-    seen.add(key);
-    seen.add(`id:${t.id}`);
-    out.push(t);
+    if (seenIds.has(t.id)) continue;
+    seenIds.add(t.id);
+    const norm = tamilTranslitKey(t.title) || normalizeTitle(t.title) || t.title.toLowerCase().trim();
+    const key = norm.length >= 4 ? norm : `${norm}::${t.artist.toLowerCase().split(/[,&•]/)[0]?.trim() || ''}`;
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, t);
+    } else if (isCompilationLikeTrack(existing) && !isCompilationLikeTrack(t)) {
+      // Prefer genuine OST cover over compilation cover when deduping spelling variants
+      byKey.set(key, t);
+    }
   }
-  return out;
+  return Array.from(byKey.values());
 }
 
 function mapSumitSong(item: Record<string, unknown>): EdgeTrack | null {
@@ -493,13 +528,13 @@ async function searchSaavnSongs(query: string, limit = 16): Promise<EdgeTrack[]>
   return [];
 }
 
-function getCuratedPlaylists() {
-  const raw = [
+async function getCuratedPlaylists() {
+  const defs = [
     {
       id: '1170578779',
       title: 'Tamil 1990s Chartbusters',
       subtitle: '100 Golden Retro Hits',
-      coverUrl: 'https://c.saavncdn.com/editorial/charts_Tamil1990s_190250_20240408062124_500x500.jpg',
+      coverQuery: 'Roja AR Rahman Tamil',
       searchQuery: 'Tamil 1990s Classic Golden Hits',
       songCount: 100,
     },
@@ -507,7 +542,7 @@ function getCuratedPlaylists() {
       id: '1170578783',
       title: 'Tamil 2000s Melodies',
       subtitle: 'Romantic & Dance Beats',
-      coverUrl: 'https://c.saavncdn.com/editorial/charts_Tamil2000s_171230_20240408062044_500x500.jpg',
+      coverQuery: 'Minnale Harris Jayaraj Tamil',
       searchQuery: 'Tamil 2000s Hits Harris AR Rahman',
       songCount: 100,
     },
@@ -515,7 +550,7 @@ function getCuratedPlaylists() {
       id: '1170578788',
       title: 'Tamil 2010s Viral Hits',
       subtitle: 'Modern Chartbusters',
-      coverUrl: 'https://c.saavncdn.com/editorial/charts_Tamil2010s_138543_20240408061942_500x500.jpg',
+      coverQuery: '3 Moonu Anirudh Tamil',
       searchQuery: 'Tamil 2010s Anirudh Yuvan Hits',
       songCount: 100,
     },
@@ -523,7 +558,7 @@ function getCuratedPlaylists() {
       id: '1302055776',
       title: 'Top 100 Tamil Today',
       subtitle: 'Weekly Most Streamed Hits',
-      coverUrl: 'https://c.saavncdn.com/artists/Anirudh_Ravichander_003_20260121134149_500x500.jpg',
+      coverQuery: 'Jailer Anirudh Tamil',
       searchQuery: 'Top Tamil Songs Anirudh 2026',
       songCount: 100,
     },
@@ -531,7 +566,7 @@ function getCuratedPlaylists() {
       id: '158221976',
       title: 'A.R. Rahman Maestro',
       subtitle: 'Oscar Winning Melodies',
-      coverUrl: 'https://c.saavncdn.com/artists/AR_Rahman_002_20210120084455_500x500.jpg',
+      coverQuery: 'Alaipayuthey AR Rahman Tamil',
       searchQuery: 'AR Rahman Greatest Tamil Hits',
       songCount: 100,
     },
@@ -539,16 +574,41 @@ function getCuratedPlaylists() {
       id: '82903723',
       title: 'Harris Jayaraj Magic',
       subtitle: 'Melody & Romance',
-      coverUrl: 'https://c.saavncdn.com/artists/Harris_Jayaraj_002_20230718071330_500x500.jpg',
+      coverQuery: 'Vaaranam Aayiram Harris Jayaraj',
       searchQuery: 'Harris Jayaraj Best Tamil Songs',
       songCount: 100,
     },
   ];
-  return raw.map((p) => ({
-    ...p,
-    key: `id:${p.id.toLowerCase()}`,
-    coverUrl: `/api/music/artwork?url=${encodeURIComponent(p.coverUrl)}`,
-  }));
+  const results = await Promise.all(
+    defs.map(async (d) => {
+      try {
+        const songs = await searchSaavnSongs(d.coverQuery, 6);
+        const pick =
+          songs.find((s) => s.artworkUrl && !isCompilationLikeTrack(s) && !s.artworkUrl.includes('/artists/')) ||
+          songs.find((s) => s.artworkUrl && !s.artworkUrl.includes('/artists/'));
+        return {
+          id: d.id,
+          key: `id:${d.id.toLowerCase()}`,
+          title: d.title,
+          subtitle: d.subtitle,
+          searchQuery: d.searchQuery,
+          songCount: d.songCount,
+          coverUrl: pick?.artworkUrl || '',
+        };
+      } catch {
+        return {
+          id: d.id,
+          key: `id:${d.id.toLowerCase()}`,
+          title: d.title,
+          subtitle: d.subtitle,
+          searchQuery: d.searchQuery,
+          songCount: d.songCount,
+          coverUrl: '',
+        };
+      }
+    })
+  );
+  return results;
 }
 
 async function raceYouTubeSearch(query: string, limit: number) {
@@ -903,6 +963,10 @@ export default {
       const onlyTamil = (list: EdgeTrack[]) =>
         list.filter((t) => {
           const lang = (t.language || '').toLowerCase();
+          const meta = `${t.title} ${t.album}`.toLowerCase();
+          // Reject explicit dubbed/other-language OST tracks (e.g. 'From "3 (Telugu)"')
+          if (/\((telugu|hindi|malayalam|kannada|punjabi|bengali|marathi)\)/i.test(meta)) return false;
+          if (/-(telugu|hindi|malayalam|kannada)-/.test(t.artworkUrl.toLowerCase())) return false;
           if (lang === 'tamil') return true;
           if (/^(hindi|telugu|malayalam|punjabi|kannada|bhojpuri|english)$/i.test(lang)) return false;
           return /tamil|anirudh|rahman|harris|yuvan|ilayaraja|ilaiyaraaja|santhosh|vidyasagar/i.test(
@@ -917,23 +981,7 @@ export default {
         searchSaavnSongs('Yuvan Shankar Raja Tamil Hits', 25),
         searchSaavnSongs('Ilaiyaraaja GV Prakash Tamil Hits', 25),
       ]);
-      const isCompilation = (t: EdgeTrack) => {
-        const rawArt = (() => {
-          try {
-            if (t.artworkUrl?.includes('/api/music/artwork?')) {
-              const p = new URLSearchParams(t.artworkUrl.slice(t.artworkUrl.indexOf('?') + 1));
-              return (p.get('url') || t.artworkUrl).toLowerCase();
-            }
-          } catch {
-            // ignore
-          }
-          return (t.artworkUrl || '').toLowerCase();
-        })();
-        const combined = `${(t.album || '').toLowerCase()} ${rawArt}`;
-        return /(best[-_ ]?of|patriotic|top[-_ ]?\d+|top[-_ ]?tamil[-_ ]?hits|hits[-_ ]?of|evergreen|non[-_ ]?stop|jukebox|super[-_ ]?hits|mashup|on[-_ ]?repeat|dance[-_ ]?hits|beat[-_ ]?the[-_ ]?heat|love[-_ ]?vibes|feelings[-_ ]?pop|pop[-_ ]?remix|chartbusters|reels?|whatsapp[-_ ]?status|shorts[-_ ]?(hits|songs|mix)|(?:hits|top|best|party|remix|mashup|trending|playlist)[-_ ]?(?:of[-_ ]?)?202\d|202\d[-_ ]?(?:hits|top|best|party|remix|mashup|special|tamil))/i.test(
-          combined
-        );
-      };
+      const isCompilation = isCompilationLikeTrack;
       const merged = dedupeEdgeTracks([
         ...onlyTamil(trendingRaw),
         ...onlyTamil(top50Raw),
@@ -1272,7 +1320,7 @@ export default {
 
     if (url.pathname === '/api/music/playlists' && request.method === 'GET') {
       const q = (url.searchParams.get('q') || '').trim();
-      if (!q) return applyShieldHeaders(Response.json({ playlists: getCuratedPlaylists() }));
+      if (!q) return applyShieldHeaders(Response.json({ playlists: await getCuratedPlaylists() }));
       const mirrors = [
         `https://jiosaavn-api-privatecvc2.vercel.app/search/playlists?query=${encodeURIComponent(q)}&limit=12`,
         `https://saavn.sumit.co/api/search/playlists?query=${encodeURIComponent(q)}&limit=12`,

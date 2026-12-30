@@ -46,6 +46,8 @@ const STRICT_COMPILATION_REGEXES = [
   /social[-_ ]?media|instagram|insta[-_ ]?reels?|reels?[-_ ]?(hits|songs|trending|viral|special|mix|audio|bgm)?|whatsapp[-_ ]?status|status[-_ ]?(songs|video|hits|mix)|tik[-_ ]?tok|yt[-_ ]?shorts|youtube[-_ ]?shorts|shorts[-_ ]?(songs|hits|bgm|viral|mix)|snapchat|facebook[-_ ]?reels?|viral[-_ ]?(hits|songs|reels?|audio)|feelings[-_ ]?pop([-_ ]?songs)?|tamil[-_ ]?love[-_ ]?vibes|love[-_ ]?vibes|pop[-_ ]?remix/i,
   // 5c. Explicit Dance Hits, Beat The Heat, Tamil On Repeat, Top Tamil Hits & compilation-bound 2026
   /dance[-_ ]?hits|beat[-_ ]?the[-_ ]?heat|tamil[-_ ]?on[-_ ]?repeat|top[-_ ]?tamil[-_ ]?hits|(?:hits|top|best|party|remix|mashup|trending|playlist)[-_ ]?(?:of[-_ ]?)?2026|2026[-_ ]?(?:hits|top|best|party|remix|mashup|special)/i,
+  // 5d. Additional compilation/editorial slugs spotted in live Home audit
+  /[-_ ]?love[-_ ]?anthems?[-_ ]?|[-_ ]?love[-_ ]?notes[-_ ]?|[-_ ]?star[-_ ]?hits[-_ ]?|[-_ ]?hits[-_ ]?of[-_ ]?|[-_ ]?super[-_ ]?hits|[-_ ]?melody[-_ ]?hits[-_ ]?|[-_ ]?party[-_ ]?time[-_ ]?hits[-_ ]?|[-_ ]?tamil[-_ ]?hits[-_ ]?|manirathnam[-_ ]?hits|dhanush[-_ ]?hits|[-_ ]?lofi[-_ ]?|\bpov[-_ ]/i,
   // 6. Year-slug catch-all
   /[-_ ](songs|hits|special|classics|melody|melodies|mix)[-_ ]202\d|202\d[-_ ](tamil|hindi|telugu|malayalam|kannada)[-_ ]/i,
 ];
@@ -246,6 +248,25 @@ function buildLookupCacheKey(title: string, trackId?: string): string {
   return `${CACHE_KEY_PREFIX}t:${base}`;
 }
 
+const BAD_REPLACEMENT_SLUG_RE =
+  /(rap[-_ ]?mix|remix|lofi|lo[-_ ]?fi|mashup|slowed|reverb|karaoke|instrumental|8d[-_ ]?audio)/i;
+const OTHER_LANG_SLUG_RE =
+  /(?:[-_/]|^)(telugu|hindi|malayalam|kannada|punjabi|bhojpuri|bengali|marathi)(?:[-_/]|$)/i;
+
+function isRejectedReplacement(candidateUrl: string, candidateTitle: string, sourceTitle: string): boolean {
+  const raw = rawInspectionUrl(candidateUrl);
+  const srcLower = sourceTitle.toLowerCase();
+  const candLower = `${raw} ${candidateTitle.toLowerCase()}`;
+  if (BAD_REPLACEMENT_SLUG_RE.test(candLower) && !BAD_REPLACEMENT_SLUG_RE.test(srcLower)) {
+    return true;
+  }
+  const mLang = raw.match(OTHER_LANG_SLUG_RE);
+  if (mLang && mLang[1] && !srcLower.includes(mLang[1])) {
+    return true;
+  }
+  return false;
+}
+
 function lookupArtworkByTitle(title: string, currentUrl?: string, trackId?: string): Promise<string> {
   const clean = cleanBaseTitle(title);
   if (clean.length < 2) return Promise.resolve('');
@@ -257,9 +278,14 @@ function lookupArtworkByTitle(title: string, currentUrl?: string, trackId?: stri
   const task = acquireLookupSlot()
     .then(() => fetch(resolveGatewayUrl(`/api/music/search?q=${encodeURIComponent(clean)}&limit=10`)))
     .then((res) => (res.ok ? res.json() : null))
-    .then((data: { tracks?: Array<{ artworkUrl?: string; title?: string; album?: string }> } | null) => {
+    .then((data: { tracks?: Array<{ artworkUrl?: string; title?: string; album?: string; language?: string }> } | null) => {
       const tracks = (data?.tracks || []).filter((t) => {
         if (!t.artworkUrl || isArtistPortraitUrl(t.artworkUrl)) return false;
+        if (isRejectedReplacement(t.artworkUrl, t.title || '', title)) return false;
+        const lang = (t.language || '').toLowerCase();
+        if (lang && /^(telugu|hindi|malayalam|kannada|punjabi|bhojpuri|bengali|marathi)$/.test(lang) && !title.toLowerCase().includes(lang)) {
+          return false;
+        }
         const candTitle = cleanBaseTitle(t.title || '');
         if (!candTitle) return false;
         // Require actual song title overlap so unrelated songs never donate covers
