@@ -9,6 +9,7 @@ import { MICA_SPRINGS } from './theme/micaMotion';
 import { MicaProvider, useMica, type ActiveView } from './context/MicaContext';
 import { platformAdapter } from './platform/adapter';
 import {
+  MicaDiceShuffleIcon,
   MicaLibraryDockIcon,
   MicaMusicDockIcon,
   MicaRadioIcon,
@@ -87,6 +88,7 @@ const MicaShell: React.FC = () => {
     seekTo,
     togglePlay,
     stopPlayback,
+    playRandomTamilSong,
     nowPlayingOpen,
     setNowPlayingOpen,
     isVideoFullscreen,
@@ -494,6 +496,21 @@ const MicaShell: React.FC = () => {
             })}
           </nav>
         </div>
+      ) : null}
+
+      {/* Floating Monochrome Dice FAB — anchored to viewport shell outside scrolling motion.div */}
+      {activeView === 'home' && !isVideoFullscreen && !nowPlayingOpen && !(rightPanelOpen && currentTrack) ? (
+        <button
+          type="button"
+          onClick={() => void playRandomTamilSong()}
+          aria-label="Play random Tamil song"
+          title="Random Tamil Song"
+          className={`fixed right-5 z-20 w-12 h-12 rounded-full mica-surface-elevated border border-[var(--mica-border-strong)] flex items-center justify-center text-[var(--mica-accent)] shadow-xl hover:scale-105 active:scale-95 transition-transform duration-200 cursor-pointer ${
+            currentTrack ? 'bottom-[140px] md:bottom-[72px]' : 'bottom-[84px] md:bottom-6'
+          }`}
+        >
+          <MicaDiceShuffleIcon className="w-5 h-5" />
+        </button>
       ) : null}
 
       <OfflineIndicator />

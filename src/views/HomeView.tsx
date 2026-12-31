@@ -21,7 +21,6 @@ import {
 import { useMica } from '../context/MicaContext';
 import { resolveGatewayUrl } from '../platform/adapter';
 import type { OnlinePlaylist, Track } from '../shared/types';
-import { MicaDiceShuffleIcon } from '../components/MicaIcons';
 import { TrackArtwork } from '../components/TrackArtwork';
 import { TrackRow } from '../components/TrackRow';
 import { dismissMobileKeypad } from '../utils/keypad';
@@ -186,11 +185,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
   const {
     activeHomePill,
     setActiveHomePill,
-    rightPanelOpen,
-    currentTrack,
     playTrack,
     setActiveView,
-    playRandomTamilSong,
     likedOnlinePlaylistKeys,
     savingOnlinePlaylistKeys,
     toggleLikeOnlinePlaylist,
@@ -941,18 +937,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ onQuickSearch }) => {
         </section>
       ) : null}
 
-      {/* Floating Monochrome Dice FAB (hidden when Right Now Playing panel is open, since panel & dock already have Dice) */}
-      {!(rightPanelOpen && currentTrack) && (
-        <button
-          type="button"
-          onClick={() => void playRandomTamilSong()}
-          aria-label="Play random Tamil song"
-          title="Random Tamil Song"
-          className="fixed bottom-32 md:bottom-24 right-5 z-20 w-12 h-12 rounded-full mica-surface-elevated border border-[var(--mica-border-strong)] flex items-center justify-center text-[var(--mica-accent)] shadow-xl hover:scale-105 active:scale-95 transition-transform duration-200 cursor-pointer"
-        >
-          <MicaDiceShuffleIcon className="w-5 h-5" />
-        </button>
-      )}
     </div>
   );
 };
